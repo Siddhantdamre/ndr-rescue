@@ -1,0 +1,5 @@
+A                            m=10: beta FDR 9.7% power 42.8% rmse 0.093 | mixture FDR 4.6% power 38.0% rmse 0.092
+A                            m=20: beta FDR 7.7% power 64.9% rmse 0.070 | mixture FDR 3.3% power 57.8% rmse 0.068
+A                            m=40: beta FDR 10.0% power 80.6% rmse 0.051 | mixture FDR 3.7% power 73.8% rmse 0.050
+B+cal 2000, flat prior on l  m=20: beta FDR 12.7% power 61.0% rmse 0.079 | mixture FDR 9.6% power 57.5% rmse 0.079
+B+cal 2000, flat prior on l  m=40: beta FDR 16.2% power 77.4% rmse 0.060 | mixture FDR 11.6% power 74.4% rmse 0.058

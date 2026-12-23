@@ -46,3 +46,10 @@ test('groups with no answers are left out, and an empty input is safe', () => {
   assert.equal(estimate([{ group: 'x', n: 0, no: 0 }]).groups.length, 0);
   assert.equal(pooledRate([]).answers, 0);
 });
+
+test('the two-population prior (exploratory) finds the same bad group and reports the bad share it fitted', () => {
+  const counts = [...Array.from({ length: 40 }, (_, i) => ({ group: 'c' + i, n: 20, no: i % 4 === 0 ? 2 : 1 })), ...Array.from({ length: 6 }, (_, i) => ({ group: 'b' + i, n: 20, no: 9 + i }))];
+  const r = estimate(counts, { shape: 'mixture' });
+  assert.deepEqual(r.groups.filter((g) => g.flagged).map((g) => g.group).sort(), ['b0', 'b1', 'b2', 'b3', 'b4', 'b5']);
+  assert.ok(r.prior.badShare! >= 0.05 && r.prior.badShare! <= 0.3, `bad share ${r.prior.badShare}`);
+});

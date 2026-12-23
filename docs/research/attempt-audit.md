@@ -16,6 +16,7 @@ This study corrects for misreporting with a two-rate model, shrinks small groups
 - **The weak point is l.** Everything rests on knowing how often customers say "no" after a real attempt. If that rate is double what we assume, half the flags are wrong.
 - **The one failed prediction.** A calibration set of 200 attempts proven real did not fix that, and still left 21.5% wrong flags.
 - **Silence matters.** If customers with a fake attempt answer more often than others, the pooled estimate runs 4 points high.
+- **Follow-ups (exploratory).** A flat prior on l, once calibration data exist, removes most of P7's failure. A two-population prior cuts the excess that remains from 16% to 12% wrong flags, at a small cost in power.
 
 The sandbox has no rider IDs or real customers, so this is a test of the instrument, not a measurement of Dellivery's couriers.
 
@@ -128,12 +129,36 @@ Cells: share of wrong flags (share of bad groups found). Without calibration, wr
 What the follow-up shows:
 1. **Calibration removes most of the damage.** Wrong flags fall from about 50% with no calibration to 12–23% with it.
 2. **The informative prior on l slows calibration down.** Beta(3, 47) counts as 50 imaginary attempts at 6%. Next to 200 real ones at 12%, it holds the estimate near 10.7%, and wrong flags stay at 20–23%. With a flat prior, the same 200 attempts give 12–14%. **Fix for the product:** once proven-real attempts exist, switch to a flat prior on l.
-3. **More calibration does not finish the job.** With a flat prior, wrong flags stay at 12–16% from 200 to 2,000 calibration attempts, though l is then known almost exactly. So the remaining excess over the 10% target does not come from l. My hypothesis, not yet tested: the shared Beta prior on f assumes one population of groups, while the simulation, like reality, mixes clean groups and bad ones. When l is higher, the gap between "no" after a fake and "no" after a real attempt shrinks (s − l = 0.73 rather than 0.79), and the misfit starts to show. A two-component mixture prior on f is the next thing to test.
+3. **More calibration does not finish the job.** With a flat prior, wrong flags stay at 12–16% from 200 to 2,000 calibration attempts, though l is then known almost exactly. So the remaining excess over the 10% target does not come from l. My hypothesis, not yet tested: the shared Beta prior on f assumes one population of groups, while the simulation, like reality, mixes clean groups and bad ones. When l is higher, the gap between "no" after a fake and "no" after a real attempt shrinks (s − l = 0.73 rather than 0.79), and the misfit starts to show. The next subsection tests this.
+
+### Testing the hypothesis: a two-population prior (exploratory)
+
+I added an exploratory option to the estimator, `shape: 'mixture'`. The shared prior becomes a clean population and a bad population, each a Beta, mixed in a proportion fitted from the data. The pre-registered default, `'beta'`, is unchanged.
+
+Each replication scores the same simulated data both ways, 60 replications per row ([`research/mixture.ts`](../../research/mixture.ts); raw data in [`mixture-results.json`](mixture-results.json)).
+
+| Setting | Answers per group | One-population prior: wrong flags / found | Two-population prior: wrong flags / found | RMSE one / two |
+|---|---|---|---|---|
+| A (assumptions right) | 10 | 9.7% / 42.8% | 4.6% / 38.0% | 0.093 / 0.092 |
+| A (assumptions right) | 20 | 7.7% / 64.9% | 3.3% / 57.8% | 0.070 / 0.068 |
+| A (assumptions right) | 40 | 10.0% / 80.6% | 3.7% / 73.8% | 0.051 / 0.050 |
+| B + 2,000 calibration, flat prior on l | 20 | 12.7% / 61.0% | 9.6% / 57.5% | 0.079 / 0.079 |
+| B + 2,000 calibration, flat prior on l | 40 | 16.2% / 77.4% | 11.6% / 74.4% | 0.060 / 0.058 |
+
+**The hypothesis is partly supported.**
+- **It cuts the excess.** With l well calibrated, wrong flags fall from 12.7% to 9.6% at 20 answers per group and from 16.2% to 11.6% at 40. At 40 that is still above the 10% target, so the prior shape explains part of the excess, not all of it.
+- **It costs power.** It finds 3–7 points fewer bad groups in every row.
+- **It overcorrects when nothing is wrong.** With the assumptions right, wrong flags drop to about 4%, well under the 10% budget, which wastes power.
+
+**Verdict:** the pre-registered default stays. The two-population prior is worth switching on only where l is uncertain and wrong accusations are costlier than missed ones.
+
+With 60 replications, each wrong-flag figure carries roughly ±1.5 points of simulation error, so differences under about 3 points should not be over-read.
 
 ## 5. What this means for the product
 
 - **Ask, then correct.** The raw share of "no" answers is the number a dashboard would show, and it overstates the problem by about half. The corrected rate is what the ops head should see.
 - **Small groups are where the method earns its keep.** At 5–10 answers per group, the raw rule produced 36–50% wrong flags. The corrected rule held at about 7%, but found fewer bad groups (18–42%). It refuses to accuse on thin evidence, and it found more of them as answers built up (80% at 40 answers). At 40 answers, the raw rule is about as good: the statistics matter most in the first weeks of a pilot, when groups are small.
+- **Choose the prior by the cost of a wrong accusation.** Where l is still uncertain, the two-population prior trades a few points of power for fewer wrong flags (16% → 12% at 40 answers in the test above).
 - **Measure l before trusting flags.** The whole method stands on the false-dispute rate. The pilot should collect proven-real attempts from day one, with a flat prior on l once they exist. Proven-real means doorstep GPS within 50 m, or a masked call that connected. Until that set holds a few hundred attempts, flags should go to a person as "check GPS and call logs", never to a courier.
 - **Report response rates by group.** If one hub's customers answer far more often than others', the scenario C bias applies there. The panel should show the answer rate next to every flag.
 - **Attempt times are not evidence here.** In the sandbox pack, attempt times are spread evenly over 24 hours (902 of 2,000 fall outside 8 am to 9 pm), so "attempted at 2 am" cannot be used to spot fakes in this data.

@@ -1,0 +1,61 @@
+{
+ "exploratory": true,
+ "reps": 60,
+ "rows": [
+  {
+   "cell": "A",
+   "m": 10,
+   "reps": 60,
+   "betaFdr": 0.09725133793789682,
+   "betaPower": 0.4276194672419869,
+   "betaRmse": 0.09331151165221192,
+   "mixtureFdr": 0.04553329804297297,
+   "mixturePower": 0.3796807541951928,
+   "mixtureRmse": 0.09232460628568834
+  },
+  {
+   "cell": "A",
+   "m": 20,
+   "reps": 60,
+   "betaFdr": 0.07712086492646943,
+   "betaPower": 0.6492322831763532,
+   "betaRmse": 0.06983541669895316,
+   "mixtureFdr": 0.03332007218017036,
+   "mixturePower": 0.5781573473916658,
+   "mixtureRmse": 0.06840816716219672
+  },
+  {
+   "cell": "A",
+   "m": 40,
+   "reps": 60,
+   "betaFdr": 0.10035387089788998,
+   "betaPower": 0.806195890653429,
+   "betaRmse": 0.05084804999523968,
+   "mixtureFdr": 0.037075138174055354,
+   "mixturePower": 0.7375353900270428,
+   "mixtureRmse": 0.05019562793568121
+  },
+  {
+   "cell": "B+cal 2000, flat prior on l",
+   "m": 20,
+   "reps": 60,
+   "betaFdr": 0.1272164498739469,
+   "betaPower": 0.6102537094181486,
+   "betaRmse": 0.07945346527579249,
+   "mixtureFdr": 0.09612058079701553,
+   "mixturePower": 0.5746737567090129,
+   "mixtureRmse": 0.07871385098319789
+  },
+  {
+   "cell": "B+cal 2000, flat prior on l",
+   "m": 40,
+   "reps": 60,
+   "betaFdr": 0.1623151456527313,
+   "betaPower": 0.7736342583927863,
+   "betaRmse": 0.059579879585712446,
+   "mixtureFdr": 0.11564409063700405,
+   "mixturePower": 0.7436559945767048,
+   "mixtureRmse": 0.05823581643435758
+  }
+ ]
+}

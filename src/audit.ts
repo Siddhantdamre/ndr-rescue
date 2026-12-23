@@ -16,11 +16,16 @@ export interface AuditOptions {
   s?: [number, number]; l?: [number, number];
   /** Attempts proven real (call log, GPS at the door), and how many of those customers still said no. */
   calibration?: { n: number; no: number };
+  /**
+   * Shape of the prior shared by all groups. 'beta' (pre-registered) is one population;
+   * 'mixture' (exploratory, added after P7) is a clean and a bad population, each a Beta, mixed.
+   */
+  shape?: 'beta' | 'mixture';
 }
 export interface GroupResult extends GroupCount { naive: number; mean: number; lo: number; hi: number; pBad: number; flagged: boolean }
 export interface AuditResult {
   groups: GroupResult[]; pooled: { naive: number; corrected: number; lo: number; hi: number; answers: number };
-  prior: { mean: number; concentration: number }; tau: number; q: number; expectedFalseFlags: number;
+  prior: { mean: number; concentration: number; badShare?: number; badMean?: number }; tau: number; q: number; expectedFalseFlags: number;
 }
 
 export const DEFAULTS = { tau: 0.1, q: 0.1, draws: 64, seed: 1, s: [17, 3] as [number, number], l: [3, 47] as [number, number] };
@@ -75,18 +80,36 @@ function logPrior(mean: number, kappa: number) {
   return lp;
 }
 
+/** Candidate shared priors searched by marginal maximum likelihood. */
+function candidates(shape: 'beta' | 'mixture') {
+  const out: { mean: number; kappa: number; lp: Float64Array; badShare?: number; badMean?: number }[] = [];
+  if (shape === 'beta') {
+    for (const mean of [0.01, 0.02, 0.03, 0.05, 0.075, 0.1, 0.15, 0.2, 0.3, 0.4, 0.5]) for (const kappa of [0.5, 1, 2, 4, 8, 16, 32, 64, 128]) {
+      if (mean * kappa >= 0.05) out.push({ mean, kappa, lp: logPrior(mean, kappa) });
+    }
+    return out;
+  }
+  const clean = [0.01, 0.02, 0.03, 0.05].flatMap((m) => [10, 30, 100].map((k) => ({ m, k, lp: logPrior(m, k) })));
+  const bad = [0.2, 0.3, 0.4, 0.5].flatMap((m) => [5, 15].map((k) => ({ m, k, lp: logPrior(m, k) })));
+  for (const c of clean) for (const b of bad) for (const pi of [0.02, 0.05, 0.1, 0.15, 0.2, 0.3]) {
+    const lp = new Float64Array(G), a = Math.log(1 - pi), bb = Math.log(pi);
+    for (let i = 0; i < G; i++) { const x = a + c.lp[i], y = bb + b.lp[i], mx = Math.max(x, y); lp[i] = mx + Math.log(Math.exp(x - mx) + Math.exp(y - mx)); }
+    out.push({ mean: (1 - pi) * c.m + pi * b.m, kappa: c.k, lp, badShare: pi, badMean: b.m });
+  }
+  return out;
+}
+
 export function estimate(counts: GroupCount[], opts: AuditOptions = {}): AuditResult {
   const o = { ...DEFAULTS, ...opts };
   const rows = counts.filter((c) => c.n > 0);
   const L = likelihoods(rows, o);
   // Empirical Bayes: the shared prior that makes the observed answers most likely.
-  let best = { ll: -Infinity, mean: 0.1, kappa: 10, lp: logPrior(0.1, 10) };
   const tmp = new Float64Array(G);
-  for (const mean of [0.01, 0.02, 0.03, 0.05, 0.075, 0.1, 0.15, 0.2, 0.3, 0.4, 0.5]) for (const kappa of [0.5, 1, 2, 4, 8, 16, 32, 64, 128]) {
-    if (mean * kappa < 0.05) continue;
-    const lp = logPrior(mean, kappa); let ll = 0;
-    for (const lg of L) { for (let i = 0; i < G; i++) tmp[i] = lp[i] + lg[i]; ll += lse(tmp); }
-    if (ll > best.ll) best = { ll, mean, kappa, lp };
+  let best = { ll: -Infinity, mean: 0.1, kappa: 10, lp: logPrior(0.1, 10), badShare: undefined as number | undefined, badMean: undefined as number | undefined };
+  for (const cand of candidates(o.shape ?? 'beta')) {
+    let ll = 0;
+    for (const lg of L) { for (let i = 0; i < G; i++) tmp[i] = cand.lp[i] + lg[i]; ll += lse(tmp); }
+    if (ll > best.ll) best = { ll, mean: cand.mean, kappa: cand.kappa, lp: cand.lp as Float64Array<ArrayBuffer>, badShare: cand.badShare, badMean: cand.badMean };
   }
   const groups: GroupResult[] = rows.map((c, gi) => {
     const lg = L[gi]; for (let i = 0; i < G; i++) tmp[i] = best.lp[i] + lg[i];
@@ -103,7 +126,7 @@ export function estimate(counts: GroupCount[], opts: AuditOptions = {}): AuditRe
   for (let j = 0; j < order.length; j++) { miss += 1 - order[j].pBad; if (miss / (j + 1) <= o.q) k = j + 1; }
   let expectedFalseFlags = 0;
   for (let j = 0; j < k; j++) { order[j].flagged = true; expectedFalseFlags += 1 - order[j].pBad; }
-  return { groups, tau: o.tau, q: o.q, expectedFalseFlags, prior: { mean: best.mean, concentration: best.kappa }, pooled: pooledRate(groups, o) };
+  return { groups, tau: o.tau, q: o.q, expectedFalseFlags, prior: { mean: best.mean, concentration: best.kappa, ...(best.badShare !== undefined ? { badShare: best.badShare, badMean: best.badMean } : {}) }, pooled: pooledRate(groups, o) };
 }
 
 /**
