@@ -131,7 +131,7 @@ Suppose the agent misreads with chance ε, and the customer notices a wrong summ
 
   W = ε(1 − α) / (1 − εα).
 
-Without read-back, W = ε. The simulation agrees within about two points. At ε = 10%, wrong bookings were 10.6% without read-back, 5.6% when half of customers notice, and 1.4% when nine in ten do. The cost is about one more customer message.
+Without read-back, W = ε. The simulation agrees within about two points. It has one consistent gap: with ε = 30% and every customer attentive, the formula gives 0 but 0.9% of bookings were wrong. We traced it. Many customers start with "yes, I want it", so if the agent misreads two messages the same way, the second sounds like a yes to the first mistake. The formula assumes that errors are independent. Real misreadings tend to repeat, so it is optimistic. At ε = 10%, wrong bookings were 10.6% without read-back, 5.6% when half of customers notice, and 1.4% when nine in ten do. The cost is about one more customer message.
 
 At α = 0 the summary buys nothing. **So the summary should be written to be read**: one line, with the weekday and date rather than "tomorrow". We did not measure α with people. That is the most useful thing a pilot could measure.
 
@@ -198,7 +198,7 @@ npm run experiments      # E1, E3 and E6; also E4 and E5 if you hold the pilot c
 node eval/experiments/figures.ts
 ```
 
-Raw numbers are in [`results/`](results/). `noise-before-fix.json` holds the first typing-error run.
+A full second run on the same day reached the same conclusions. Counts moved a little, because the timing of retries varies: 18.7% double-booked without a key at 20% lost replies, against 19.4% above, and again 0 of 6,000 with it. Raw numbers for the tables above are in [`results/`](results/). `noise-before-fix.json` holds the first typing-error run.
 
 ## 10. What a pilot should measure first
 
