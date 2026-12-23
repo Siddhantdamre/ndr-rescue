@@ -1,6 +1,8 @@
 node_modules/
 .env
-data/
+/data/
+# client-provided pilot conversations: not ours to publish
+eval/data/sample_conversations.jsonl
 *.log
 eval/out/
 .claude/

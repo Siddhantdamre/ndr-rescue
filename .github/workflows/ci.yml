@@ -10,4 +10,8 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
-      - run: npm run eval
+      # The 300 pilot conversations came with the client brief and are not in this repo.
+      - name: eval (only where the pilot conversations are present)
+        run: |
+          if [ -f eval/data/sample_conversations.jsonl ]; then npm run eval
+          else echo "::notice::eval/data/sample_conversations.jsonl is not in the public repo; skipped the 300-conversation eval"; fi
