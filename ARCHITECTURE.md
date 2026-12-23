@@ -37,6 +37,14 @@ flowchart LR
 5. On a yes, `outbox.ts` stores the intent and its idempotency key, then calls the TMS.
 6. The reply says "done" only if the TMS accepted the write.
 
+## The second witness
+
+- `witness.ts` detects what customers say about the failed visit. It listens only while no summary is waiting for a yes, so "that's wrong" about a summary is never taken as a complaint.
+- When the outcome is saved, `agent.ts` adds one question to the same message: did the courier call or come? The answer is stored on the conversation. It changes nothing in the TMS.
+- `metrics.ts` ranks volunteered disputes by the lower end of a 95% interval. It passes the 1 and 2 answers to `audit.ts`, which estimates each area's share of attempts that never happened. An area is a city plus the first three pincode digits, because the feed has no hub or rider ID.
+
+The error rates in `audit.ts` are assumptions until a pilot checks answers against call logs.
+
 ## The 3D street
 
 `public/world/` draws the front page with three.js. Everything in it is made in code: no model files, no image files, no CDN and no build step. The server sends three.js and the fonts from `node_modules` through a fixed allow-list, compressed.
@@ -52,7 +60,7 @@ The street is an illustration of the next visit, not tracking. Trade-off: it cos
 | Failure | Protection |
 |---|---|
 | Response lost after the write succeeded | The retry uses the same `Idempotency-Key`, so the TMS returns the existing booking |
-| Process dies mid-write | The key was saved first; the worker resumes with it after restart |
+| Process dies mid-write | The key was saved first; the worker resumes with it after restart. A new conversation also re-reads the TMS |
 | Customer sends "yes" twice, or two at once | The queue runs them in order, and the second finds nothing pending |
 | Same slot confirmed in a second conversation | The shipment's `applied` record already holds it, so nothing is sent |
 | Customer changes A → B → A | Each change has a new sequence number in its key. The sandbox ignores a changed payload under a used key, so reusing keys would silently keep the old slot |

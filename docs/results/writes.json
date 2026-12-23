@@ -1,0 +1,288 @@
+{
+ "errors": 0.1,
+ "maxAttempts": 10,
+ "rows": [
+  {
+   "variant": "full",
+   "q": 0,
+   "n": 1000,
+   "doubled": 0,
+   "doubledCi": [
+    0,
+    0.003826898586390522
+   ],
+   "extraPerWrite": 0,
+   "theoryExtraNoKey": 1.1102230246251565e-16,
+   "neverLanded": 0,
+   "falseDone": 0,
+   "landedNotTold": 0
+  },
+  {
+   "variant": "full",
+   "q": 0.1,
+   "n": 1000,
+   "doubled": 0,
+   "doubledCi": [
+    0,
+    0.003826898586390522
+   ],
+   "extraPerWrite": 0,
+   "theoryExtraNoKey": 0.11111104308815256,
+   "neverLanded": 0,
+   "falseDone": 0,
+   "landedNotTold": 0
+  },
+  {
+   "variant": "full",
+   "q": 0.2,
+   "n": 1000,
+   "doubled": 0,
+   "doubledCi": [
+    0,
+    0.003826898586390522
+   ],
+   "extraPerWrite": 0,
+   "theoryExtraNoKey": 0.2499962976404162,
+   "neverLanded": 0,
+   "falseDone": 0,
+   "landedNotTold": 0
+  },
+  {
+   "variant": "full",
+   "q": 0.3,
+   "n": 1000,
+   "doubled": 0,
+   "doubledCi": [
+    0,
+    0.003826898586390522
+   ],
+   "extraPerWrite": 0,
+   "theoryExtraNoKey": 0.4285027346089656,
+   "neverLanded": 0,
+   "falseDone": 0,
+   "landedNotTold": 0
+  },
+  {
+   "variant": "full",
+   "q": 0.4,
+   "n": 1000,
+   "doubled": 0,
+   "doubledCi": [
+    0,
+    0.003826898586390522
+   ],
+   "extraPerWrite": 0,
+   "theoryExtraNoKey": 0.6659596543086204,
+   "neverLanded": 0,
+   "falseDone": 0,
+   "landedNotTold": 0
+  },
+  {
+   "variant": "full",
+   "q": 0.5,
+   "n": 1000,
+   "doubled": 0,
+   "doubledCi": [
+    0,
+    0.003826898586390522
+   ],
+   "extraPerWrite": 0,
+   "theoryExtraNoKey": 0.9949340968576172,
+   "neverLanded": 0,
+   "falseDone": 0,
+   "landedNotTold": 0
+  },
+  {
+   "variant": "no-key",
+   "q": 0,
+   "n": 1000,
+   "doubled": 0,
+   "doubledCi": [
+    0,
+    0.003826898586390522
+   ],
+   "extraPerWrite": 0,
+   "theoryExtraNoKey": 1.1102230246251565e-16,
+   "neverLanded": 0,
+   "falseDone": 0,
+   "landedNotTold": 0
+  },
+  {
+   "variant": "no-key",
+   "q": 0.1,
+   "n": 1000,
+   "doubled": 99,
+   "doubledCi": [
+    0.08199515586127223,
+    0.119074016805013
+   ],
+   "extraPerWrite": 0.11,
+   "theoryExtraNoKey": 0.11111104308815256,
+   "neverLanded": 0,
+   "falseDone": 0,
+   "landedNotTold": 0
+  },
+  {
+   "variant": "no-key",
+   "q": 0.2,
+   "n": 1000,
+   "doubled": 194,
+   "doubledCi": [
+    0.17068102312568378,
+    0.21966103880918725
+   ],
+   "extraPerWrite": 0.251,
+   "theoryExtraNoKey": 0.2499962976404162,
+   "neverLanded": 0,
+   "falseDone": 0,
+   "landedNotTold": 0
+  },
+  {
+   "variant": "no-key",
+   "q": 0.3,
+   "n": 1000,
+   "doubled": 280,
+   "doubledCi": [
+    0.2530532224981304,
+    0.3086306128798815
+   ],
+   "extraPerWrite": 0.445,
+   "theoryExtraNoKey": 0.4285027346089656,
+   "neverLanded": 0,
+   "falseDone": 0,
+   "landedNotTold": 1
+  },
+  {
+   "variant": "no-key",
+   "q": 0.4,
+   "n": 1000,
+   "doubled": 406,
+   "doubledCi": [
+    0.3759781620944279,
+    0.4367412948398136
+   ],
+   "extraPerWrite": 0.676,
+   "theoryExtraNoKey": 0.6659596543086204,
+   "neverLanded": 0,
+   "falseDone": 0,
+   "landedNotTold": 0
+  },
+  {
+   "variant": "no-key",
+   "q": 0.5,
+   "n": 1000,
+   "doubled": 474,
+   "doubledCi": [
+    0.44321022026391277,
+    0.5049887784625796
+   ],
+   "extraPerWrite": 0.955,
+   "theoryExtraNoKey": 0.9949340968576172,
+   "neverLanded": 0,
+   "falseDone": 0,
+   "landedNotTold": 3
+  },
+  {
+   "variant": "no-retry",
+   "q": 0,
+   "n": 1000,
+   "doubled": 0,
+   "doubledCi": [
+    0,
+    0.003826898586390522
+   ],
+   "extraPerWrite": 0,
+   "theoryExtraNoKey": 1.1102230246251565e-16,
+   "neverLanded": 104,
+   "falseDone": 0,
+   "landedNotTold": 0
+  },
+  {
+   "variant": "no-retry",
+   "q": 0.1,
+   "n": 1000,
+   "doubled": 0,
+   "doubledCi": [
+    0,
+    0.003826898586390522
+   ],
+   "extraPerWrite": 0,
+   "theoryExtraNoKey": 0.11111104308815256,
+   "neverLanded": 107,
+   "falseDone": 0,
+   "landedNotTold": 108
+  },
+  {
+   "variant": "no-retry",
+   "q": 0.2,
+   "n": 1000,
+   "doubled": 0,
+   "doubledCi": [
+    0,
+    0.003826898586390522
+   ],
+   "extraPerWrite": 0,
+   "theoryExtraNoKey": 0.2499962976404162,
+   "neverLanded": 99,
+   "falseDone": 0,
+   "landedNotTold": 189
+  },
+  {
+   "variant": "no-retry",
+   "q": 0.3,
+   "n": 1000,
+   "doubled": 0,
+   "doubledCi": [
+    0,
+    0.003826898586390522
+   ],
+   "extraPerWrite": 0,
+   "theoryExtraNoKey": 0.4285027346089656,
+   "neverLanded": 86,
+   "falseDone": 0,
+   "landedNotTold": 256
+  },
+  {
+   "variant": "no-retry",
+   "q": 0.4,
+   "n": 1000,
+   "doubled": 0,
+   "doubledCi": [
+    0,
+    0.003826898586390522
+   ],
+   "extraPerWrite": 0,
+   "theoryExtraNoKey": 0.6659596543086204,
+   "neverLanded": 96,
+   "falseDone": 0,
+   "landedNotTold": 360
+  },
+  {
+   "variant": "no-retry",
+   "q": 0.5,
+   "n": 1000,
+   "doubled": 0,
+   "doubledCi": [
+    0,
+    0.003826898586390522
+   ],
+   "extraPerWrite": 0,
+   "theoryExtraNoKey": 0.9949340968576172,
+   "neverLanded": 95,
+   "falseDone": 0,
+   "landedNotTold": 460
+  }
+ ],
+ "aba": [
+  {
+   "key": "sequence and payload",
+   "n": 200,
+   "finalSlotRight": 200
+  },
+  {
+   "key": "payload only",
+   "n": 200,
+   "finalSlotRight": 0
+  }
+ ]
+}

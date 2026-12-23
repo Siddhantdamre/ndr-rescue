@@ -1,0 +1,266 @@
+{
+ "tasks": 97,
+ "reps": 10,
+ "rows": [
+  {
+   "misread": 0.05,
+   "attention": null,
+   "n": 970,
+   "wrong": 42,
+   "wrongCi": [
+    0.032191052508813,
+    0.058010064387405025
+   ],
+   "predicted": 0.05,
+   "unresolved": 0,
+   "meanTurns": 1
+  },
+  {
+   "misread": 0.05,
+   "attention": 0,
+   "n": 970,
+   "wrong": 48,
+   "wrongCi": [
+    0.037524738501995766,
+    0.06499871089675655
+   ],
+   "predicted": 0.05,
+   "unresolved": 0,
+   "meanTurns": 2
+  },
+  {
+   "misread": 0.05,
+   "attention": 0.5,
+   "n": 970,
+   "wrong": 23,
+   "wrongCi": [
+    0.01585118009938226,
+    0.03532921720547717
+   ],
+   "predicted": 0.025641025641025644,
+   "unresolved": 0,
+   "meanTurns": 2.028865979381443
+  },
+  {
+   "misread": 0.05,
+   "attention": 0.9,
+   "n": 970,
+   "wrong": 5,
+   "wrongCi": [
+    0.0022036709695768394,
+    0.012009728827679717
+   ],
+   "predicted": 0.005235602094240837,
+   "unresolved": 0,
+   "meanTurns": 2.0391752577319586
+  },
+  {
+   "misread": 0.05,
+   "attention": 1,
+   "n": 970,
+   "wrong": 0,
+   "wrongCi": [
+    0,
+    0.003944789378477978
+   ],
+   "predicted": 0,
+   "unresolved": 0,
+   "meanTurns": 2.043298969072165
+  },
+  {
+   "misread": 0.1,
+   "attention": null,
+   "n": 970,
+   "wrong": 103,
+   "wrongCi": [
+    0.08832738121169156,
+    0.12715078279362507
+   ],
+   "predicted": 0.1,
+   "unresolved": 0,
+   "meanTurns": 1
+  },
+  {
+   "misread": 0.1,
+   "attention": 0,
+   "n": 970,
+   "wrong": 102,
+   "wrongCi": [
+    0.08738298239535035,
+    0.12604145952621057
+   ],
+   "predicted": 0.1,
+   "unresolved": 0,
+   "meanTurns": 2
+  },
+  {
+   "misread": 0.1,
+   "attention": 0.5,
+   "n": 970,
+   "wrong": 54,
+   "wrongCi": [
+    0.042915873279492284,
+    0.07192990862179434
+   ],
+   "predicted": 0.052631578947368425,
+   "unresolved": 0,
+   "meanTurns": 2.043298969072165
+  },
+  {
+   "misread": 0.1,
+   "attention": 0.9,
+   "n": 970,
+   "wrong": 14,
+   "wrongCi": [
+    0.008616544847940076,
+    0.024080353703117924
+   ],
+   "predicted": 0.010989010989010986,
+   "unresolved": 0,
+   "meanTurns": 2.102061855670103
+  },
+  {
+   "misread": 0.1,
+   "attention": 1,
+   "n": 970,
+   "wrong": 0,
+   "wrongCi": [
+    0,
+    0.003944789378477978
+   ],
+   "predicted": 0,
+   "unresolved": 0,
+   "meanTurns": 2.118556701030928
+  },
+  {
+   "misread": 0.2,
+   "attention": null,
+   "n": 970,
+   "wrong": 176,
+   "wrongCi": [
+    0.15846224668219072,
+    0.20693762943729316
+   ],
+   "predicted": 0.2,
+   "unresolved": 0,
+   "meanTurns": 1
+  },
+  {
+   "misread": 0.2,
+   "attention": 0,
+   "n": 970,
+   "wrong": 200,
+   "wrongCi": [
+    0.18190842434183346,
+    0.2327807817877876
+   ],
+   "predicted": 0.2,
+   "unresolved": 0,
+   "meanTurns": 2
+  },
+  {
+   "misread": 0.2,
+   "attention": 0.5,
+   "n": 970,
+   "wrong": 110,
+   "wrongCi": [
+    0.09495355381896464,
+    0.134900664772642
+   ],
+   "predicted": 0.11111111111111112,
+   "unresolved": 0,
+   "meanTurns": 2.1041237113402063
+  },
+  {
+   "misread": 0.2,
+   "attention": 0.9,
+   "n": 970,
+   "wrong": 27,
+   "wrongCi": [
+    0.019199248742454544,
+    0.040196036897427755
+   ],
+   "predicted": 0.024390243902439022,
+   "unresolved": 1,
+   "meanTurns": 2.205154639175258
+  },
+  {
+   "misread": 0.2,
+   "attention": 1,
+   "n": 970,
+   "wrong": 6,
+   "wrongCi": [
+    0.002837854484889651,
+    0.013429267396122619
+   ],
+   "predicted": 0,
+   "unresolved": 1,
+   "meanTurns": 2.2505154639175258
+  },
+  {
+   "misread": 0.3,
+   "attention": null,
+   "n": 970,
+   "wrong": 301,
+   "wrongCi": [
+    0.28199189054584517,
+    0.34012324604310307
+   ],
+   "predicted": 0.3,
+   "unresolved": 0,
+   "meanTurns": 1
+  },
+  {
+   "misread": 0.3,
+   "attention": 0,
+   "n": 970,
+   "wrong": 289,
+   "wrongCi": [
+    0.2699990057076167,
+    0.32747146587626297
+   ],
+   "predicted": 0.3,
+   "unresolved": 0,
+   "meanTurns": 2
+  },
+  {
+   "misread": 0.3,
+   "attention": 0.5,
+   "n": 970,
+   "wrong": 192,
+   "wrongCi": [
+    0.17407598809112534,
+    0.22418344136844998
+   ],
+   "predicted": 0.17647058823529413,
+   "unresolved": 2,
+   "meanTurns": 2.191752577319588
+  },
+  {
+   "misread": 0.3,
+   "attention": 0.9,
+   "n": 970,
+   "wrong": 37,
+   "wrongCi": [
+    0.027798627201827686,
+    0.052133879275611764
+   ],
+   "predicted": 0.041095890410958895,
+   "unresolved": 5,
+   "meanTurns": 2.343298969072165
+  },
+  {
+   "misread": 0.3,
+   "attention": 1,
+   "n": 970,
+   "wrong": 9,
+   "wrongCi": [
+    0.004888890154937303,
+    0.01753939797734211
+   ],
+   "predicted": 0,
+   "unresolved": 2,
+   "meanTurns": 2.365979381443299
+  }
+ ]
+}

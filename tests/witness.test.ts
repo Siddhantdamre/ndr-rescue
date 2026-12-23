@@ -57,7 +57,7 @@ test('the question never blocks a change of plan or a STOP, and is skipped for s
   assert.doesNotMatch(d.out[1], /delivery partner/); assert.deepEqual(d.c.visit, { answer: 'no', asked: false });
 });
 test('the audit waits for enough answers and leaves out the unsure', () => {
-  const few = visitAudit([{ area: 'a', answer: 'no' }, { area: 'a', answer: 'unsure' }]); assert.equal(few.ready, false); assert.equal(few.answers, 1); assert.equal(few.unsure, 1);
+  const few = visitAudit([{ area: 'a', answer: 'no' }, { area: 'a', answer: 'unsure' }, { area: 'a', answer: null }]); assert.equal(few.ready, false); assert.equal(few.answers, 1); assert.equal(few.unsure, 1);
   const rows = Array.from({ length: 400 }, (_, i) => ({ area: 'h' + (i % 20), answer: (i % 20 === 0 ? i % 40 === 0 : i % 19 === 0) ? 'no' as const : 'yes' as const }));
-  const r = visitAudit(rows); assert.ok(r.ready && r.groups[0].group === 'h0' && r.groups[0].mean > r.groups[5].mean);
+  const r = visitAudit([...rows, { area: 'h0', answer: null }]); assert.ok(r.ready && r.groups[0].asked === 21 && r.groups[0].n === 20); assert.ok(r.ready && r.groups[0].group === 'h0' && r.groups[0].mean > r.groups[5].mean);
 });

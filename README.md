@@ -6,14 +6,19 @@ Built for India AI Open, Round 2, Forward Deployed Engineer.
 
 - [docs/discovery.md](docs/discovery.md): users, process, metrics, scope, risks
 - [ARCHITECTURE.md](ARCHITECTURE.md): diagram, data model, trade-offs
+- [docs/paper.md](docs/paper.md): what each protection is worth, measured by removing it
+- [docs/research/attempt-audit.md](docs/research/attempt-audit.md): turning customers' answers into a fake-attempt rate
+
+**The idea behind it.** Everyone acts on the courier's reason for a failed delivery, and nobody checks it. This agent rescues the parcel first, then asks the only other witness: "did our delivery partner call you or come to your door?" The desk sees where customers keep contradicting the courier.
 
 ## Try it
 
 1. Open `/` for the 3D street. Drag to look around, scroll to move closer, and use the route bar or arrow keys to visit the hub, the van, the doorstep, the customer and the desk.
    Then pick a failure reason and a language, press **Fail a delivery**, and chat as the customer. This creates a real NDR in the TMS sandbox. When the TMS accepts a slot, the street plays that visit at the booked time of day. A browser without WebGL gets the same form and opens the plain chat.
 2. Open `/ops` to work the desk. **Test login:** `ops@dellivery.test` / `rescue-demo-2026`
-3. Press **Simulate customers** to play eight pilot-pack customers against sandbox shipments. They are labelled "Simulated".
+3. Press **Simulate customers** to play eight scripted customers against sandbox shipments. They are labelled "Simulated".
 4. Open a conversation, press **Take over**, reply, book a slot, then press **Compare with TMS**.
+5. Press **Dispute the courier** in the top row to see where customers contradict the failure reason.
 
 ## Run it
 
@@ -29,9 +34,13 @@ With no `TMS_API_KEY`, the app creates a sandbox key on first start and remember
 
 ```sh
 npm test                                   # failures, safety, HTTP, held-out conversations
-npm run eval                               # the 300 pilot conversations, against a bad mock TMS
+npm run eval:public                        # held-out conversations and dispute labels
+npm run eval                               # the 300 pilot conversations, against a bad mock TMS (see below)
+npm run experiments                        # the paper's experiments; takes several minutes
 npm run eval:sandbox -- https://your-url   # a running deployment, checked against the real sandbox
 ```
+
+The 300 pilot conversations came with the client brief and are not ours to publish. To run `npm run eval`, copy them from the pilot pack to `eval/data/sample_conversations.jsonl`.
 
 ## Deploy
 
@@ -54,7 +63,9 @@ A reply is returned after any TMS write has finished. After STOP, `messages` is 
 |---|---|
 | 300 pilot conversations, final TMS state | 300 / 300 |
 | Held-out conversations, written separately | 108 / 108 after fixes; 102 / 108 on first run |
-| Duplicate writes with 20% of responses lost and 10% errors | 0 of 224 |
+| Double bookings with up to 50% of replies lost | 0 of 6,000; without the idempotency key, 19% at 20% lost |
+| Wrong bookings when 10% to 50% of words have a typo | 0.4% to 0.7%, with a customer who says yes to everything |
+| Customer disputes of the courier's reason, 94 labelled messages | 94 / 94 after fixes; 90 / 94 on first run |
 | Estimated cost per rescued shipment | ₹0.65 with no model calls |
 
 The rules were tuned on the 300 pilot conversations, so that score shows coverage, not generalisation. The held-out first-run score is the fairer guide to new phrasing.
@@ -73,6 +84,7 @@ Cost counts every outbound message at ₹0.145, a rate published by a WhatsApp r
 | M6 | Masking, no promises, STOP | Done |
 | G1 | Eval harness and cost per rescue | Done |
 | G2 | Brand settings in `config/brands.json`: tone, allowed actions, languages | Done |
+| Beyond the brief | Customer's side of the failed visit: disputes, one question after the rescue, areas to check | Done; error rates are assumed until a pilot measures them |
 | Bonus | Pincode serviceability check; replies in Hindi and Tamil script | Done |
 | Bonus | Voice call to customers who do not reply | In the web page (Chrome and a microphone), not over the phone network |
 | Optional | Model reader for messages the rules miss | Built and tested with a stub; needs `ANTHROPIC_API_KEY` |

@@ -1,0 +1,53 @@
+{
+ "limitPerMinute": 29,
+ "rows": [
+  {
+   "tms": "healthy",
+   "flow": "re-attempt",
+   "n": 300,
+   "booked": 300,
+   "requestsPerConversation": 1,
+   "perHour": 1740
+  },
+  {
+   "tms": "healthy",
+   "flow": "new address, then re-attempt",
+   "n": 300,
+   "booked": 300,
+   "requestsPerConversation": 3,
+   "perHour": 580
+  },
+  {
+   "tms": "10% errors, 20% lost replies",
+   "flow": "re-attempt",
+   "n": 300,
+   "booked": 300,
+   "requestsPerConversation": 1.3033333333333332,
+   "perHour": 1335
+  },
+  {
+   "tms": "10% errors, 20% lost replies",
+   "flow": "new address, then re-attempt",
+   "n": 300,
+   "booked": 300,
+   "requestsPerConversation": 3.7466666666666666,
+   "perHour": 464
+  },
+  {
+   "tms": "30% errors, 30% lost replies",
+   "flow": "re-attempt",
+   "n": 300,
+   "booked": 300,
+   "requestsPerConversation": 1.84,
+   "perHour": 945
+  },
+  {
+   "tms": "30% errors, 30% lost replies",
+   "flow": "new address, then re-attempt",
+   "n": 300,
+   "booked": 300,
+   "requestsPerConversation": 5.133333333333334,
+   "perHour": 338
+  }
+ ]
+}

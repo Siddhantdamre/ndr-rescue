@@ -1,0 +1,105 @@
+{
+ "rows": [
+  {
+   "p": 0,
+   "n": 279,
+   "right": 279,
+   "safe": 0,
+   "wrong": 0,
+   "stops": 15,
+   "stopsMissed": 0,
+   "wrongKinds": {},
+   "rightCi": [
+    0.9864178395257275,
+    1
+   ],
+   "wrongCi": [
+    0,
+    0.013582160474272523
+   ]
+  },
+  {
+   "p": 0.1,
+   "n": 1395,
+   "right": 1247,
+   "safe": 122,
+   "wrong": 26,
+   "stops": 75,
+   "stopsMissed": 5,
+   "wrongKinds": {
+    "reattempt -> reattempt": 24,
+    "prepaid -> reattempt": 2
+   },
+   "rightCi": [
+    0.8766503743682988,
+    0.9089996949461966
+   ],
+   "wrongCi": [
+    0.012750327268074865,
+    0.027169560730680678
+   ]
+  },
+  {
+   "p": 0.2,
+   "n": 1395,
+   "right": 1088,
+   "safe": 286,
+   "wrong": 21,
+   "stops": 75,
+   "stopsMissed": 20,
+   "wrongKinds": {
+    "reattempt -> reattempt": 21
+   },
+   "rightCi": [
+    0.7574348798261848,
+    0.8008842322162365
+   ],
+   "wrongCi": [
+    0.009866887619292924,
+    0.022904228138202417
+   ]
+  },
+  {
+   "p": 0.3,
+   "n": 1395,
+   "right": 942,
+   "safe": 422,
+   "wrong": 31,
+   "stops": 75,
+   "stopsMissed": 25,
+   "wrongKinds": {
+    "reattempt -> reattempt": 27,
+    "prepaid -> reattempt": 4
+   },
+   "rightCi": [
+    0.6502428974671092,
+    0.6993320651305145
+   ],
+   "wrongCi": [
+    0.01569891579928668,
+    0.031369744440729055
+   ]
+  },
+  {
+   "p": 0.5,
+   "n": 1395,
+   "right": 663,
+   "safe": 709,
+   "wrong": 23,
+   "stops": 75,
+   "stopsMissed": 47,
+   "wrongKinds": {
+    "reattempt -> reattempt": 21,
+    "prepaid -> reattempt": 2
+   },
+   "rightCi": [
+    0.4491662754626363,
+    0.5015071960726682
+   ],
+   "wrongCi": [
+    0.011011217191620034,
+    0.024619407462379388
+   ]
+  }
+ ]
+}

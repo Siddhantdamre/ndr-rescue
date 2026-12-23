@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 380" font-family="system-ui, 'Segoe UI', sans-serif" role="img"><title>Retrying without an idempotency key books the same visit again</title><rect width="720" height="380" fill="#fff"/>
+<text x="16.0" y="24.0" text-anchor="start" fill="#191919" font-size="16" font-weight="600">Retrying without an idempotency key books the same visit again</text>
+<text x="16.0" y="43.0" text-anchor="start" fill="#666" font-size="13" font-weight="400">Extra bookings per confirmed customer. Dots: measured, 1,000 customers each. Lines: predicted.</text>
+<line x1="56" x2="542" y1="328.0" y2="328.0" stroke="#b5b5b5"/>
+<text x="48.0" y="332.0" text-anchor="end" fill="#666" font-size="13" font-weight="400">0.00</text>
+<line x1="56" x2="542" y1="260.5" y2="260.5" stroke="#ececec"/>
+<text x="48.0" y="264.5" text-anchor="end" fill="#666" font-size="13" font-weight="400">0.25</text>
+<line x1="56" x2="542" y1="193.0" y2="193.0" stroke="#ececec"/>
+<text x="48.0" y="197.0" text-anchor="end" fill="#666" font-size="13" font-weight="400">0.50</text>
+<line x1="56" x2="542" y1="125.5" y2="125.5" stroke="#ececec"/>
+<text x="48.0" y="129.5" text-anchor="end" fill="#666" font-size="13" font-weight="400">0.75</text>
+<line x1="56" x2="542" y1="58.0" y2="58.0" stroke="#ececec"/>
+<text x="48.0" y="62.0" text-anchor="end" fill="#666" font-size="13" font-weight="400">1.00</text>
+<text x="64.0" y="348.0" text-anchor="middle" fill="#666" font-size="13" font-weight="400">0%</text>
+<text x="159.6" y="348.0" text-anchor="middle" fill="#666" font-size="13" font-weight="400">10%</text>
+<text x="255.2" y="348.0" text-anchor="middle" fill="#666" font-size="13" font-weight="400">20%</text>
+<text x="350.8" y="348.0" text-anchor="middle" fill="#666" font-size="13" font-weight="400">30%</text>
+<text x="446.4" y="348.0" text-anchor="middle" fill="#666" font-size="13" font-weight="400">40%</text>
+<text x="542.0" y="348.0" text-anchor="middle" fill="#666" font-size="13" font-weight="400">50%</text>
+<text x="299.0" y="370.0" text-anchor="middle" fill="#666" font-size="13" font-weight="400">Replies lost after the TMS has saved the booking</text>
+<polyline fill="none" stroke="#f47230" stroke-width="2" points="64.0,328.0 76.0,324.6 87.9,321.1 99.8,317.5 111.8,313.8 123.8,310.0 135.7,306.1 147.6,302.1 159.6,298.0 171.6,293.8 183.5,289.4 195.5,285.0 207.4,280.4 219.3,275.6 231.3,270.7 243.3,265.7 255.2,260.5 267.1,255.1 279.1,249.6 291.0,243.9 303.0,238.0 315.0,231.9 326.9,225.6 338.8,219.1 350.8,212.3 362.8,205.3 374.7,198.0 386.7,190.5 398.6,182.7 410.6,174.6 422.5,166.1 434.4,157.3 446.4,148.2 458.3,138.7 470.3,128.8 482.3,118.4 494.2,107.6 506.2,96.3 518.1,84.6 530.0,72.3 542.0,59.4"/>
+<circle cx="64.0" cy="328.0" r="5" fill="#f47230" stroke="#fff" stroke-width="2"/>
+<circle cx="159.6" cy="298.3" r="5" fill="#f47230" stroke="#fff" stroke-width="2"/>
+<circle cx="255.2" cy="260.2" r="5" fill="#f47230" stroke="#fff" stroke-width="2"/>
+<circle cx="350.8" cy="207.8" r="5" fill="#f47230" stroke="#fff" stroke-width="2"/>
+<circle cx="446.4" cy="145.5" r="5" fill="#f47230" stroke="#fff" stroke-width="2"/>
+<circle cx="542.0" cy="70.2" r="5" fill="#f47230" stroke="#fff" stroke-width="2"/>
+<text x="554.0" y="63.4" text-anchor="start" fill="#191919" font-size="13" font-weight="400">Retry, no key</text>
+<polyline fill="none" stroke="#257de0" stroke-width="2" points="64.0,328.0 542.0,328.0"/>
+<circle cx="64.0" cy="328.0" r="5" fill="#257de0" stroke="#fff" stroke-width="2"/>
+<circle cx="159.6" cy="328.0" r="5" fill="#257de0" stroke="#fff" stroke-width="2"/>
+<circle cx="255.2" cy="328.0" r="5" fill="#257de0" stroke="#fff" stroke-width="2"/>
+<circle cx="350.8" cy="328.0" r="5" fill="#257de0" stroke="#fff" stroke-width="2"/>
+<circle cx="446.4" cy="328.0" r="5" fill="#257de0" stroke="#fff" stroke-width="2"/>
+<circle cx="542.0" cy="328.0" r="5" fill="#257de0" stroke="#fff" stroke-width="2"/>
+<text x="554.0" y="332.0" text-anchor="start" fill="#191919" font-size="13" font-weight="400">As shipped: 0</text>
+</svg>

@@ -40,7 +40,7 @@ function auditView(a) {
   const pc = (x) => (100 * x).toFixed(0) + '%', head = el('h3', '', 'How many failed attempts never happened?');
   if (!a.ready) return el('div', '', head, el('p', '', `After each rescue the agent asks if the courier called or came. ${a.answers} of the ${a.minAnswers} clear answers needed for an estimate are in.`));
   const t = el('table', '', el('thead', '', el('tr', '', ...['Area', 'Answered', 'Said no', 'Likely share', 'Range', ''].map((x) => el('th', '', x)))));
-  t.append(el('tbody', '', ...a.groups.map((g) => el('tr', '', el('td', '', g.group), el('td', '', String(g.n)), el('td', '', String(g.no)), el('td', '', pc(g.mean)), el('td', '', `${pc(g.lo)} to ${pc(g.hi)}`), el('td', '', g.flagged ? el('span', 'tag warn', 'Check GPS and call logs') : '')))));
+  t.append(el('tbody', '', ...a.groups.map((g) => el('tr', '', el('td', '', g.group), el('td', '', `${g.n} of ${g.asked}`), el('td', '', String(g.no)), el('td', '', pc(g.mean)), el('td', '', `${pc(g.lo)} to ${pc(g.hi)}`), el('td', '', g.flagged ? el('span', 'tag warn', 'Check GPS and call logs') : '')))));
   return el('div', '', head, el('p', '', `About ${pc(a.pooled.corrected)} (range ${pc(a.pooled.lo)} to ${pc(a.pooled.hi)}), from ${a.answers} answers. ${pc(a.pooled.naive)} said no, but some people say no after a real visit, so the estimate allows for that using assumed error rates.`), t);
 }
 function reportView(r, a) {

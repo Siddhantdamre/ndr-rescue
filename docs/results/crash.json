@@ -1,0 +1,173 @@
+{
+ "shipsPerTrial": 20,
+ "rows": [
+  {
+   "store": "memory",
+   "key": "derived",
+   "reread": "yes",
+   "customers": "gone",
+   "trials": 20,
+   "shipments": 400,
+   "killedMidway": 20,
+   "landedBeforeKill": 280,
+   "intentsResumed": 0,
+   "doubled": 0,
+   "doubledCi": [
+    0,
+    0.009512640599680667
+   ],
+   "missing": 120,
+   "missingCi": [
+    0.2571669255289339,
+    0.34663813071093835
+   ],
+   "missingAnswered": 0,
+   "missingWithIntent": 0,
+   "wrong": 0
+  },
+  {
+   "store": "disk",
+   "key": "derived",
+   "reread": "yes",
+   "customers": "gone",
+   "trials": 20,
+   "shipments": 400,
+   "killedMidway": 20,
+   "landedBeforeKill": 279,
+   "intentsResumed": 313,
+   "doubled": 0,
+   "doubledCi": [
+    0,
+    0.009512640599680667
+   ],
+   "missing": 34,
+   "missingCi": [
+    0.061462653163424086,
+    0.11643283853431088
+   ],
+   "missingAnswered": 0,
+   "missingWithIntent": 0,
+   "wrong": 0
+  },
+  {
+   "store": "disk",
+   "key": "derived",
+   "reread": "yes",
+   "customers": "return",
+   "trials": 20,
+   "shipments": 400,
+   "killedMidway": 20,
+   "landedBeforeKill": 291,
+   "intentsResumed": 312,
+   "doubled": 0,
+   "doubledCi": [
+    0,
+    0.009512640599680667
+   ],
+   "missing": 0,
+   "missingCi": [
+    0,
+    0.009512640599680667
+   ],
+   "missingAnswered": 0,
+   "missingWithIntent": 0,
+   "wrong": 0
+  },
+  {
+   "store": "memory",
+   "key": "derived",
+   "reread": "no",
+   "customers": "return",
+   "trials": 20,
+   "shipments": 400,
+   "killedMidway": 20,
+   "landedBeforeKill": 235,
+   "intentsResumed": 0,
+   "doubled": 0,
+   "doubledCi": [
+    0,
+    0.009512640599680667
+   ],
+   "missing": 0,
+   "missingCi": [
+    0,
+    0.009512640599680667
+   ],
+   "missingAnswered": 0,
+   "missingWithIntent": 0,
+   "wrong": 0
+  },
+  {
+   "store": "memory",
+   "key": "derived",
+   "reread": "yes",
+   "customers": "return",
+   "trials": 20,
+   "shipments": 400,
+   "killedMidway": 20,
+   "landedBeforeKill": 249,
+   "intentsResumed": 0,
+   "doubled": 0,
+   "doubledCi": [
+    0,
+    0.009512640599680667
+   ],
+   "missing": 0,
+   "missingCi": [
+    0,
+    0.009512640599680667
+   ],
+   "missingAnswered": 0,
+   "missingWithIntent": 0,
+   "wrong": 0
+  },
+  {
+   "store": "memory",
+   "key": "random",
+   "reread": "yes",
+   "customers": "return",
+   "trials": 20,
+   "shipments": 400,
+   "killedMidway": 20,
+   "landedBeforeKill": 285,
+   "intentsResumed": 0,
+   "doubled": 0,
+   "doubledCi": [
+    0,
+    0.009512640599680667
+   ],
+   "missing": 0,
+   "missingCi": [
+    0,
+    0.009512640599680667
+   ],
+   "missingAnswered": 0,
+   "missingWithIntent": 0,
+   "wrong": 0
+  },
+  {
+   "store": "memory",
+   "key": "random",
+   "reread": "no",
+   "customers": "return",
+   "trials": 20,
+   "shipments": 400,
+   "killedMidway": 20,
+   "landedBeforeKill": 222,
+   "intentsResumed": 0,
+   "doubled": 222,
+   "doubledCi": [
+    0.5060035322825036,
+    0.6029500772515317
+   ],
+   "missing": 0,
+   "missingCi": [
+    0,
+    0.009512640599680667
+   ],
+   "missingAnswered": 0,
+   "missingWithIntent": 0,
+   "wrong": 0
+  }
+ ]
+}

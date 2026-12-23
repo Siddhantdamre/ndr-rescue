@@ -13,15 +13,18 @@ const area = (svc: Service, c: Conversation) => { const s = svc.agent.shipmentOf
 const MIN_ANSWERS = 20;
 let last = { key: '', value: null as ReturnType<typeof estimate> | null };
 /** Share of failed attempts that never happened, from the question asked after each rescue. Method: docs/research/attempt-audit.md. */
-export function visitAudit(rows: { area: string; answer: 'yes' | 'no' | 'unsure' }[]) {
+export function visitAudit(rows: { area: string; answer: 'yes' | 'no' | 'unsure' | null }[]) {
+  // Everyone we asked. If one area answers far more often than the others, its share is less trustworthy.
+  const asked = new Map<string, number>();
+  for (const r of rows) asked.set(r.area, (asked.get(r.area) ?? 0) + 1);
   const m = new Map<string, GroupCount>();
-  for (const r of rows) if (r.answer !== 'unsure') { const g = m.get(r.area) ?? { group: r.area, n: 0, no: 0 }; m.set(r.area, g); g.n++; if (r.answer === 'no') g.no++; }
-  const counts = [...m.values()], answers = counts.reduce((n, g) => n + g.n, 0), base = { answers, unsure: rows.length - answers, minAnswers: MIN_ANSWERS };
+  for (const r of rows) if (r.answer === 'yes' || r.answer === 'no') { const g = m.get(r.area) ?? { group: r.area, n: 0, no: 0 }; m.set(r.area, g); g.n++; if (r.answer === 'no') g.no++; }
+  const counts = [...m.values()], answers = counts.reduce((n, g) => n + g.n, 0), base = { answers, unsure: rows.filter((r) => r.answer === 'unsure').length, minAnswers: MIN_ANSWERS };
   if (answers < MIN_ANSWERS) return { ...base, ready: false as const };
   const key = JSON.stringify(counts); // the console asks every 3 seconds; the answers change far less often
   if (last.key !== key) last = { key, value: estimate(counts) };
   const { groups, pooled, tau } = last.value!;
-  return { ...base, ready: true as const, tau, pooled, groups: [...groups].sort((a, b) => b.pBad - a.pBad).slice(0, 30) };
+  return { ...base, ready: true as const, tau, pooled, groups: [...groups].sort((a, b) => b.pBad - a.pBad).slice(0, 30).map((g) => ({ ...g, asked: asked.get(g.group)! })) };
 }
 const MIN_REPLIES = 5;
 /**
@@ -63,7 +66,7 @@ export function metrics(svc: Service, source: string) {
     byReason: count((c) => c.reason), byLanguage: count((c) => c.lang),
     cost: { totalInr: cost, perRescuedInr: rescued.length ? cost / rescued.length : null, messageInr: config.waMessageInr, llmCalls: contacted.reduce((n, c) => n + c.cost.llmCalls, 0) },
     reports: courierReports(contacted.filter((c) => c.lastCustomerAt).map((c) => ({ reason: c.reason, area: area(svc, c), verdict: c.account?.verdict }))),
-    audit: visitAudit(contacted.filter((c) => c.visit?.answer).map((c) => ({ area: area(svc, c), answer: c.visit!.answer! }))),
+    audit: visitAudit(contacted.filter((c) => c.visit).map((c) => ({ area: area(svc, c), answer: c.visit!.answer }))),
     queue: svc.store.all('shipment').filter((s) => s.tenant === svc.liveTenant && s.open && !s.conversationId).length,
     tms: { ...tmsStats, ...svc.sync, pendingWrites: svc.store.all('outbox').filter((o) => o.state === 'pending').length },
   };
