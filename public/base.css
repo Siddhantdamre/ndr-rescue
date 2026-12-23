@@ -1,0 +1,14 @@
+:root{--ink:#14201b;--mute:#5d6b64;--line:#dfe5e1;--bg:#f3f5f3;--card:#fff;--green:#0b7a4b;--green-ink:#075c38;--soft:#e4f3ea;--amber:#8a5200;--amber-bg:#fdf0d8;--red:#a92a1f;--red-bg:#fbe6e3;--blue:#1d4f91;--blue-bg:#e4edf9;--r:10px}
+*{box-sizing:border-box}html,body{margin:0;height:100%}
+body{font:15px/1.5 system-ui,"Segoe UI","Noto Sans","Noto Sans Devanagari","Noto Sans Tamil","Nirmala UI",sans-serif;color:var(--ink);background:var(--bg)}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid var(--line);background:var(--card);border-radius:8px;padding:7px 12px;font-weight:550}
+button:hover:not(:disabled){border-color:#9fb0a7}button:disabled{opacity:.5;cursor:default}
+button.primary{background:var(--green);border-color:var(--green);color:#fff}button.primary:hover:not(:disabled){background:var(--green-ink)}
+button.danger{color:var(--red);border-color:#e6bdb8}
+input,select,textarea{border:1px solid #c5cfc9;border-radius:8px;padding:7px 10px;background:#fff;min-width:0}
+:focus-visible{outline:3px solid #7cc3a0;outline-offset:1px}
+a{color:var(--green-ink)}h1,h2,h3{line-height:1.25;margin:0;text-wrap:balance}
+[hidden]{display:none!important}
+.error{color:var(--red);min-height:1.5em;margin:6px 0 0}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}

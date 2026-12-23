@@ -1,0 +1,92 @@
+# Architecture
+
+```mermaid
+flowchart LR
+  TMS[(Dellivery TMS)]
+  subgraph App[One Node process]
+    Intake[NDR intake<br/>poll + webhook hint]
+    Agent[Agent<br/>read → decide → read back]
+    Rules[Rules reader<br/>4 languages, local]
+    LLM[Model reader<br/>optional, masked input]
+    Outbox[Outbox<br/>the only write path]
+    Client[TMS client<br/>limit, retry, backoff]
+    Worker[Silence worker<br/>reminder → voice → desk]
+    Store[(SQLite or Postgres)]
+  end
+  Chat[Customer chat and voice page]
+  Ops[Ops console]
+  Judge[Test hooks /api/eval]
+  TMS --> Client --> Intake --> Agent
+  Chat <--> Agent
+  Judge <--> Agent
+  Ops <--> Agent
+  Agent --> Rules
+  Rules -. not understood .-> LLM
+  Agent --> Outbox --> Client --> TMS
+  Worker --> Agent
+  Agent --> Store
+  Outbox --> Store
+```
+
+## One message, end to end
+
+1. The message joins that conversation's queue. Messages for one conversation run one at a time.
+2. `nlu.ts` reads it with local rules: intent, date, slot, address, language.
+3. If the rules find nothing, and a key is set, and the text holds no address, `llm.ts` asks a model for a label. The input is masked. The output is a label, a date and a slot, never a sentence.
+4. `agent.ts` decides. A complete outcome is read back to the customer as a summary.
+5. On a yes, `outbox.ts` stores the intent and its idempotency key, then calls the TMS.
+6. The reply says "done" only if the TMS accepted the write.
+
+## Why a double booking cannot happen
+
+| Failure | Protection |
+|---|---|
+| Response lost after the write succeeded | The retry uses the same `Idempotency-Key`, so the TMS returns the existing booking |
+| Process dies mid-write | The key was saved first; the worker resumes with it after restart |
+| Customer sends "yes" twice, or two at once | The queue runs them in order, and the second finds nothing pending |
+| Same slot confirmed in a second conversation | The shipment's `applied` record already holds it, so nothing is sent |
+| Customer changes A → B → A | Each change has a new sequence number in its key. The sandbox ignores a changed payload under a used key, so reusing keys would silently keep the old slot |
+
+Each of these has a test in `tests/tms.test.ts`.
+
+## Data model
+
+Documents are held in memory and written through to one table, `docs(kind, id, doc)`, in SQLite or Postgres.
+
+| Kind | Holds |
+|---|---|
+| `shipment` | NDR details, phone as a keyed hash plus last 4 digits, `applied` (what the TMS holds), `timeline` |
+| `conversation` | Messages, language, status (who acts next), outcome (what was achieved), draft, pending summary, cost |
+| `outbox` | Idempotency key as id, action, payload, state, attempts |
+| `tenant` | TMS key, encrypted with AES-256-GCM |
+| `optout` | Phone hash |
+
+## TMS client
+
+- **Rate limit:** one limiter per key, 29 requests a minute. Background polling may use only 60% of it, so a customer who is waiting always has room. A 429 pauses the whole key for `Retry-After`.
+- **Retries:** up to 6 attempts with exponential backoff and jitter, on 5xx, 429, timeouts and dropped connections. Other 4xx responses are never retried.
+- **Polling:** the first pass reads every page. After that, only the last pages, because new NDRs are appended. A full pass every 45 minutes catches anything missed.
+- **Webhook:** it has no signature, so its body is treated as a hint and the NDR is read back from the TMS.
+
+Sandbox behaviour found by testing, not in its docs: page size is capped at 50; an address or payment change leaves the NDR open, so a slot is still needed; every write fails after opt-out; a re-attempt overrides a confirmed return.
+
+## Safety
+
+- **No promises:** every sentence a customer can receive is in `replies.ts`. The model writes none of them. A test scans the whole table.
+- **Personal data:** addresses are parsed locally and never sent to a model. Names, phones, emails, UPI IDs and long numbers are masked. Logs carry event names and codes, not message text.
+- **STOP:** blocked locally first, then in the TMS, so it holds during an outage. It also works while a person has taken over.
+- **Prompt injection:** the model can only pick a label from a fixed list, and every outcome needs the customer's yes.
+
+## Trade-offs
+
+| Choice | Gain | Cost |
+|---|---|---|
+| Rules first, model second | Free, instant, testable, works without a key | A lexicon to maintain; unusual phrasing gets a clarifying question or a model call |
+| Fixed replies instead of generated ones | No invented promises | Less natural small talk |
+| One process with in-memory state | Simple, easy to reason about, no lock service | One instance only. Scaling out needs row locks and a shared rate limiter |
+| Always read back before writing | Wrong reschedules become rare and explainable | One extra message per rescue |
+| Address saved before a slot is chosen | The fix is never lost if the customer goes quiet | The parcel stays an open NDR until someone picks a slot |
+| Polling pages instead of websockets | Works behind any proxy | Up to 3 seconds of delay in the console |
+| Voice call inside the web page | Works live with no telephony account | Needs Chrome and a microphone; a phone call needs a telephony provider |
+
+STOP applies per phone number for live conversations, and per shipment for test and demo ones, because the sandbox gives every created NDR the same phone number.

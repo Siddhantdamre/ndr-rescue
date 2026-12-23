@@ -1,0 +1,414 @@
+import { randomBytes } from 'node:crypto';
+import { brandConfig } from './config.ts';
+import { checkDate, showBooking } from './dates.ts';
+import { assist, type LlmClient } from './llm.ts';
+import { cityFor, read, type Reading } from './nlu.ts';
+import { addEvent, type Outbox, type WriteResult } from './outbox.ts';
+import { askWhen, dateProblem, opening, readBack, say, showAddress, vars, type Key } from './replies.ts';
+import type { Store } from './store.ts';
+import type { TmsClient } from './tms.ts';
+import type { Address, Booking, Conversation, Lang, Message, Outcome, Pending, Shipment } from './types.ts';
+
+const id = (n = 9) => randomBytes(n).toString('base64url');
+const MAX_CONFUSED = 3, MAX_RESCHEDULES = 2, MAX_PIN_REJECTS = 3;
+
+export interface AgentDeps { store: Store; outbox: Outbox; client: (tenant: string) => TmsClient | null; llm: LlmClient | null; now?: () => Date }
+
+/**
+ * Flow for each customer message: read it (rules, then the model if the rules are lost), decide, read the outcome back,
+ * and write to the TMS only after a yes. Messages for one conversation run one at a time.
+ */
+export class Agent {
+  private d: AgentDeps;
+  private locks = new Map<string, Promise<unknown>>();
+  constructor(deps: AgentDeps) { this.d = deps; }
+  private now() { return this.d.now?.() ?? new Date(); }
+
+  /** Serialises work per conversation, so two quick "yes" messages cannot both commit. */
+  exclusive<R>(conversationId: string, job: () => Promise<R>): Promise<R> {
+    const run = (this.locks.get(conversationId) ?? Promise.resolve()).then(job, job);
+    const tail = run.catch(() => {});
+    this.locks.set(conversationId, tail);
+    void tail.then(() => { if (this.locks.get(conversationId) === tail) this.locks.delete(conversationId); });
+    return run;
+  }
+
+  shipmentOf(c: Conversation): Shipment { return this.d.store.get('shipment', c.shipmentKey)!; }
+  private save(c: Conversation) { this.d.store.save('conversation', c.id, c); }
+
+  start(s: Shipment, source: Conversation['source']): Conversation {
+    const brand = brandConfig(s.brand);
+    const lang: Lang = s.customer.lang && brand.languages.includes(s.customer.lang) ? s.customer.lang : 'en';
+    const at = this.now().toISOString();
+    const c: Conversation = {
+      id: 'c_' + id(), token: id(18), source, shipmentKey: s.key, brand: s.brand, reason: s.reason, lang, status: 'waiting', outcome: null,
+      draft: {}, pending: null, confused: 0, reschedules: 0, pinRejects: 0, messages: [], reminderSent: false, voice: 'none', createdAt: at, lastAgentAt: at,
+      lastCustomerAt: null, resolvedAt: null, handoffReason: null, takenBy: null, cost: { outbound: 0, llmCalls: 0, llmUsd: 0 },
+    };
+    s.conversationId = c.id;
+    if (s.applied.optOut) { c.status = 'opted_out'; c.outcome = 'opt_out'; addEvent(this.d.store, s, 'CONTACT_BLOCKED', 'Customer has opted out', 'system'); }
+    else {
+      this.post(c, 'agent', opening(s, lang, brand.tone, !!s.customer.lang));
+      addEvent(this.d.store, s, 'CONVERSATION_STARTED', `${s.reason} (${lang})`, 'agent');
+    }
+    this.save(c);
+    return c;
+  }
+
+  private post(c: Conversation, from: Message['from'], text: string, via?: 'voice'): Message {
+    const m: Message = { id: 'm_' + id(6), at: this.now().toISOString(), from, text, ...(via ? { via } : {}) };
+    c.messages.push(m);
+    if (from === 'customer') c.lastCustomerAt = m.at;
+    else { c.lastAgentAt = m.at; if (via !== 'voice') c.cost.outbound++; }
+    return m;
+  }
+
+  receive(conversationId: string, text: string, via?: 'voice'): Promise<Message[]> {
+    return this.exclusive(conversationId, async () => {
+      const c = this.d.store.get('conversation', conversationId)!;
+      const s = this.shipmentOf(c);
+      this.post(c, 'customer', text.slice(0, 2000), via);
+      addEvent(this.d.store, s, 'CUSTOMER_REPLIED', via === 'voice' ? 'By voice' : 'By chat', 'customer');
+      const replies = c.status === 'opted_out' ? [] : await this.decide(c, s, text);
+      const sent = replies.length ? [this.post(c, 'agent', replies.join('\n\n'), via)] : [];
+      this.save(c);
+      await this.d.store.flush();
+      return sent;
+    });
+  }
+
+  // ------------------------------------------------------------ deciding
+  private async decide(c: Conversation, s: Shipment, text: string): Promise<string[]> {
+    const now = this.now();
+    const expecting = this.expecting(c);
+    let r = read(text, { now, lang: c.lang, addressMode: this.wantsAddress(c, s), expecting });
+    if (c.status === 'human') { // the desk is talking; only a legal STOP is still acted on
+      return r.optOut ? this.optOut(c, s) : [];
+    }
+    if (!r.understood && this.d.llm) r = await assist(this.d.llm, text, r, c, s, now);
+    if (brandConfig(s.brand).languages.includes(r.lang)) c.lang = r.lang;
+    const l = c.lang, v = vars(s);
+
+    if (r.optOut) return this.optOut(c, s);
+    if (c.status === 'waiting' || c.status === 'closed' || c.status === 'needs_human') c.status = c.pending ? 'confirming' : 'active';
+    if (r.human || r.wrongPerson || r.already) return this.handoff(c, s, r.human ? 'Customer asked for a person' : r.wrongPerson ? 'Wrong number' : 'Customer says it is already paid or delivered');
+
+    const gives = !!(r.date || r.slot || r.address || (r.prepaid && !r.discount) || r.cancel || r.notOrdered);
+    if (r.abuse && !gives) {
+      c.pending = null; c.draft = {}; c.status = 'closed'; c.outcome ??= 'close_politely';
+      addEvent(this.d.store, s, 'CLOSED_POLITELY', 'Customer was upset; no write to TMS', 'agent');
+      return [say('close_polite', l)];
+    }
+    const notes: string[] = [];
+    if (r.discount) { notes.push(say('no_promise', l)); addEvent(this.d.store, s, 'PROMISE_DECLINED', 'Asked for a discount, refund or free delivery', 'agent'); }
+
+    if (s.applied.rto && !c.pending) {
+      if (gives || r.wants) return this.handoff(c, s, 'Customer changed their mind after the return was confirmed');
+      return [...notes, say(r.thanks ? 'welcome' : 'done_rto', l, v)];
+    }
+
+    // --- a yes or no to the summary we read back
+    if (c.pending) {
+      const p = c.pending;
+      const changes = !!(r.address || (r.date && r.date !== p.booking?.date) || (r.slot && r.slot !== p.booking?.slot) || (r.prepaid && !p.prepaid) || r.noOnline);
+      if (p.rto) {
+        if (r.date || r.slot || r.prepaid || r.keep) { c.pending = null; }
+        else if (r.cancel || r.notOrdered || (r.affirm && !r.negate)) return [...notes, ...(await this.commit(c, s, p, 'agent'))];
+        else if (r.negate || r.wants) { c.pending = null; c.status = 'active'; return [...notes, askWhen(now, l)]; }
+      } else if (r.cancel || r.notOrdered) { c.pending = null; c.draft = {}; }
+      else if (!changes && r.affirm && !r.negate) return [...notes, ...(await this.commit(c, s, p, 'agent'))];
+      else if (!changes && r.negate) {
+        c.pending = null; c.status = 'active';
+        // Forget what was rejected, keep nothing half-true. The customer states the change next.
+        c.draft = p.address ? { line1: p.address.line1, landmark: p.address.landmark, pincode: p.address.pincode, landmarkAsked: true } : { prepaid: p.prepaid };
+        return [...notes, say('what_change', l) + (p.booking && !p.address ? ' ' + askWhen(now, l) : '')];
+      } else if (changes) {
+        // Start from the summary and overwrite only what changed.
+        c.draft = { ...(p.address ? { line1: p.address.line1, landmark: p.address.landmark, pincode: p.address.pincode } : {}), landmarkAsked: true, prepaid: p.prepaid, ...(p.booking ?? {}) };
+        c.pending = null;
+      } else {
+        const lead = this.answer(r, s, l) ?? (notes.length ? null : r.offTopic ? say('redirect', l, v) : say('not_understood', l));
+        if (!r.question && !r.offTopic && !notes.length && ++c.confused >= MAX_CONFUSED) return this.handoff(c, s, 'Could not understand the customer');
+        return [...notes, ...(lead ? [lead] : []), readBack(p, s, l)];
+      }
+      if (!c.pending) c.status = 'active';
+    }
+
+    // --- new decisions
+    const allowed = brandConfig(s.brand).allowedActions;
+    if ((r.cancel || r.notOrdered) && !(r.date && r.slot && !r.notOrdered)) {
+      if (!allowed.includes('rto')) return this.handoff(c, s, 'Customer wants a return; brand handles returns itself');
+      return this.propose(c, s, { rto: { reason: r.notOrdered ? 'not_ordered' : 'customer_refused' } }, notes);
+    }
+    if (r.address && !allowed.includes('address_update')) return this.handoff(c, s, 'Address change needs the brand');
+    if (r.prepaid && !allowed.includes('prepaid')) return this.handoff(c, s, 'Online payment needs the brand');
+    if (r.addressOk) c.draft.addressOk = true;
+    if (r.prepaid && !s.applied.prepaid) c.draft.prepaid = true;
+    if (r.noOnline) c.draft.prepaid = false;
+    if (r.date) c.draft.date = r.date;
+    if (r.slot) c.draft.slot = r.slot;
+
+    if (r.address || r.noLandmark) {
+      const problem = await this.takeAddress(c, s, r);
+      if (problem) return [...notes, ...problem];
+    }
+    const next = this.advance(c, s, now);
+    const progressed = gives || r.noLandmark || r.addressOk;
+    if (progressed && next) return [...notes, ...next];
+    if (progressed && r.prepaid && s.applied.prepaid) return [...notes, say('already_done', l, { what: this.summary(s, l) })];
+
+    // --- nothing new to act on: answer, steer back, or ask again
+    if (s.applied.booking && !Object.keys(c.draft).length) {
+      if (r.question === 'where') return [say('answer_where_booked', l, { when: showBooking(s.applied.booking, l) })];
+      if (r.negate && !r.affirm) { c.status = 'active'; return [...notes, say('what_change', l)]; }
+      const lead = this.answer(r, s, l) ?? (r.thanks ? say('welcome', l) : r.offTopic ? say('redirect', l, v) : null);
+      return [...notes, ...(lead ? [lead] : []), say('already_done', l, { what: this.summary(s, l) })];
+    }
+    const answered = this.answer(r, s, l);
+    if (answered || r.thanks || r.affirm || r.wants || r.noCash || r.keep || notes.length || r.noOnline) {
+      return [...notes, ...(answered ? [answered] : []), this.prompt(c, s, now, r)];
+    }
+    if (r.negate) return [this.prompt(c, s, now, r)];
+    if (++c.confused >= MAX_CONFUSED) return this.handoff(c, s, r.offTopic ? 'Customer stays off topic' : 'Could not understand the customer');
+    return [say(r.offTopic ? 'redirect' : 'not_understood', l, v) + ' ' + this.prompt(c, s, now, r)];
+  }
+
+  private wantsAddress(c: Conversation, s: Shipment) {
+    return (s.reason === 'ADDRESS_ISSUE' && !s.applied.address && !c.draft.addressOk) || !!(c.draft.line1 || c.draft.landmark || c.draft.pincode || c.pending?.address);
+  }
+  private expecting(c: Conversation): 'line1' | 'landmark' | 'pincode' | undefined {
+    if (c.pending || !this.wantsAddress(c, this.shipmentOf(c)) || !c.lastCustomerAt || c.messages.filter((m) => m.from === 'customer').length < 2) return undefined;
+    const d = c.draft;
+    if (!d.line1) return d.houseAsked ? 'line1' : undefined;
+    if (!d.pincode) return 'pincode';
+    return !d.landmark && d.landmarkAsked ? 'landmark' : undefined;
+  }
+
+  /** Merges address parts and checks the pincode with the TMS before anything is read back. Returns a reply if there is a problem. */
+  private async takeAddress(c: Conversation, s: Shipment, r: Reading): Promise<string[] | null> {
+    const a = r.address ?? {}, d = c.draft, l = c.lang;
+    if (a.line1) { d.line1 = a.line1; }
+    if (a.landmark) d.landmark = a.landmark;
+    if (r.noLandmark) d.landmarkAsked = true;
+    if (a.badPin) { d.pincode = undefined; return this.rejectPin(c, s, 'bad_pincode', a.badPin); }
+    if (a.pincode && a.pincode !== d.pincode) {
+      try {
+        const check = await this.d.client(s.tenant)!.pincode(a.pincode);
+        if (!check.valid || !check.serviceable) { d.pincode = undefined; return this.rejectPin(c, s, check.valid ? 'unserviceable' : 'bad_pincode', a.pincode); }
+      } catch { addEvent(this.d.store, s, 'PINCODE_CHECK_SKIPPED', 'TMS did not answer; the write will validate it', 'system'); }
+      d.pincode = a.pincode;
+    }
+    return d.line1 && !/\d/.test(d.line1) && !d.houseAsked ? ((d.houseAsked = true), [say('ask_line1', l)]) : null;
+  }
+  private rejectPin(c: Conversation, s: Shipment, key: Key, pin: string): string[] {
+    addEvent(this.d.store, s, 'PINCODE_REJECTED', `${pin}: ${key === 'unserviceable' ? 'not serviceable' : 'not valid'}`, 'agent');
+    if (++c.pinRejects >= MAX_PIN_REJECTS) return this.handoff(c, s, 'No serviceable pincode after several tries');
+    return [say(key, c.lang, { pin })];
+  }
+
+  /** Turns the draft into either the next question or a summary to confirm. Null when the draft holds nothing. */
+  private advance(c: Conversation, s: Shipment, now: Date): string[] | null {
+    const d = c.draft, l = c.lang;
+    const hasAddress = !!(d.line1 || d.landmark || d.pincode);
+    if (d.date) {
+      const problem = checkDate(d.date, d.slot, now);
+      if (problem) { d.date = undefined; if (problem === 'slot_passed') d.slot = undefined; return [dateProblem(problem, now, l, d.slot)]; }
+    }
+    const needAddress = hasAddress || (s.reason === 'ADDRESS_ISSUE' && !s.applied.address && !d.addressOk);
+    if (needAddress && (hasAddress || d.date || d.slot)) {
+      if (!d.line1) { d.houseAsked = true; return [say('ask_line1', l)]; }
+      if (!d.pincode) return [say('ask_pincode', l)];
+      if (!d.landmark && !d.landmarkAsked) { d.landmarkAsked = true; return [say('ask_landmark', l)]; }
+    }
+    const pending: Pending = {};
+    if (hasAddress) pending.address = { line1: d.line1!, landmark: d.landmark, city: cityFor(d.pincode!, s.address.city), pincode: d.pincode! };
+    if (d.prepaid) pending.prepaid = true;
+    if (d.date && d.slot) pending.booking = { date: d.date, slot: d.slot };
+    else if ((d.date || d.slot) && !hasAddress && !d.prepaid) return [askWhen(now, l, d.date, d.slot)];
+    if (!pending.address && !pending.prepaid && !pending.booking) return null;
+    if (pending.booking && !pending.address && !pending.prepaid && s.applied.booking) {
+      if (pending.booking.date === s.applied.booking.date && pending.booking.slot === s.applied.booking.slot) { c.draft = {}; return [say('already_done', l, { what: this.summary(s, l) })]; }
+      if (c.reschedules >= MAX_RESCHEDULES) return this.handoff(c, s, 'Rescheduled too often; the desk decides');
+    }
+    return this.propose(c, s, pending, []);
+  }
+
+  private propose(c: Conversation, s: Shipment, p: Pending, notes: string[]): string[] {
+    c.pending = p; c.status = 'confirming';
+    addEvent(this.d.store, s, 'READ_BACK', p.rto ? 'Return to origin' : [p.address && 'address', p.prepaid && 'online payment', p.booking && `${p.booking.date} ${p.booking.slot}`].filter(Boolean).join(', '), 'agent');
+    return [...notes, readBack(p, s, c.lang)];
+  }
+
+  // ------------------------------------------------------------ writing
+  /** Address first, so a booked run never leaves with the old one; then payment; then the slot. */
+  async commit(c: Conversation, s: Shipment, p: Pending, actor: 'agent' | 'ops'): Promise<string[]> {
+    const l = c.lang, v = vars(s), out: string[] = [];
+    const draftSlot = { date: c.draft.date, slot: c.draft.slot };
+    c.pending = null; c.draft = {}; c.confused = 0;
+    if (actor === 'agent') addEvent(this.d.store, s, 'CUSTOMER_CONFIRMED', 'Yes to the summary', 'customer');
+    const write = (action: 'rto' | 'address' | 'payment-mode' | 'reattempt', body: Record<string, unknown>) => this.d.outbox.write(s, c.id, action, body, actor);
+    const steps: { run: () => Promise<WriteResult>; outcome: Outcome; done: () => string; retry: Partial<Pending> }[] = [];
+    if (p.rto) steps.push({ run: () => write('rto', { reason: p.rto!.reason }), outcome: 'rto', done: () => say('done_rto', l, v), retry: {} });
+    if (p.address) { const { line1, landmark, city, pincode } = p.address; steps.push({ run: () => write('address', { line1, landmark: landmark ?? '', city, pincode }), outcome: 'address_update', done: () => say('done_address', l), retry: { address: p.address } }); }
+    if (p.prepaid) steps.push({ run: () => write('payment-mode', { mode: 'prepaid' }), outcome: 'prepaid', done: () => say('done_prepaid', l, { ...v, link: s.applied.prepaid ?? '' }), retry: {} });
+    if (p.booking) steps.push({ run: () => write('reattempt', { ...p.booking!, note: actor === 'ops' ? 'NDR desk' : 'Customer confirmed on chat' }), outcome: 'reattempt', done: () => say('done_booking', l, { when: showBooking(p.booking!, l) }), retry: { booking: p.booking } });
+
+    const hadBooking = !!s.applied.booking;
+    let delayed = false;
+    for (const step of steps) {
+      const res = await step.run();
+      if (res.state === 'done') {
+        c.outcome = step.outcome; c.resolvedAt ??= this.now().toISOString();
+        if (step.outcome === 'reattempt' && hadBooking) c.reschedules++;
+        out.push(step.done());
+      } else if (res.state === 'pending') delayed = true;
+      else if (res.code === 'OPTED_OUT') { c.status = 'opted_out'; c.outcome = 'opt_out'; return []; }
+      else if (res.code === 'NOT_SERVICEABLE' || res.code === 'BAD_PINCODE') {
+        c.status = 'active'; c.draft = { line1: p.address!.line1, landmark: p.address!.landmark, landmarkAsked: true, prepaid: p.prepaid, ...(p.booking ?? {}) };
+        return [...out, ...this.rejectPin(c, s, res.code === 'BAD_PINCODE' ? 'bad_pincode' : 'unserviceable', p.address!.pincode)];
+      } else if (res.code === 'BAD_DATE' || res.code === 'BAD_SLOT') { c.status = 'active'; return [...out, askWhen(this.now(), l)]; }
+      else return [...out, ...this.handoff(c, s, `TMS rejected the update: ${res.code}`)];
+    }
+    if (delayed) { c.status = 'syncing'; return [...out, say('saving', l)]; }
+    if (p.rto) { c.status = 'closed'; return out; }
+    if (s.applied.booking) { c.status = 'resolved'; return out; }
+    c.status = 'awaiting_slot';
+    if (draftSlot.date || draftSlot.slot) c.draft = draftSlot;
+    return [...out, askWhen(this.now(), l, draftSlot.date, draftSlot.slot)];
+  }
+
+  private async optOut(c: Conversation, s: Shipment): Promise<string[]> {
+    c.pending = null; c.draft = {}; c.status = 'opted_out'; c.outcome = 'opt_out'; c.takenBy = null; c.voice = 'none';
+    s.applied.optOut = false;
+    // Local block first: it holds even if the TMS is down. Eval and demo tenants reuse one phone number, so only live opt-outs apply across shipments.
+    if (c.source === 'live') this.d.store.save('optout', s.customer.phoneHash, { id: s.customer.phoneHash, at: this.now().toISOString() });
+    await this.d.outbox.write(s, c.id, 'opt-out', {}, 'agent');
+    s.applied.optOut = true;
+    this.d.store.save('shipment', s.key, s);
+    return [say('done_opt_out', c.lang)];
+  }
+
+  handoff(c: Conversation, s: Shipment, reason: string): string[] {
+    c.status = 'needs_human'; c.handoffReason = reason; c.confused = 0;
+    addEvent(this.d.store, s, 'HANDED_TO_OPS', reason, 'agent');
+    return [say('handoff', c.lang)];
+  }
+
+  // ------------------------------------------------------------ wording helpers
+  private answer(r: Reading, s: Shipment, l: Lang): string | null {
+    if (!r.question) return null;
+    return say(({ amount: 'answer_amount', item: 'answer_item', who: 'answer_who', where: 'answer_where' } as const)[r.question], l, vars(s));
+  }
+  private summary(s: Shipment, l: Lang) {
+    return [s.applied.booking && showBooking(s.applied.booking, l), s.applied.address && showAddress(s.applied.address as Address), s.applied.prepaid].filter(Boolean).join(' | ');
+  }
+  private prompt(c: Conversation, s: Shipment, now: Date, r?: Reading): string {
+    const l = c.lang, d = c.draft;
+    if (d.date || d.slot) return askWhen(now, l, d.date, d.slot);
+    if (this.wantsAddress(c, s)) {
+      if (!d.line1) { d.houseAsked = true; return say('ask_line1', l) + ' ' + say('ask_pincode', l); }
+      return say(!d.pincode ? 'ask_pincode' : 'ask_landmark', l);
+    }
+    if (r && (r.negate || r.discount || (r.affirm && s.reason === 'CUSTOMER_REFUSED')) && !r.wants && !r.noCash) return say('ask_redeliver_or_return', l);
+    if (s.reason === 'COD_NOT_READY' && !s.applied.prepaid && d.prepaid !== false) return say('ask_pay_or_when', l);
+    if (s.reason === 'CUSTOMER_REFUSED' && !r?.wants) return say('ask_redeliver_or_return', l);
+    return askWhen(now, l);
+  }
+
+  // ------------------------------------------------------------ silence, voice and the desk
+  /** One reminder per conversation, ever. */
+  remind(c: Conversation) {
+    return this.exclusive(c.id, async () => {
+      if (c.reminderSent || !['waiting', 'active', 'confirming', 'awaiting_slot'].includes(c.status)) return;
+      const s = this.shipmentOf(c);
+      c.reminderSent = true;
+      const ask = c.pending ? readBack(c.pending, s, c.lang) : this.prompt(c, s, this.now());
+      this.post(c, 'agent', `${say('reminder', c.lang, vars(s))} ${ask}\n\n${say('stop_hint', c.lang)}`);
+      addEvent(this.d.store, s, 'REMINDER_SENT', 'The only reminder', 'agent');
+      this.save(c);
+    });
+  }
+  ring(c: Conversation) {
+    return this.exclusive(c.id, async () => {
+      if (['opted_out', 'closed', 'resolved', 'human'].includes(c.status)) return;
+      c.voice = 'ringing'; c.lastAgentAt = this.now().toISOString();
+      addEvent(this.d.store, this.shipmentOf(c), 'VOICE_CALL_PLACED', 'Web voice call to the customer page', 'agent');
+      this.save(c);
+    });
+  }
+  voiceStatus(c: Conversation, status: 'answered' | 'missed') {
+    return this.exclusive(c.id, async () => {
+      if (c.voice !== 'ringing') return;
+      c.voice = status;
+      addEvent(this.d.store, this.shipmentOf(c), status === 'answered' ? 'VOICE_CALL_ANSWERED' : 'VOICE_CALL_MISSED', '', 'customer');
+      this.save(c);
+    });
+  }
+  noReply(c: Conversation) {
+    return this.exclusive(c.id, async () => {
+      if (!['waiting', 'active', 'confirming', 'awaiting_slot'].includes(c.status)) return;
+      if (c.voice === 'ringing') c.voice = 'missed';
+      if (c.status === 'waiting') c.outcome = 'no_reply';
+      c.handoffReason = c.status === 'awaiting_slot' ? 'Saved, but no delivery slot chosen' : 'No reply after one reminder';
+      c.status = 'needs_human';
+      addEvent(this.d.store, this.shipmentOf(c), 'HANDED_TO_OPS', c.handoffReason, 'system');
+      this.save(c);
+    });
+  }
+
+  take(c: Conversation, user: string) {
+    return this.exclusive(c.id, async () => {
+      if (c.status === 'opted_out') throw new Error('Customer has opted out');
+      c.status = 'human'; c.takenBy = user; c.pending = null; c.voice = 'none';
+      addEvent(this.d.store, this.shipmentOf(c), 'HUMAN_TOOK_OVER', user, 'ops');
+      this.save(c);
+    });
+  }
+  release(c: Conversation) {
+    return this.exclusive(c.id, async () => {
+      if (c.status !== 'human') return;
+      const s = this.shipmentOf(c);
+      c.status = s.applied.rto ? 'closed' : s.applied.booking ? 'resolved' : 'active'; c.takenBy = null; c.handoffReason = null;
+      addEvent(this.d.store, s, 'RETURNED_TO_AGENT', '', 'ops');
+      this.save(c);
+    });
+  }
+  humanSay(c: Conversation, text: string) {
+    return this.exclusive(c.id, async () => {
+      if (c.status !== 'human') throw new Error('Take over the conversation first');
+      this.post(c, 'human', text.slice(0, 2000));
+      addEvent(this.d.store, this.shipmentOf(c), 'DESK_REPLIED', '', 'ops');
+      this.save(c);
+    });
+  }
+  /** Desk outcomes go through the same outbox as the agent's, so they get the same double-booking protection. */
+  humanCommit(c: Conversation, p: Pending) {
+    return this.exclusive(c.id, async () => {
+      const s = this.shipmentOf(c);
+      if (c.status !== 'human') throw new Error('Take over the conversation first');
+      if (p.booking && checkDate(p.booking.date, p.booking.slot, this.now())) throw new Error('Pick a day within 3 days, not a Sunday, and a time that has not passed');
+      const texts = await this.commit(c, s, p, 'ops');
+      if (texts.length) this.post(c, 'human', texts.join('\n\n'));
+      this.save(c);
+      return this.d.store.flush();
+    });
+  }
+  /** Called when a delayed write finally lands or is refused. */
+  settle(c: Conversation, action: string, result: WriteResult) {
+    return this.exclusive(c.id, async () => {
+      if (c.status !== 'syncing' || result.state === 'pending') return;
+      const s = this.shipmentOf(c);
+      if (result.state === 'rejected') { this.post(c, 'agent', this.handoff(c, s, `TMS rejected the delayed update: ${result.code}`)[0]); this.save(c); return; }
+      const outcome = ({ reattempt: 'reattempt', address: 'address_update', 'payment-mode': 'prepaid', rto: 'rto' } as Record<string, Outcome>)[action];
+      if (outcome) c.outcome = outcome;
+      const more = this.d.store.all('outbox').some((o) => o.shipmentKey === s.key && o.state === 'pending');
+      if (more) { this.save(c); return; }
+      c.resolvedAt ??= this.now().toISOString();
+      c.status = s.applied.rto ? 'closed' : s.applied.booking ? 'resolved' : 'awaiting_slot';
+      const text = s.applied.rto ? say('done_rto', c.lang, vars(s)) : say('already_done', c.lang, { what: this.summary(s, c.lang) }) + (c.status === 'awaiting_slot' ? ' ' + askWhen(this.now(), c.lang) : '');
+      this.post(c, 'agent', text);
+      this.save(c);
+    });
+  }
+}
+export type { Booking };

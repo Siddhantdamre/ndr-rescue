@@ -1,0 +1,29 @@
+{
+  "name": "ndr-rescue",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "WhatsApp-style agent that rescues failed COD deliveries for Dellivery",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning src/server.ts",
+    "dev": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env --watch src/server.ts",
+    "test": "node --disable-warning=ExperimentalWarning --test --test-concurrency=4 \"tests/*.test.ts\"",
+    "typecheck": "tsc --noEmit",
+    "eval": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env eval/run.ts",
+    "eval:sandbox": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env eval/sandbox.ts"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
+    "express": "^5.3.0",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/node": "^26.6.12",
+    "@types/pg": "^8.23.1",
+    "typescript": "^7.1.2"
+  }
+}

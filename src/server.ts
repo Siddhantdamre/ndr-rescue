@@ -1,0 +1,194 @@
+import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import express, { type NextFunction, type Request, type Response } from 'express';
+import { config } from './config.ts';
+import { bookableSlots } from './dates.ts';
+import { inr, metrics } from './metrics.ts';
+import { hmac, log } from './privacy.ts';
+import { Service } from './service.ts';
+import { TmsError } from './tms.ts';
+import type { Conversation, Message, Pending } from './types.ts';
+
+const SESSION_HOURS = 12;
+const same = (a: string, b: string) => timingSafeEqual(Buffer.from(hmac(a)), Buffer.from(hmac(b)));
+class HttpError extends Error { status: number; constructor(status: number, message: string) { super(message); this.status = status; } }
+
+/** Fixed-window counter per caller, enough to stop a script from burning the shared TMS quota. */
+function throttle(max: number, seconds: number) {
+  const hits = new Map<string, { n: number; until: number }>();
+  return (req: Request, _res: Response, next: NextFunction) => {
+    const now = Date.now(), k = req.ip ?? '';
+    if (hits.size > 5000) for (const [key, h] of hits) if (h.until < now) hits.delete(key);
+    const h = hits.get(k);
+    if (!h || h.until < now) hits.set(k, { n: 1, until: now + seconds * 1000 });
+    else if (++h.n > max) throw new HttpError(429, 'Too many requests. Please wait a moment.');
+    next();
+  };
+}
+
+export function createApp(svc: Service) {
+  const app = express();
+  app.set('trust proxy', 1);
+  app.disable('x-powered-by');
+  app.use(express.json({ limit: '32kb' }));
+  app.use((_req, res, next) => {
+    res.set({ 'content-security-policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'", 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' });
+    next();
+  });
+  const str = (v: unknown, name: string, max = 2000) => { if (typeof v !== 'string' || !v.trim() || v.length > max) throw new HttpError(400, `"${name}" must be a non-empty string`); return v; };
+  const texts = (ms: Message[]) => ({ messages: ms.map((m) => ({ text: m.text })) });
+
+  app.get('/healthz', (_req, res) => { res.json({ ok: true, store: svc.store.durable, evalHooks: config.evalHooks, model: config.anthropicKey ? config.llmModel : null, lastPollAt: svc.sync.lastPollAt, lastError: svc.sync.lastError }); });
+
+  // ---- test hooks used by the automated judges
+  if (config.evalHooks) {
+    app.post('/api/eval/conversations', async (req, res) => {
+      const c = await svc.startEval(str(req.body?.awb, 'awb', 64), str(req.body?.tms_api_key, 'tms_api_key', 200));
+      if (!c) throw new HttpError(404, 'No NDR for this awb');
+      res.json({ conversation_id: c.id, ...texts(c.messages.filter((m) => m.from === 'agent')) });
+    });
+    app.post('/api/eval/conversations/:id/messages', async (req, res) => {
+      const c = svc.store.get('conversation', req.params.id);
+      if (!c || c.source !== 'eval') throw new HttpError(404, 'Unknown conversation');
+      res.json(texts(await svc.agent.receive(c.id, str(req.body?.text, 'text'))));
+    });
+  }
+
+  app.post('/api/webhooks/tms', throttle(60, 60), (req, res) => {
+    const awb = req.body?.awb ?? req.body?.data?.awb ?? req.body?.ndr?.awb;
+    res.status(202).json({ ok: true });
+    if (typeof awb === 'string' && /^[A-Z0-9]{6,40}$/.test(awb)) svc.nudge(awb).catch((e: Error) => log('webhook.failed', { message: e.message }));
+  });
+
+  // ---- customer channel: the unguessable token in the link is the credential
+  const byToken = (req: Request): Conversation => { const c = svc.store.all('conversation').find((x) => x.token === req.params.token); if (!c) throw new HttpError(404, 'This chat link is not valid'); return c; };
+  app.post('/api/demo', throttle(8, 60), async (req, res) => {
+    const reason = str(req.body?.reason, 'reason', 40), language = str(req.body?.language, 'language', 12);
+    if (!svc.liveTenant) throw new HttpError(503, 'Connecting to the TMS. Try again in a few seconds.');
+    if (!['CUSTOMER_NOT_REACHABLE', 'ADDRESS_ISSUE', 'FUTURE_DELIVERY_REQUESTED', 'CUSTOMER_REFUSED', 'COD_NOT_READY'].includes(reason) || !['en', 'hi', 'hinglish', 'ta'].includes(language)) throw new HttpError(400, 'Unknown reason or language');
+    const c = await svc.startDemo(reason, language, 'Demo Customer');
+    res.json({ url: `/c/${c.token}` });
+  });
+  app.get('/api/chat/:token', (req, res) => {
+    const c = byToken(req);
+    res.json({ brand: c.brand, lang: c.lang, voice: c.voice, optedOut: c.status === 'opted_out', withDesk: c.status === 'human', messages: c.messages });
+  });
+  app.post('/api/chat/:token', throttle(40, 60), async (req, res) => {
+    const c = byToken(req);
+    const replies = await svc.agent.receive(c.id, str(req.body?.text, 'text', 1000), req.body?.voice === true ? 'voice' : undefined);
+    res.json({ replies });
+  });
+  app.post('/api/chat/:token/voice', throttle(40, 60), async (req, res) => {
+    await svc.agent.voiceStatus(byToken(req), req.body?.status === 'answered' ? 'answered' : 'missed');
+    res.json({ ok: true });
+  });
+
+  // ---- ops console
+  const session = (user: string, expires: number) => `${Buffer.from(user).toString('base64url')}.${expires}.${hmac(`session:${user}:${expires}`)}`;
+  const userOf = (req: Request): string | null => {
+    const raw = /(?:^|;\s*)ops=([^;]+)/.exec(req.headers.cookie ?? '')?.[1];
+    const [u, exp, sig] = (raw ?? '').split('.');
+    if (!u || !exp || !sig || Number(exp) < Date.now()) return null;
+    const user = Buffer.from(u, 'base64url').toString();
+    return same(sig, hmac(`session:${user}:${exp}`)) ? user : null;
+  };
+  app.post('/api/login', throttle(10, 60), (req, res) => {
+    const user = str(req.body?.user, 'user', 100), ok = same(user, config.opsUser) && same(str(req.body?.password, 'password', 200), config.opsPassword);
+    if (!ok) throw new HttpError(401, 'Wrong email or password');
+    res.cookie('ops', session(user, Date.now() + SESSION_HOURS * 3_600_000), { httpOnly: true, sameSite: 'strict', secure: req.secure, maxAge: SESSION_HOURS * 3_600_000 });
+    res.json({ user });
+  });
+  app.post('/api/logout', (_req, res) => { res.clearCookie('ops'); res.json({ ok: true }); });
+
+  const ops = express.Router();
+  ops.use((req, res, next) => { const u = userOf(req); if (!u) throw new HttpError(401, 'Please sign in'); res.locals.user = u; next(); });
+  const conv = (req: Request) => { const c = svc.store.get('conversation', String(req.params.id)); if (!c) throw new HttpError(404, 'Unknown conversation'); return c; };
+
+  ops.get('/metrics', (req, res) => { res.json(metrics(svc, String(req.query.source ?? 'pilot'))); });
+  ops.get('/conversations', (req, res) => {
+    const q = req.query as Record<string, string | undefined>;
+    const needle = (q.q ?? '').trim().toLowerCase();
+    const rows = svc.store.all('conversation').map((c) => ({ c, s: svc.agent.shipmentOf(c) })).filter(({ c, s }) =>
+      (!q.source || q.source === 'all' || (q.source === 'pilot' ? c.source !== 'eval' : c.source === q.source)) && (!q.status || c.status === q.status) && (!q.reason || c.reason === q.reason) &&
+      (!q.lang || c.lang === q.lang) && (!q.brand || c.brand === q.brand) && (!q.outcome || c.outcome === q.outcome) && (!needle || s.awb.toLowerCase().includes(needle) || s.customer.name.toLowerCase().includes(needle)));
+    const last = (c: Conversation) => c.messages.at(-1)?.at ?? c.createdAt;
+    // Whoever needs a person comes first.
+    rows.sort((a, b) => Number(b.c.status === 'needs_human') - Number(a.c.status === 'needs_human') || last(b.c).localeCompare(last(a.c)));
+    res.json({
+      total: rows.length, brands: [...new Set(svc.store.all('conversation').map((c) => c.brand))].sort(),
+      rows: rows.slice(0, 200).map(({ c, s }) => ({ id: c.id, awb: s.awb, name: s.customer.name, brand: c.brand, reason: c.reason, lang: c.lang, status: c.status, outcome: c.outcome, source: c.source, handoffReason: c.handoffReason, at: last(c), last: c.messages.at(-1)?.text.replace(/\s+/g, ' ').slice(0, 90) ?? '' })),
+    });
+  });
+  ops.get('/conversations/:id', (req, res) => {
+    const c = conv(req), s = svc.agent.shipmentOf(c);
+    const { token, ...rest } = c;
+    res.json({ ...rest, chatUrl: `/c/${token}`, costInr: inr(c), slots: bookableSlots(new Date()), pendingWrites: svc.store.all('outbox').filter((o) => o.shipmentKey === s.key && o.state === 'pending').length,
+      shipment: { awb: s.awb, name: s.customer.name, phone: '••••••' + s.customer.phoneLast4, item: s.item, amount: s.codAmount, paymentMode: s.paymentMode, address: s.address, remark: s.remark, attemptNo: s.attemptNo, attemptedAt: s.attemptedAt, applied: s.applied, timeline: s.timeline } });
+  });
+  /** What the TMS says right now, next to what we believe. The first thing to open when a reschedule is disputed. */
+  ops.get('/conversations/:id/tms', async (req, res) => { const s = svc.agent.shipmentOf(conv(req)); res.json(await svc.client(s.tenant)!.shipment(s.awb)); });
+  const act = (path: string, fn: (c: Conversation, req: Request, user: string) => Promise<unknown>) => ops.post(`/conversations/:id/${path}`, async (req, res) => {
+    try { await fn(conv(req), req, res.locals.user as string); } catch (e) { if (e instanceof HttpError || e instanceof TmsError) throw e; throw new HttpError(409, (e as Error).message); }
+    res.json({ ok: true });
+  });
+  act('take', (c, _r, user) => svc.agent.take(c, user));
+  act('release', (c) => svc.agent.release(c));
+  act('say', (c, req) => svc.agent.humanSay(c, str(req.body?.text, 'text')));
+  act('remind', (c) => svc.agent.remind(c));
+  act('call', (c) => svc.agent.ring(c));
+  act('outcome', (c, req) => {
+    const b = req.body ?? {}, p: Pending = {};
+    if (b.type === 'reattempt') {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(b.date) || !['morning', 'afternoon', 'evening'].includes(b.slot)) throw new HttpError(400, 'Choose a date and slot');
+      p.booking = { date: b.date, slot: b.slot };
+    } else if (b.type === 'prepaid') p.prepaid = true;
+    else if (b.type === 'rto') p.rto = { reason: 'desk_confirmed' };
+    else throw new HttpError(400, 'Unknown outcome');
+    return svc.agent.humanCommit(c, p);
+  });
+  ops.get('/queue', (req, res) => {
+    const needle = String(req.query.q ?? '').toLowerCase();
+    const open = svc.store.all('shipment').filter((s) => s.tenant === svc.liveTenant && s.open && !s.conversationId && (!req.query.reason || s.reason === req.query.reason) && (!req.query.brand || s.brand === req.query.brand) && (!needle || s.awb.toLowerCase().includes(needle) || s.customer.name.toLowerCase().includes(needle)))
+      .sort((a, b) => b.attemptedAt.localeCompare(a.attemptedAt));
+    res.json({ total: open.length, rows: open.slice(0, 200).map((s) => ({ key: s.key, awb: s.awb, name: s.customer.name, brand: s.brand, reason: s.reason, remark: s.remark, attemptedAt: s.attemptedAt, attemptNo: s.attemptNo })) });
+  });
+  ops.post('/queue/start', (req, res) => {
+    const s = svc.store.get('shipment', str(req.body?.key, 'key', 100));
+    if (!s || s.tenant !== svc.liveTenant) throw new HttpError(404, 'Unknown shipment');
+    res.json({ id: s.conversationId ?? svc.contact(s).id });
+  });
+  let simulating = false;
+  ops.post('/simulate', (_req, res) => {
+    if (simulating) throw new HttpError(409, 'A simulation is already running');
+    if (!svc.liveTenant) throw new HttpError(503, 'Connecting to the TMS. Try again in a few seconds.');
+    simulating = true;
+    svc.simulate(8).catch((e: Error) => log('simulate.failed', { message: e.message })).finally(() => { simulating = false; });
+    res.json({ ok: true });
+  });
+  app.use('/api/ops', ops);
+  app.use('/api', () => { throw new HttpError(404, 'Not found'); });
+
+  // ---- pages
+  const pub = fileURLToPath(new URL('../public', import.meta.url));
+  app.use(express.static(pub, { extensions: ['html'] }));
+  app.get('/c/:token', (_req, res) => { res.sendFile('chat.html', { root: pub }); });
+  app.use((_req, res) => { res.status(404).sendFile('index.html', { root: pub }); });
+
+  app.use((err: Error & { status?: number }, _req: Request, res: Response, _next: NextFunction) => {
+    if (err instanceof TmsError) { res.status(err.transient ? 503 : err.status === 401 ? 401 : 502).json({ error: err.transient ? 'The TMS is not answering. Please try again.' : `TMS: ${err.message}` }); return; }
+    const status = err.status && err.status < 500 ? err.status : 500;
+    const ref = status === 500 ? randomBytes(4).toString('hex') : undefined;
+    if (ref) log('http.error', { ref, message: err.message, stack: err.stack?.split('\n')[1]?.trim() });
+    res.status(status).json({ error: status === 500 ? `Something went wrong (ref ${ref})` : err.message });
+  });
+  return app;
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  if (process.env.NODE_ENV === 'production' && !process.env.APP_SECRET) { console.error('APP_SECRET must be set in production'); process.exit(1); }
+  const svc = new Service();
+  await svc.init();
+  const server = createApp(svc).listen(config.port, () => log('server.ready', { port: config.port, evalHooks: config.evalHooks, store: svc.store.durable }));
+  const stop = () => { server.close(); void svc.stop().then(() => process.exit(0)); setTimeout(() => process.exit(1), 8000).unref(); };
+  process.on('SIGTERM', stop); process.on('SIGINT', stop);
+}

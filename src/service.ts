@@ -1,0 +1,209 @@
+import { readFileSync } from 'node:fs';
+import { Agent } from './agent.ts';
+import { brandConfig, config } from './config.ts';
+import { istDate } from './dates.ts';
+import { anthropicClient, type LlmClient } from './llm.ts';
+import { addEvent, Outbox } from './outbox.ts';
+import { log, open, phoneHash, seal, sha } from './privacy.ts';
+import { Store } from './store.ts';
+import { createSandboxTenant, TmsClient, type RawNdr, type TmsOptions } from './tms.ts';
+import type { Conversation, Lang, Reason, Shipment } from './types.ts';
+
+const REASONS: Reason[] = ['CUSTOMER_NOT_REACHABLE', 'ADDRESS_ISSUE', 'FUTURE_DELIVERY_REQUESTED', 'CUSTOMER_REFUSED', 'COD_NOT_READY'];
+const LANGS: Record<string, Lang> = { en: 'en', hi: 'hi', hinglish: 'hinglish', ta: 'ta', english: 'en', hindi: 'hi', tamil: 'ta' };
+const minutesSince = (iso: string, now: number) => (now - Date.parse(iso)) / 60_000;
+
+export interface ServiceOptions { store?: Store; tms?: TmsOptions; llm?: LlmClient | null; now?: () => Date }
+
+/** Owns the moving parts: tenants, NDR intake, outreach, reminders and the outbox worker. */
+export class Service {
+  readonly store: Store; readonly agent: Agent; readonly outbox: Outbox;
+  liveTenant = '';
+  sync = { lastPollAt: null as string | null, lastError: null as string | null, total: 0, lastWebhookAt: null as string | null };
+  private clients = new Map<string, TmsClient>();
+  private tmsOptions: TmsOptions;
+  private timers: NodeJS.Timeout[] = [];
+  private busy = new Set<string>();
+
+  constructor(o: ServiceOptions = {}) {
+    this.store = o.store ?? new Store({ databaseUrl: config.databaseUrl, sqlitePath: config.sqlitePath });
+    this.tmsOptions = o.tms ?? {};
+    const client = (tenant: string) => this.client(tenant);
+    this.outbox = new Outbox(this.store, client);
+    this.agent = new Agent({ store: this.store, outbox: this.outbox, client, llm: o.llm === undefined ? anthropicClient() : o.llm, now: o.now });
+  }
+
+  // ---------------------------------------------------------------- tenants
+  /** One client, and so one rate limiter, per API key. */
+  addTenant(key: string): string {
+    const id = sha(key).slice(0, 12);
+    if (!this.clients.has(id)) this.clients.set(id, new TmsClient(key, this.tmsOptions));
+    if (!this.store.get('tenant', id)) this.store.save('tenant', id, { id, key: seal(key) });
+    return id;
+  }
+  client(tenant: string): TmsClient | null {
+    const known = this.clients.get(tenant);
+    if (known) return known;
+    const saved = this.store.get('tenant', tenant);
+    if (!saved) return null;
+    try { this.addTenant(open(saved.key)); } catch { log('tenant.unreadable', { tenant }); return null; }
+    return this.clients.get(tenant) ?? null;
+  }
+
+  // ---------------------------------------------------------------- intake
+  upsert(tenant: string, n: RawNdr): Shipment {
+    const key = `${tenant}:${n.awb}`;
+    const old = this.store.get('shipment', key);
+    // A shipment already being handled keeps its state; the feed only opens new ones.
+    if (old) return old;
+    const s: Shipment = {
+      key, tenant, awb: n.awb, ndrId: n.ndr_id, brand: n.brand, reason: REASONS.includes(n.reason_code as Reason) ? (n.reason_code as Reason) : 'CUSTOMER_NOT_REACHABLE',
+      remark: n.courier_remark, attemptNo: n.attempt_no, attemptedAt: n.attempted_at, paymentMode: n.payment_mode, codAmount: n.cod_amount,
+      item: n.items?.[0]?.name ?? 'order',
+      customer: { name: n.customer.name || 'Customer', phoneLast4: n.customer.phone.slice(-4), phoneHash: phoneHash(n.customer.phone), lang: LANGS[(n.customer.preferred_language ?? '').toLowerCase()] ?? null },
+      address: { line1: n.address.line1, landmark: n.address.landmark || undefined, city: n.address.city, pincode: n.address.pincode },
+      open: n.status !== 'closed', applied: {}, seq: 0, timeline: [],
+    };
+    addEvent(this.store, s, 'DELIVERY_FAILED', `${n.reason_code}: ${n.courier_remark}`, 'tms', n.attempted_at);
+    return s;
+  }
+  /** A closed NDR has history we may not know about (booked or opted out elsewhere), so read it before talking. */
+  private async hydrate(s: Shipment) {
+    const t = await this.client(s.tenant)!.shipment(s.awb);
+    if (t.next_attempt) s.applied.booking = { date: t.next_attempt.date, slot: t.next_attempt.slot as 'morning' };
+    s.applied.rto = t.status === 'RTO_CONFIRMED';
+    s.applied.optOut = t.opted_out;
+    this.store.save('shipment', s.key, s);
+  }
+
+  async startEval(awb: string, key: string): Promise<Conversation | null> {
+    const tenant = this.addTenant(key);
+    const existing = this.store.get('shipment', `${tenant}:${awb}`);
+    const previous = existing?.conversationId ? this.store.get('conversation', existing.conversationId) : undefined;
+    // A retried start (nobody has spoken yet) returns the same conversation instead of messaging the customer twice.
+    if (previous && !previous.lastCustomerAt) return previous;
+    const raw = await this.client(tenant)!.ndrByAwb(awb);
+    if (!raw) return null;
+    const s = this.upsert(tenant, raw);
+    if (raw.status === 'closed' && !existing) await this.hydrate(s);
+    const c = this.agent.start(s, 'eval');
+    await this.store.flush();
+    return c;
+  }
+
+  async startDemo(reason: string, language: string, name: string): Promise<Conversation> {
+    const raw = await this.client(this.liveTenant)!.sandboxNdr({ reason_code: reason, language, customer_name: name });
+    const c = this.agent.start(this.upsert(this.liveTenant, raw), 'demo');
+    await this.store.flush();
+    return c;
+  }
+
+  // ---------------------------------------------------------------- background work
+  async init() {
+    await this.store.init();
+    if (!config.worker) return;
+    void this.boot();
+  }
+  private async boot() {
+    try {
+      const saved = this.store.get('meta', 'live_tenant')?.value;
+      if (config.tmsKey) this.liveTenant = this.addTenant(config.tmsKey);
+      else if (saved && this.client(saved)) this.liveTenant = saved;
+      else this.liveTenant = this.addTenant(await createSandboxTenant('ndr-rescue-pilot'));
+      this.store.save('meta', 'live_tenant', { id: 'live_tenant', value: this.liveTenant });
+      if (config.publicUrl.startsWith('https://')) this.client(this.liveTenant)!.registerWebhook(config.publicUrl + '/api/webhooks/tms').catch((e: Error) => log('webhook.register_failed', { message: e.message }));
+    } catch (e) {
+      this.sync.lastError = (e as Error).message;
+      log('boot.retry', { message: (e as Error).message });
+      this.timers.push(setTimeout(() => void this.boot(), 15_000));
+      return;
+    }
+    const every = (name: string, seconds: number, job: () => Promise<void>) => {
+      const run = async () => {
+        if (this.busy.has(name)) return;
+        this.busy.add(name);
+        try { await job(); } catch (e) { log('worker.failed', { name, message: (e as Error).message }); if (name.startsWith('poll')) this.sync.lastError = (e as Error).message; }
+        finally { this.busy.delete(name); }
+      };
+      void run();
+      this.timers.push(setInterval(() => void run(), seconds * 1000));
+    };
+    every('poll', config.pollSeconds, () => this.poll(false));
+    every('outreach', 20, async () => this.outreach());
+    every('silence', 10, () => this.silence());
+    every('outbox', 15, () => this.drainOutbox());
+    // The kick-off call warned that webhooks drop events and pages shift as NDRs close, so everything is re-read now and then.
+    this.timers.push(setInterval(() => void this.poll(true).catch(() => {}), 45 * 60_000));
+  }
+  async stop() { for (const t of this.timers) clearInterval(t); await this.store.close(); }
+
+  /** New NDRs are appended to the last page, so routine polls read only the tail. The first poll reads everything. */
+  async poll(full: boolean) {
+    const page = full || !this.sync.total ? 1 : Math.max(1, Math.floor((this.sync.total - 1) / 50));
+    for await (const p of this.client(this.liveTenant)!.openNdrs(page)) {
+      for (const n of p.data) this.upsert(this.liveTenant, n);
+      this.sync.total = p.total;
+      this.sync.lastPollAt = new Date().toISOString();
+      this.sync.lastError = null;
+    }
+  }
+  /** The webhook carries no signature, so its body is only a hint: the NDR itself is read back from the TMS. */
+  async nudge(awb: string) {
+    this.sync.lastWebhookAt = new Date().toISOString();
+    if (this.store.get('shipment', `${this.liveTenant}:${awb}`)) return;
+    const raw = await this.client(this.liveTenant)?.ndrByAwb(awb);
+    if (raw) this.upsert(this.liveTenant, raw);
+  }
+
+  /** Newest failures first, pilot brands only, under a daily cap. */
+  outreach() {
+    const today = istDate(new Date());
+    const live = this.store.all('conversation').filter((c) => c.source === 'live' && istDate(new Date(c.createdAt)) === today).length;
+    const room = Math.min(20, config.outreachDailyCap - live);
+    if (room <= 0) return;
+    const queue = this.store.all('shipment').filter((s) => s.tenant === this.liveTenant && s.open && !s.conversationId && brandConfig(s.brand).pilot)
+      .sort((a, b) => b.attemptedAt.localeCompare(a.attemptedAt)).slice(0, room);
+    for (const s of queue) this.contact(s);
+  }
+  contact(s: Shipment, source: Conversation['source'] = 'live'): Conversation {
+    if (this.store.get('optout', s.customer.phoneHash)) s.applied.optOut = true;
+    return this.agent.start(s, source);
+  }
+
+  /** Reminder, then a voice call on the customer page, then the desk. */
+  async silence(now = Date.now()) {
+    for (const c of this.store.all('conversation')) {
+      if (!['waiting', 'active', 'confirming', 'awaiting_slot'].includes(c.status)) continue;
+      const quiet = minutesSince(c.lastAgentAt, now);
+      if (c.lastCustomerAt && c.lastCustomerAt > c.lastAgentAt) continue;
+      if (!c.reminderSent) { if (quiet >= config.reminderMinutes) await this.agent.remind(c); }
+      else if (c.voice === 'none') { if (quiet >= config.handoffMinutes) await this.agent.ring(c); }
+      else if (c.voice === 'ringing' ? quiet * 60 >= config.voiceRingSeconds : quiet >= config.handoffMinutes) await this.agent.noReply(c);
+    }
+  }
+  async drainOutbox() {
+    const pending = this.store.all('outbox').filter((o) => o.state === 'pending').sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    for (const item of pending) {
+      const s = this.store.get('shipment', item.shipmentKey);
+      if (!s || Date.now() - Date.parse(item.createdAt) < 10_000) continue; // the request that created it may still be trying
+      const result = await this.outbox.send(item, s);
+      const c = item.conversationId ? this.store.get('conversation', item.conversationId) : undefined;
+      if (c) await this.agent.settle(c, item.action, result);
+    }
+  }
+
+  // ---------------------------------------------------------------- demo traffic
+  private samples: { reason_code: string; customer_turns: string[] }[] | null = null;
+  /** Plays pilot-pack customers against open sandbox NDRs so the console has something to show. Always labelled "simulated". */
+  async simulate(count: number) {
+    this.samples ??= readFileSync(new URL('../eval/data/sample_conversations.jsonl', import.meta.url), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    const free = this.store.all('shipment').filter((s) => s.tenant === this.liveTenant && s.open && !s.conversationId);
+    const picked = Array.from({ length: Math.min(count, free.length) }, () => free.splice(Math.floor(Math.random() * free.length), 1)[0]);
+    for (const s of picked) {
+      const options = this.samples!.filter((x) => x.reason_code === s.reason && x.customer_turns.length);
+      const turns = options[Math.floor(Math.random() * options.length)].customer_turns;
+      const c = this.agent.start(s, 'simulated');
+      for (const t of turns) { await new Promise((r) => setTimeout(r, 1200 + Math.random() * 1500)); await this.agent.receive(c.id, t); }
+    }
+  }
+}

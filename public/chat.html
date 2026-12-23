@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Delivery chat</title>
+<link rel="icon" href="/icon.svg"><link rel="stylesheet" href="/base.css"><style>
+body{background:#d9ded9;display:flex;justify-content:center}.app{width:100%;max-width:560px;height:100dvh;display:flex;flex-direction:column;background:#ece5dc}
+header{background:var(--green-ink);color:#fff;padding:11px 14px;display:flex;gap:11px;align-items:center}header img{width:38px;height:38px;border-radius:50%}header b{display:block}header small{opacity:.85}
+#call{margin-left:auto;background:transparent;border-color:#ffffff66;color:#fff}
+#log{flex:1;overflow-y:auto;padding:16px 12px;display:flex;flex-direction:column;gap:6px}
+.m{max-width:84%;padding:7px 10px 5px;border-radius:9px;background:#fff;white-space:pre-wrap;overflow-wrap:anywhere;box-shadow:0 1px 1px #0000001a}.m.me{align-self:flex-end;background:#d6f5cb}
+.m time{display:block;text-align:right;font-size:11px;color:#5d6b64}.m .who{font-size:12px;font-weight:650;color:var(--blue)}.typing{color:var(--mute);font-style:italic}
+.note{align-self:center;background:#fff8e2;border-radius:8px;padding:6px 12px;font-size:13px;text-align:center}
+form{display:flex;gap:8px;padding:9px;background:#f0f2f0}textarea{flex:1;resize:none;border-radius:20px;padding:9px 15px;max-height:120px}form button{border-radius:20px;padding:9px 18px}
+.error{padding:0 14px;margin:0;background:#f0f2f0;min-height:0}
+dialog{border:0;border-radius:18px;padding:30px;text-align:center;width:min(340px,90vw);background:#10291e;color:#fff}dialog::backdrop{background:#0009}dialog p{min-height:4.5em;color:#cfe3d8;white-space:pre-wrap;max-height:40vh;overflow:auto}dialog .row{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+</style></head><body><div class="app"><header><img src="/icon.svg" alt=""><div><b id="brand">Dellivery</b><small id="state">Delivery assistant</small></div><button id="call" type="button" hidden>Voice call</button></header>
+<div id="log" role="log" aria-live="polite"></div><p class="error" role="alert" id="err"></p>
+<form id="f"><textarea id="t" rows="1" maxlength="1000" placeholder="Type a message" aria-label="Message"></textarea><button class="primary">Send</button></form></div>
+<dialog id="ring"><h2 id="ringTitle">Incoming call</h2><p id="ringText"></p><div class="row"><button class="primary" id="answer" type="button">Answer</button><button class="danger" id="hang" type="button">Decline</button></div></dialog>
+<script src="/chat.js"></script></body></html>

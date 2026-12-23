@@ -1,0 +1,9 @@
+node_modules/
+.env
+data/
+*.log
+eval/out/
+.claude/
+
+# private interview prep
+notes/

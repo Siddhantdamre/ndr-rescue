@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: ndr-rescue
+    runtime: docker
+    region: singapore
+    # Free instances sleep after 15 idle minutes, which stops reminders and makes the first request slow.
+    plan: starter
+    healthCheckPath: /healthz
+    envVars:
+      - { key: EVAL_HOOKS, value: "1" }
+      - { key: APP_SECRET, generateValue: true }
+      - { key: DATABASE_URL, sync: false }
+      - { key: ANTHROPIC_API_KEY, sync: false }
