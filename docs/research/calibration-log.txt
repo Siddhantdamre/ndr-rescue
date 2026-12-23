@@ -1,0 +1,16 @@
+m=20 prior Beta(3,47) cal  200: FDR 20.0% power 64%
+m=20 prior Beta(3,47) cal  500: FDR 15.4% power 62%
+m=20 prior Beta(3,47) cal 1000: FDR 15.2% power 60%
+m=20 prior Beta(3,47) cal 2000: FDR 13.8% power 60%
+m=20 prior Beta(1,1)  cal  200: FDR 12.2% power 53%
+m=20 prior Beta(1,1)  cal  500: FDR 12.2% power 59%
+m=20 prior Beta(1,1)  cal 1000: FDR 12.4% power 56%
+m=20 prior Beta(1,1)  cal 2000: FDR 14.4% power 60%
+m=40 prior Beta(3,47) cal  200: FDR 22.6% power 80%
+m=40 prior Beta(3,47) cal  500: FDR 19.6% power 78%
+m=40 prior Beta(3,47) cal 1000: FDR 17.5% power 77%
+m=40 prior Beta(3,47) cal 2000: FDR 16.5% power 79%
+m=40 prior Beta(1,1)  cal  200: FDR 13.9% power 74%
+m=40 prior Beta(1,1)  cal  500: FDR 14.9% power 76%
+m=40 prior Beta(1,1)  cal 1000: FDR 16.4% power 77%
+m=40 prior Beta(1,1)  cal 2000: FDR 14.8% power 78%
