@@ -58,3 +58,18 @@ test('customer links work by token only', async () => {
   assert.equal((await call('GET', '/api/chat/' + c.id)).status, 404);
   assert.equal((await call('GET', '/api/chat/' + c.token)).status, 200);
 });
+test('the 3D street hears of a booking only once the TMS holds it', async () => {
+  const awb = tms.add('CUSTOMER_NOT_REACHABLE');
+  const { body } = await call('POST', '/api/eval/conversations', { awb, tms_api_key: 'k' });
+  const link = '/api/chat/' + svc.store.get('conversation', body.conversation_id)!.token, say = (text: string) => call('POST', `/api/eval/conversations/${body.conversation_id}/messages`, { text });
+  await say('tomorrow evening');
+  const before = (await call('GET', link)).body; assert.equal(before.status, 'confirming'); assert.equal(before.booking, null);
+  await say('yes');
+  const after = (await call('GET', link)).body; assert.equal(after.status, 'resolved'); assert.equal(after.booking.slot, 'evening');
+  assert.equal(tms.writes.filter((w) => w.awb === awb).length, 1);
+});
+test('browser libraries come from an allow-list, and the pages load nothing from other sites', async () => {
+  for (const n of ['three.module.js', 'three.core.js', 'anek-latin.woff2', 'anek-devanagari.woff2', 'anek-tamil.woff2']) assert.equal((await fetch(base + '/vendor/' + n)).status, 200, n);
+  for (const n of ['..%2f..%2f.env', 'package.json', '__proto__', 'constructor']) assert.equal((await fetch(base + '/vendor/' + n)).status, 404, n);
+  const page = await fetch(base + '/'); assert.match(page.headers.get('content-security-policy')!, /default-src 'self'/); assert.doesNotMatch(await page.text(), /(src|href)="https?:/);
+});

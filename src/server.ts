@@ -1,5 +1,8 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { readFile } from 'node:fs/promises';
+import { promisify } from 'node:util';
+import { brotliCompress, constants as zlib } from 'node:zlib';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { config } from './config.ts';
 import { bookableSlots } from './dates.ts';
@@ -32,7 +35,7 @@ export function createApp(svc: Service) {
   app.disable('x-powered-by');
   app.use(express.json({ limit: '32kb' }));
   app.use((_req, res, next) => {
-    res.set({ 'content-security-policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'", 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' });
+    res.set({ 'content-security-policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'self'; base-uri 'none'", 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' });
     next();
   });
   const str = (v: unknown, name: string, max = 2000) => { if (typeof v !== 'string' || !v.trim() || v.length > max) throw new HttpError(400, `"${name}" must be a non-empty string`); return v; };
@@ -71,7 +74,7 @@ export function createApp(svc: Service) {
   });
   app.get('/api/chat/:token', (req, res) => {
     const c = byToken(req);
-    res.json({ brand: c.brand, lang: c.lang, voice: c.voice, optedOut: c.status === 'opted_out', withDesk: c.status === 'human', messages: c.messages });
+    res.json({ brand: c.brand, lang: c.lang, voice: c.voice, optedOut: c.status === 'opted_out', withDesk: c.status === 'human', status: c.status, outcome: c.outcome, booking: svc.agent.shipmentOf(c).applied.booking ?? null, messages: c.messages });
   });
   app.post('/api/chat/:token', throttle(40, 60), async (req, res) => {
     const c = byToken(req);
@@ -167,6 +170,23 @@ export function createApp(svc: Service) {
   });
   app.use('/api/ops', ops);
   app.use('/api', () => { throw new HttpError(404, 'Not found'); });
+
+  // ---- browser libraries, served from node_modules so the page needs no CDN and no build step
+  const VENDOR: Record<string, string> = {
+    'three.module.js': 'three/build/three.module.js', 'three.core.js': 'three/build/three.core.js',
+    ...Object.fromEntries(['latin', 'devanagari', 'tamil'].map((s) => [`anek-${s}.woff2`, `@fontsource-variable/anek-${s}/files/anek-${s}-${s}-wght-normal.woff2`])),
+  };
+  const packed = new Map<string, Promise<Buffer>>();
+  const load = (name: string, br: boolean) => {
+    const key = `${name}:${br}`;
+    if (!packed.has(key)) packed.set(key, readFile(new URL(`../node_modules/${VENDOR[name]}`, import.meta.url)).then((b) => (br ? promisify(brotliCompress)(b, { params: { [zlib.BROTLI_PARAM_QUALITY]: 9 } }) : b)));
+    return packed.get(key)!;
+  };
+  app.get('/vendor/:name', async (req, res) => {
+    const name = req.params.name; if (!Object.hasOwn(VENDOR, name)) throw new HttpError(404, 'Not found');
+    const js = name.endsWith('.js'), br = js && !!req.acceptsEncodings('br'), body = await load(name, br);
+    res.set({ 'content-type': js ? 'text/javascript; charset=utf-8' : 'font/woff2', 'cache-control': 'public, max-age=604800', vary: 'accept-encoding', ...(br ? { 'content-encoding': 'br' } : {}) }).end(body);
+  });
 
   // ---- pages
   const pub = fileURLToPath(new URL('../public', import.meta.url));

@@ -1,17 +1,14 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>NDR Rescue · Dellivery</title>
-<link rel="icon" href="/icon.svg"><link rel="stylesheet" href="/base.css"><style>
-main{max-width:900px;margin:0 auto;padding:56px 20px 40px}h1{font-size:clamp(28px,5vw,42px);letter-spacing:-.02em;max-width:18ch}
-.lead{color:var(--mute);max-width:58ch;font-size:17px;margin:14px 0 34px}.grid{display:grid;grid-template-columns:3fr 2fr;gap:18px;align-items:start}
-section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:22px}h2{font-size:19px;margin-bottom:6px}p{margin:0 0 14px;color:var(--mute)}
-label{display:block;font-weight:600;margin:12px 0 5px}select{width:100%}form button{margin-top:18px;width:100%;padding:11px}
-.link{display:block;text-align:center;border:1px solid var(--line);border-radius:8px;padding:10px;text-decoration:none;font-weight:600}
-@media(max-width:700px){.grid{grid-template-columns:1fr}main{padding-top:32px}}</style></head>
-<body><main><h1>Save the delivery before it turns into a return</h1>
-<p class="lead">When a cash-on-delivery parcel fails, this agent messages the customer in their language, fixes the problem, and books the next attempt in Dellivery's transport system.</p>
-<div class="grid"><section><h2>Chat as a customer</h2><p>Creates a fresh failed delivery in the TMS sandbox and opens its chat.</p>
-<form id="f"><label for="reason">Why the delivery failed</label><select id="reason"><option value="CUSTOMER_NOT_REACHABLE">Customer not reachable</option><option value="ADDRESS_ISSUE">Wrong or incomplete address</option><option value="COD_NOT_READY">Cash not ready</option><option value="CUSTOMER_REFUSED">Refused at the door</option><option value="FUTURE_DELIVERY_REQUESTED">Asked for a later date</option></select>
-<label for="language">Customer's language</label><select id="language"><option value="en">English</option><option value="hinglish">Hinglish</option><option value="hi">हिन्दी</option><option value="ta">தமிழ்</option></select>
-<button class="primary">Open the chat</button><p class="error" role="alert" id="err"></p></form></section>
-<section><h2>Work the NDR desk</h2><p>See every conversation, take one over, and follow the rescue rate and cost.</p><a class="link" href="/ops">Open the ops console</a></section></div></main>
-<script src="/index.js"></script></body></html>
+<meta name="description" content="An agent that saves failed cash-on-delivery parcels by messaging the customer and booking the next attempt.">
+<link rel="icon" href="/icon.svg"><link rel="stylesheet" href="/base.css"><link rel="stylesheet" href="/world/world.css"><link rel="modulepreload" href="/vendor/three.module.js"><link rel="modulepreload" href="/vendor/three.core.js"></head>
+<body><canvas id="view" aria-label="3D street. Drag to look around, scroll to move closer."></canvas><div id="pins"></div>
+<header><a class="brand" href="/"><img src="/icon.svg" width="30" height="30" alt="">NDR Rescue</a><a class="desk" href="/ops">Open the NDR desk</a></header>
+<main><section id="caption" aria-live="polite"><h1 id="title">One street, one failed delivery</h1><p id="text">When a cash-on-delivery parcel fails, this agent messages the customer in their language, fixes the problem, and books the next attempt.</p></section>
+<nav id="route" aria-label="Places on the street"></nav></main>
+<aside id="panel"><form id="start"><h2>Be the customer</h2><p>Creates a real failed delivery in the TMS sandbox, then opens your chat with the agent.</p>
+<label for="reason">What went wrong at the door</label><select id="reason"><option value="CUSTOMER_NOT_REACHABLE">Customer not reachable</option><option value="ADDRESS_ISSUE">Wrong or incomplete address</option><option value="COD_NOT_READY">Cash not ready</option><option value="CUSTOMER_REFUSED">Refused at the door</option><option value="FUTURE_DELIVERY_REQUESTED">Asked for a later date</option></select>
+<label for="language">Customer’s language</label><select id="language"><option value="en">English</option><option value="hinglish">Hinglish</option><option value="hi">हिन्दी</option><option value="ta">தமிழ்</option></select>
+<button class="primary">Fail a delivery</button><p class="error" role="alert" id="err"></p></form>
+<iframe id="chat" title="Customer chat" allow="microphone" hidden></iframe><button id="again" type="button" hidden>Start another delivery</button></aside>
+<script type="module" src="/world/main.js"></script></body></html>
