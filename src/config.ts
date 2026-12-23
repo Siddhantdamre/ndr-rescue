@@ -21,6 +21,8 @@ export const config = {
   outreachDailyCap: num('OUTREACH_DAILY_CAP', 60),
   reminderMinutes: num('REMINDER_MINUTES', 120),
   handoffMinutes: num('HANDOFF_MINUTES', 120),
+  // Indian hours in which the agent starts no contact, such as "21-9". Replies to a customer are always sent. Empty means none.
+  quietHours: env.QUIET_HOURS || '',
   voiceRingSeconds: num('VOICE_RING_SECONDS', 45),
   anthropicKey: env.ANTHROPIC_API_KEY || '',
   llmModel: env.LLM_MODEL || 'claude-opus-5-6',

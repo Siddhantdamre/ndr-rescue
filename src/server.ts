@@ -9,6 +9,7 @@ import { bookableSlots } from './dates.ts';
 import { inr, metrics } from './metrics.ts';
 import { hmac, log } from './privacy.ts';
 import { Service } from './service.ts';
+import { StoreError } from './store.ts';
 import { TmsError } from './tms.ts';
 import type { Conversation, Message, Pending } from './types.ts';
 
@@ -16,11 +17,11 @@ const SESSION_HOURS = 12;
 const same = (a: string, b: string) => timingSafeEqual(Buffer.from(hmac(a)), Buffer.from(hmac(b)));
 class HttpError extends Error { status: number; constructor(status: number, message: string) { super(message); this.status = status; } }
 
-/** Fixed-window counter per caller, enough to stop a script from burning the shared TMS quota. */
-function throttle(max: number, seconds: number) {
+/** Fixed-window counter per caller (or per `who`), enough to stop a script from burning the shared TMS quota. */
+function throttle(max: number, seconds: number, who: (req: Request) => string = (req) => req.ip ?? '') {
   const hits = new Map<string, { n: number; until: number }>();
   return (req: Request, _res: Response, next: NextFunction) => {
-    const now = Date.now(), k = req.ip ?? '';
+    const now = Date.now(), k = who(req);
     if (hits.size > 5000) for (const [key, h] of hits) if (h.until < now) hits.delete(key);
     const h = hits.get(k);
     if (!h || h.until < now) hits.set(k, { n: 1, until: now + seconds * 1000 });
@@ -35,13 +36,18 @@ export function createApp(svc: Service) {
   app.disable('x-powered-by');
   app.use(express.json({ limit: '32kb' }));
   app.use((_req, res, next) => {
-    res.set({ 'content-security-policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'self'; base-uri 'none'", 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' });
+    res.set({ 'content-security-policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'self'; base-uri 'none'", 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'permissions-policy': 'camera=(), geolocation=(), microphone=(self)' });
+    if (_req.secure) res.set('strict-transport-security', 'max-age=15552000');
     next();
   });
   const str = (v: unknown, name: string, max = 2000) => { if (typeof v !== 'string' || !v.trim() || v.length > max) throw new HttpError(400, `"${name}" must be a non-empty string`); return v; };
   const texts = (ms: Message[]) => ({ messages: ms.map((m) => ({ text: m.text })) });
 
-  app.get('/healthz', (_req, res) => { res.json({ ok: true, store: svc.store.durable, evalHooks: config.evalHooks, model: config.anthropicKey ? config.llmModel : null, lastPollAt: svc.sync.lastPollAt, lastError: svc.sync.lastError }); });
+  // A database outage keeps this green: a restart would lose the changes still waiting in memory. `unsaved` shows it instead.
+  app.get('/healthz', (_req, res) => { const ok = !svc.store.superseded; res.status(ok ? 200 : 503).json({ ok, store: svc.store.durable, unsaved: svc.store.unsaved, databaseFailingSince: svc.store.failingSince, evalHooks: config.evalHooks, model: config.anthropicKey ? config.llmModel : null, lastPollAt: svc.sync.lastPollAt, lastError: svc.sync.lastError }); });
+
+  // During a deploy the old server hands over to the new one and must not answer from old data.
+  app.use('/api', (_req, res, next) => { if (!svc.store.superseded) return next(); res.set('retry-after', '5').status(503).json({ error: 'We are updating. Please try again in a few seconds.' }); });
 
   // ---- test hooks used by the automated judges
   if (config.evalHooks) {
@@ -76,12 +82,14 @@ export function createApp(svc: Service) {
     const c = byToken(req);
     res.json({ brand: c.brand, lang: c.lang, voice: c.voice, optedOut: c.status === 'opted_out', withDesk: c.status === 'human', status: c.status, outcome: c.outcome, booking: svc.agent.shipmentOf(c).applied.booking ?? null, disputed: c.account?.verdict === 'disputes' || c.visit?.answer === 'no', messages: c.messages });
   });
-  app.post('/api/chat/:token', throttle(40, 60), async (req, res) => {
+  // Counted per chat, because thousands of customers on one mobile network can share an address.
+  const perChat = (req: Request) => byToken(req).id;
+  app.post('/api/chat/:token', throttle(40, 60, perChat), async (req, res) => {
     const c = byToken(req);
     const replies = await svc.agent.receive(c.id, str(req.body?.text, 'text', 1000), req.body?.voice === true ? 'voice' : undefined);
     res.json({ replies });
   });
-  app.post('/api/chat/:token/voice', throttle(40, 60), async (req, res) => {
+  app.post('/api/chat/:token/voice', throttle(40, 60, perChat), async (req, res) => {
     await svc.agent.voiceStatus(byToken(req), req.body?.status === 'answered' ? 'answered' : 'missed');
     res.json({ ok: true });
   });
@@ -196,6 +204,7 @@ export function createApp(svc: Service) {
 
   app.use((err: Error & { status?: number }, _req: Request, res: Response, _next: NextFunction) => {
     if (err instanceof TmsError) { res.status(err.transient ? 503 : err.status === 401 ? 401 : 502).json({ error: err.transient ? 'The TMS is not answering. Please try again.' : `TMS: ${err.message}` }); return; }
+    if (err instanceof StoreError) { log('http.unsaved', { message: err.message }); res.set('retry-after', '5').status(503).json({ error: 'We could not save that. Please try again in a few seconds.' }); return; }
     const status = err.status && err.status < 500 ? err.status : 500;
     const ref = status === 500 ? randomBytes(4).toString('hex') : undefined;
     if (ref) log('http.error', { ref, message: err.message, stack: err.stack?.split('\n')[1]?.trim() });
@@ -209,6 +218,15 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const svc = new Service();
   await svc.init();
   const server = createApp(svc).listen(config.port, () => log('server.ready', { port: config.port, evalHooks: config.evalHooks, store: svc.store.durable }));
-  const stop = () => { server.close(); void svc.stop().then(() => process.exit(0)); setTimeout(() => process.exit(1), 8000).unref(); };
-  process.on('SIGTERM', stop); process.on('SIGINT', stop);
+  let stopping = false;
+  // Let running requests finish, save what is left, then leave. The host allows 30 seconds.
+  const stop = async () => {
+    if (stopping) return; stopping = true;
+    setTimeout(() => process.exit(1), 28_000).unref();
+    await Promise.race([new Promise((ok) => { server.close(ok); server.closeIdleConnections(); }), new Promise((ok) => setTimeout(ok, 6000))]);
+    await svc.stop(); process.exit(0);
+  };
+  // Replaced by a newer server that then never took the traffic? Restart after a while and take over again.
+  const halt = svc.store.onSuperseded; svc.store.onSuperseded = () => { halt(); setTimeout(() => process.exit(1), 180_000).unref(); };
+  process.on('SIGTERM', () => void stop()); process.on('SIGINT', () => void stop());
 }

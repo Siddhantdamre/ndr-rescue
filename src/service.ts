@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { Agent } from './agent.ts';
 import { brandConfig, config } from './config.ts';
-import { istDate } from './dates.ts';
+import { inHours, istDate } from './dates.ts';
 import { anthropicClient, type LlmClient } from './llm.ts';
 import { addEvent, Outbox } from './outbox.ts';
 import { log, open, phoneHash, seal, sha } from './privacy.ts';
@@ -24,6 +24,7 @@ export class Service {
   private tmsOptions: TmsOptions;
   private timers: NodeJS.Timeout[] = [];
   private busy = new Set<string>();
+  private halted = false;
 
   constructor(o: ServiceOptions = {}) {
     this.store = o.store ?? new Store({ databaseUrl: config.databaseUrl, sqlitePath: config.sqlitePath });
@@ -100,6 +101,7 @@ export class Service {
 
   // ---------------------------------------------------------------- background work
   async init() {
+    this.store.onSuperseded = () => this.halt();
     await this.store.init();
     if (!config.worker) return;
     void this.boot();
@@ -118,9 +120,10 @@ export class Service {
       this.timers.push(setTimeout(() => void this.boot(), 15_000));
       return;
     }
+    if (this.halted) return;
     const every = (name: string, seconds: number, job: () => Promise<void>) => {
       const run = async () => {
-        if (this.busy.has(name)) return;
+        if (this.halted || this.busy.has(name)) return;
         this.busy.add(name);
         try { await job(); } catch (e) { log('worker.failed', { name, message: (e as Error).message }); if (name.startsWith('poll')) this.sync.lastError = (e as Error).message; }
         finally { this.busy.delete(name); }
@@ -135,7 +138,8 @@ export class Service {
     // The kick-off call warned that webhooks drop events and pages shift as NDRs close, so everything is re-read now and then.
     this.timers.push(setInterval(() => void this.poll(true).catch(() => {}), 45 * 60_000));
   }
-  async stop() { for (const t of this.timers) clearInterval(t); await this.store.close(); }
+  private halt() { this.halted = true; for (const t of this.timers) clearInterval(t); }
+  async stop() { this.halt(); await this.store.close(); }
 
   /** New NDRs are appended to the last page, so routine polls read only the tail. The first poll reads everything. */
   async poll(full: boolean) {
@@ -156,8 +160,9 @@ export class Service {
   }
 
   /** Newest failures first, pilot brands only, under a daily cap. */
-  outreach() {
-    const today = istDate(new Date());
+  outreach(now = new Date()) {
+    if (inHours(config.quietHours, now)) return;
+    const today = istDate(now);
     const live = this.store.all('conversation').filter((c) => c.source === 'live' && istDate(new Date(c.createdAt)) === today).length;
     const room = Math.min(20, config.outreachDailyCap - live);
     if (room <= 0) return;
@@ -172,6 +177,7 @@ export class Service {
 
   /** Reminder, then a voice call on the customer page, then the desk. */
   async silence(now = Date.now()) {
+    if (inHours(config.quietHours, new Date(now))) return;
     for (const c of this.store.all('conversation')) {
       if (!['waiting', 'active', 'confirming', 'awaiting_slot'].includes(c.status)) continue;
       const quiet = minutesSince(c.lastAgentAt, now);

@@ -1,0 +1,18 @@
+# Checks the live site twice an hour. When it is down the run fails, and GitHub emails the repo's owner.
+name: uptime
+on:
+  schedule: [{ cron: '11,41 * * * *' }]
+  workflow_dispatch:
+env:
+  LIVE_URL: ''   # set after the first deploy
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          if [ -z "$LIVE_URL" ]; then echo "::notice::not deployed yet"; exit 0; fi
+          curl -sf --retry 4 --retry-delay 20 --retry-all-errors --max-time 30 "$LIVE_URL/healthz" | tee health.json
+          node -e '
+            const h = JSON.parse(require("fs").readFileSync("health.json")), quiet = (Date.now() - Date.parse(h.lastPollAt)) / 60000;
+            const wrong = [!h.ok && "not ok", !h.evalHooks && "test hooks are off", h.store !== "postgres" && "not on Postgres", h.databaseFailingSince && "database failing since " + h.databaseFailingSince, !(quiet < 20) && "no TMS poll for " + quiet.toFixed(0) + " minutes"].filter(Boolean);
+            if (wrong.length) { console.error("::error::" + wrong.join("; ")); process.exit(1); }'

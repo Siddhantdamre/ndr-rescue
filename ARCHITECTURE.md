@@ -65,7 +65,9 @@ The street is an illustration of the next visit, not tracking. The courier's ver
 | Same slot confirmed in a second conversation | The shipment's `applied` record already holds it, so nothing is sent |
 | Customer changes A → B → A | Each change has a new sequence number in its key. The sandbox ignores a changed payload under a used key, so reusing keys would silently keep the old slot |
 
-Each of these has a test in `tests/tms.test.ts`.
+| Two servers overlap during a deploy | The newest one claims the data in Postgres. Every save by the old one checks that claim in the same statement, so it can neither overwrite newer data nor reach the TMS |
+
+The overlap is tested in `tests/production.test.ts`, on real Postgres in CI. The others are in `tests/tms.test.ts`.
 
 ## Data model
 

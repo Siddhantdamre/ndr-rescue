@@ -46,3 +46,10 @@ export const SLOT_NAMES: Record<Lang, Record<Slot, string>> = {
 };
 export const showDate = (date: string, lang: Lang) => `${DAYS[lang][weekday(date)]}, ${Number(date.slice(8))} ${MONTHS[lang][Number(date.slice(5, 7)) - 1]}`;
 export const showBooking = (b: Booking, lang: Lang) => `${showDate(b.date, lang)}, ${SLOT_NAMES[lang][b.slot]}`;
+
+/** Is it within these Indian hours? "21-9" runs from 9 pm to 9 am. An empty or unreadable range is never. */
+export function inHours(range: string, now: Date): boolean {
+  const m = /^(\d{1,2})-(\d{1,2})$/.exec(range.trim()); if (!m) return false;
+  const from = Number(m[1]), to = Number(m[2]), h = new Date(now.getTime() + 5.5 * 3_600_000).getUTCHours();
+  return from <= to ? h >= from && h < to : h >= from || h < to;
+}

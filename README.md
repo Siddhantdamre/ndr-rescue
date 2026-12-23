@@ -6,6 +6,7 @@ Built for India AI Open, Round 2, Forward Deployed Engineer.
 
 - [docs/discovery.md](docs/discovery.md): users, process, metrics, scope, risks
 - [ARCHITECTURE.md](ARCHITECTURE.md): diagram, data model, trade-offs
+- [docs/runbook.md](docs/runbook.md): health, deploys, incidents, and what is left before real customers
 - [docs/paper.md](docs/paper.md): what each protection is worth, measured by removing it
 - [docs/research/attempt-audit.md](docs/research/attempt-audit.md): turning customers' answers into a fake-attempt rate
 
@@ -37,6 +38,7 @@ npm test                                   # failures, safety, HTTP, held-out co
 npm run eval:public                        # held-out conversations and dispute labels
 npm run eval                               # the 300 pilot conversations, against a bad mock TMS (see below)
 npm run experiments                        # the paper's experiments; takes several minutes
+npm run load                               # 500 customers, 50 new ones a second
 npm run eval:sandbox -- https://your-url   # a running deployment, checked against the real sandbox
 ```
 
@@ -66,6 +68,7 @@ A reply is returned after any TMS write has finished. After STOP, `messages` is 
 | Double bookings with up to 50% of replies lost | 0 of 6,000; without the idempotency key, 19% at 20% lost |
 | Wrong bookings when 10% to 50% of words have a typo | 0.4% to 0.7%, with a customer who says yes to everything |
 | Customer disputes of the courier's reason, 94 labelled messages | 94 / 94 after fixes; 90 / 94 on first run |
+| Reply time with 50 new customers a second, on a laptop with a mock TMS | 95% within 54 ms; 500 of 500 booked once |
 | Estimated cost per rescued shipment | ₹0.65 with no model calls |
 
 The rules were tuned on the 300 pilot conversations, so that score shows coverage, not generalisation. The held-out first-run score is the fairer guide to new phrasing.
@@ -89,7 +92,7 @@ Cost counts every outbound message at ₹0.145, a rate published by a WhatsApp r
 | Bonus | Voice call to customers who do not reply | In the web page (Chrome and a microphone), not over the phone network |
 | Optional | Model reader for messages the rules miss | Built and tested with a stub; needs `ANTHROPIC_API_KEY` |
 
-Known limits: one server instance; no quiet hours; the desk cannot edit an address from the console.
+Known limits: one server instance; quiet hours exist but are off until Dellivery picks them (`QUIET_HOURS`); customer data is never deleted automatically; the desk cannot edit an address from the console.
 
 ## AI usage log
 

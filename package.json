@@ -15,6 +15,7 @@
     "eval": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env eval/run.ts",
     "eval:public": "node --disable-warning=ExperimentalWarning eval/public.ts",
     "experiments": "node --disable-warning=ExperimentalWarning eval/experiments/all.ts",
+    "load": "node --disable-warning=ExperimentalWarning eval/load.ts",
     "eval:sandbox": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env eval/sandbox.ts"
   },
   "dependencies": {
