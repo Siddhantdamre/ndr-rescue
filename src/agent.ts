@@ -5,6 +5,7 @@ import { assist, type LlmClient } from './llm.ts';
 import { cityFor, read, type Reading } from './nlu.ts';
 import { addEvent, type Outbox, type WriteResult } from './outbox.ts';
 import { askWhen, dateProblem, opening, readBack, say, showAddress, vars, type Key } from './replies.ts';
+import { anything, COURIER_NOTE, situation } from './situations.ts';
 import type { Store } from './store.ts';
 import type { TmsClient } from './tms.ts';
 import { recordAccount, saysNobodyCame, statement, visitAnswer } from './witness.ts';
@@ -89,6 +90,19 @@ export class Agent {
     // Mid-confirmation "that's wrong" is about our summary, so the visit is only discussed while nothing is pending.
     const said = c.pending ? { claims: [], admits: false } : statement(text, s.reason);
     if (said.claims.length) r.understood = true;
+    const x = situation(text);
+    // "Not now" is only a delay when they name no day; a day, or a denial that they asked for a delay, says more.
+    if (r.date || r.slot || said.claims.length) x.later = false;
+    if (x.ask === 'map' && r.address?.line1 && !/https?:/.test(text)) x.ask = null;
+    if (anything(x)) {
+      r.understood = true;
+      if (x.ask === 'trust') r.abuse = false;
+      if (x.ask === 'return_later' || x.later) r.cancel = false;
+      if (x.ask) r.question = r.discount ? r.question : null;
+      if (x.ask === 'map' && /https?:/.test(text)) r.address = null;
+      if (x.request || x.noCalls) r.human = false;
+      if (x.serious === 'courier') { r.abuse = false; r.discount = false; }
+    }
     if (!r.understood && this.d.llm) r = await assist(this.d.llm, text, r, c, s, now);
     if (brandConfig(s.brand).languages.includes(r.lang)) c.lang = r.lang;
     const l = c.lang, v = vars(s);
@@ -103,6 +117,17 @@ export class Agent {
       }
     }
     if (c.status === 'waiting' || c.status === 'closed' || c.status === 'needs_human') c.status = c.pending ? 'confirming' : 'active';
+    // Someone who also says what they want (a day, or "send it back") gets that done; the complaint is kept for the desk.
+    const decided = !!(r.date || r.cancel || r.notOrdered);
+    if (x.serious === 'courier' && decided) { c.complaint = true; addEvent(this.d.store, s, 'COMPLAINT', 'About the courier', 'customer'); }
+    if (x.serious && !decided) {
+      c.account = recordAccount(c.account, said);
+      if (x.serious === 'courier') c.complaint = true;
+      const lead = { loss: say('sorry_loss', l), courier: say('sorry_courier', l), parcel: '', paid: '' }[x.serious];
+      const handed = this.handoff(c, s, { loss: 'A death in the family. Please be gentle', courier: 'Complaint about the courier', parcel: 'Problem with the parcel', paid: 'Customer says it is already paid or delivered' }[x.serious]);
+      return x.serious === 'loss' ? [lead] : [lead, ...handed].filter(Boolean);
+    }
+    if (x.foreign) return [say('other_language', l), ...this.handoff(c, s, `Writes in ${x.foreign}`)];
     if (r.human || r.wrongPerson || r.already) return this.handoff(c, s, r.human ? 'Customer asked for a person' : r.wrongPerson ? 'Wrong number' : 'Customer says it is already paid or delivered');
 
     const gives = !!(r.date || r.slot || r.address || (r.prepaid && !r.discount) || r.cancel || r.notOrdered);
@@ -121,6 +146,14 @@ export class Agent {
     }
     if (r.discount) { notes.push(say('no_promise', l)); addEvent(this.d.store, s, 'PROMISE_DECLINED', 'Asked for a discount, refund or free delivery', 'agent'); }
 
+    if (x.serious === 'courier') notes.push(say('sorry_courier', l));
+    if (x.noCalls) { c.noCalls = true; if (c.voice === 'ringing') c.voice = 'none'; notes.push(say('no_calls', l)); }
+    if (x.ask) notes.push(x.ask === 'map' ? say('ask_typed', l) : say(`answer_${x.ask}`, l, v));
+    else if (x.upset && !said.claims.length && !notes.length) notes.push(say('sorry_trouble', l));
+    const asks = !!x.request && x.request !== c.request;
+    if (asks) c.request = x.request!;
+    if (x.moved && !r.address?.line1 && !s.applied.address) c.draft.newAddress = true;
+
     if (s.applied.rto && !c.pending) {
       if (gives || r.wants) return this.handoff(c, s, 'Customer changed their mind after the return was confirmed');
       return [...notes, say(r.thanks ? 'welcome' : 'done_rto', l, v)];
@@ -129,7 +162,7 @@ export class Agent {
     // --- a yes or no to the summary we read back
     if (c.pending) {
       const p = c.pending;
-      const changes = !!(r.address || (r.date && r.date !== p.booking?.date) || (r.slot && r.slot !== p.booking?.slot) || (r.prepaid && !p.prepaid) || r.noOnline);
+      const changes = !!(r.address || (r.date && r.date !== p.booking?.date) || (r.slot && r.slot !== p.booking?.slot) || (r.prepaid && !p.prepaid) || r.noOnline || (asks && p.booking) || (x.moved && !p.address));
       if (p.rto) {
         if (r.date || r.slot || r.prepaid || r.keep) { c.pending = null; }
         else if (r.cancel || r.notOrdered || (r.affirm && !r.negate)) return [...notes, ...(await this.commit(c, s, p, 'agent'))];
@@ -143,12 +176,13 @@ export class Agent {
         return [...notes, say('what_change', l) + (p.booking && !p.address ? ' ' + askWhen(now, l) : '')];
       } else if (changes) {
         // Start from the summary and overwrite only what changed.
-        c.draft = { ...(p.address ? { line1: p.address.line1, landmark: p.address.landmark, pincode: p.address.pincode } : {}), landmarkAsked: true, prepaid: p.prepaid, ...(p.booking ?? {}) };
+        c.draft = { ...(p.address ? { line1: p.address.line1, landmark: p.address.landmark, pincode: p.address.pincode } : {}), landmarkAsked: true, prepaid: p.prepaid, ...(p.booking ?? {}), newAddress: c.draft.newAddress };
         c.pending = null;
-      } else {
+      } else if (x.later) c.pending = null;
+      else {
         const lead = this.answer(r, s, l) ?? (notes.length ? null : r.offTopic ? say('redirect', l, v) : say('not_understood', l));
         if (!r.question && !r.offTopic && !notes.length && ++c.confused >= MAX_CONFUSED) return this.handoff(c, s, 'Could not understand the customer');
-        return [...notes, ...(lead ? [lead] : []), readBack(p, s, l)];
+        return [...notes, ...(lead ? [lead] : []), readBack(p, s, l, c.request)];
       }
       if (!c.pending) c.status = 'active';
     }
@@ -161,18 +195,32 @@ export class Agent {
     }
     if (r.address && !allowed.includes('address_update')) return this.handoff(c, s, 'Address change needs the brand');
     if (r.prepaid && !allowed.includes('prepaid')) return this.handoff(c, s, 'Online payment needs the brand');
-    if (r.addressOk) c.draft.addressOk = true;
+    if (x.later && !r.cancel && !r.notOrdered && !r.prepaid && !r.address) {
+      if (c.laterOffered || s.applied.booking) return [...notes, ...this.handoff(c, s, `Wants a later day${c.wanted ? `: ${c.wanted}` : ''}`)];
+      c.laterOffered = true;
+      return [...notes, askWhen(now, l) + ' ' + say('or_later', l)];
+    }
+    // The slot is already in the TMS, so a request that comes afterwards can only reach the courier through the desk.
+    if (asks && s.applied.booking && !r.date && !r.slot && !Object.keys(c.draft).length) return [...notes, ...this.handoff(c, s, `After booking, asks the courier to: ${COURIER_NOTE[c.request!]}`)];
+    if (r.addressOk) { c.draft.addressOk = true; c.draft.newAddress = false; }
     if (r.prepaid && !s.applied.prepaid) c.draft.prepaid = true;
     if (r.noOnline) c.draft.prepaid = false;
     if (r.date) c.draft.date = r.date;
     if (r.slot) c.draft.slot = r.slot;
+    // "Make it evening" after a booking changes the time and keeps the day, and the other way round.
+    if (s.applied.booking && (r.date || r.slot)) c.draft = { ...s.applied.booking, ...c.draft };
+    // The landmark helps the courier but must never trap the customer: we ask, ask its name once, then go on without it.
+    if (expecting === 'landmark' && !r.address && !r.noLandmark && !r.date && !r.slot && !x.ask) {
+      if (r.affirm && !r.negate && !c.draft.landmarkNamed) { c.draft.landmarkNamed = true; return [...notes, say('ask_landmark_name', l)]; }
+      r.noLandmark = true;
+    }
 
     if (r.address || r.noLandmark) {
       const problem = await this.takeAddress(c, s, r);
       if (problem) return [...notes, ...problem];
     }
     const next = this.advance(c, s, now);
-    const progressed = gives || r.noLandmark || r.addressOk;
+    const progressed = gives || r.noLandmark || r.addressOk || asks || x.moved;
     if (progressed && next) return [...notes, ...next];
     if (progressed && r.prepaid && s.applied.prepaid) return [...notes, say('already_done', l, { what: this.summary(s, l) })];
 
@@ -185,7 +233,8 @@ export class Agent {
     }
     const answered = this.answer(r, s, l);
     if (answered || r.thanks || r.affirm || r.wants || r.noCash || r.keep || notes.length || r.noOnline) {
-      return [...notes, ...(answered ? [answered] : []), this.prompt(c, s, now, r)];
+      const greeting = notes.length || answered || r.negate ? '' : /^\W*(?:hi+|hello|hey|namaste|vanakkam|नमस्ते|வணக்கம்)/iu.test(text) ? say('hello', l) : r.affirm ? say('ack', l) : '';
+      return [...notes, ...(answered ? [answered] : []), [greeting, this.prompt(c, s, now, r)].filter(Boolean).join(' ')];
     }
     if (r.negate) return [this.prompt(c, s, now, r)];
     if (++c.confused >= MAX_CONFUSED) return this.handoff(c, s, r.offTopic ? 'Customer stays off topic' : 'Could not understand the customer');
@@ -193,7 +242,7 @@ export class Agent {
   }
 
   private wantsAddress(c: Conversation, s: Shipment) {
-    return (s.reason === 'ADDRESS_ISSUE' && !s.applied.address && !c.draft.addressOk) || !!(c.draft.line1 || c.draft.landmark || c.draft.pincode || c.pending?.address);
+    return (s.reason === 'ADDRESS_ISSUE' && !s.applied.address && !c.draft.addressOk) || !!c.draft.newAddress || !!(c.draft.line1 || c.draft.landmark || c.draft.pincode || c.pending?.address);
   }
   private expecting(c: Conversation): 'line1' | 'landmark' | 'pincode' | undefined {
     if (c.pending || !this.wantsAddress(c, this.shipmentOf(c)) || !c.lastCustomerAt || c.messages.filter((m) => m.from === 'customer').length < 2) return undefined;
@@ -231,10 +280,15 @@ export class Agent {
     const hasAddress = !!(d.line1 || d.landmark || d.pincode);
     if (d.date) {
       const problem = checkDate(d.date, d.slot, now);
-      if (problem) { d.date = undefined; if (problem === 'slot_passed') d.slot = undefined; return [dateProblem(problem, now, l, d.slot)]; }
+      if (problem === 'too_far') c.wanted = d.date;
+      if (problem) { d.date = undefined; if (problem === 'slot_passed') d.slot = undefined; 
+        if (problem !== 'too_far') return [dateProblem(problem, now, l, d.slot)];
+        c.laterOffered = true;
+        return [dateProblem(problem, now, l, d.slot) + ' ' + say('or_later', l)];
+      }
     }
-    const needAddress = hasAddress || (s.reason === 'ADDRESS_ISSUE' && !s.applied.address && !d.addressOk);
-    if (needAddress && (hasAddress || d.date || d.slot)) {
+    const needAddress = hasAddress || !!d.newAddress || (s.reason === 'ADDRESS_ISSUE' && !s.applied.address && !d.addressOk);
+    if (needAddress && (hasAddress || d.newAddress || d.date || d.slot)) {
       if (!d.line1) { d.houseAsked = true; return [say('ask_line1', l)]; }
       if (!d.pincode) return [say('ask_pincode', l)];
       if (!d.landmark && !d.landmarkAsked) { d.landmarkAsked = true; return [say('ask_landmark', l)]; }
@@ -255,7 +309,7 @@ export class Agent {
   private propose(c: Conversation, s: Shipment, p: Pending, notes: string[]): string[] {
     c.pending = p; c.status = 'confirming';
     addEvent(this.d.store, s, 'READ_BACK', p.rto ? 'Return to origin' : [p.address && 'address', p.prepaid && 'online payment', p.booking && `${p.booking.date} ${p.booking.slot}`].filter(Boolean).join(', '), 'agent');
-    return [...notes, readBack(p, s, c.lang)];
+    return [...notes, readBack(p, s, c.lang, c.request)];
   }
 
   // ------------------------------------------------------------ writing
@@ -270,7 +324,7 @@ export class Agent {
     if (p.rto) steps.push({ run: () => write('rto', { reason: p.rto!.reason }), outcome: 'rto', done: () => say('done_rto', l, v), retry: {} });
     if (p.address) { const { line1, landmark, city, pincode } = p.address; steps.push({ run: () => write('address', { line1, landmark: landmark ?? '', city, pincode }), outcome: 'address_update', done: () => say('done_address', l), retry: { address: p.address } }); }
     if (p.prepaid) steps.push({ run: () => write('payment-mode', { mode: 'prepaid' }), outcome: 'prepaid', done: () => say('done_prepaid', l, { ...v, link: s.applied.prepaid ?? '' }), retry: {} });
-    if (p.booking) steps.push({ run: () => write('reattempt', { ...p.booking!, note: (actor === 'ops' ? 'NDR desk' : 'Customer confirmed on chat') + (c.account?.verdict === 'disputes' ? `. Customer disputes the last attempt: ${c.account.claims.join(', ').replaceAll('_', ' ')}` : '') }), outcome: 'reattempt', done: () => say('done_booking', l, { when: showBooking(p.booking!, l) }), retry: { booking: p.booking } });
+    if (p.booking) steps.push({ run: () => write('reattempt', { ...p.booking!, note: (actor === 'ops' ? 'NDR desk' : 'Customer confirmed on chat') + (c.account?.verdict === 'disputes' ? `. Customer disputes the last attempt: ${c.account.claims.join(', ').replaceAll('_', ' ')}` : '') + (c.request ? `. Request: ${COURIER_NOTE[c.request]}` : '') }), outcome: 'reattempt', done: () => say('done_booking', l, { when: showBooking(p.booking!, l) }), retry: { booking: p.booking } });
 
     const hadBooking = !!s.applied.booking;
     let delayed = false;
@@ -348,7 +402,7 @@ export class Agent {
       if (c.reminderSent || !['waiting', 'active', 'confirming', 'awaiting_slot'].includes(c.status)) return;
       const s = this.shipmentOf(c);
       c.reminderSent = true;
-      const ask = c.pending ? readBack(c.pending, s, c.lang) : this.prompt(c, s, this.now());
+      const ask = c.pending ? readBack(c.pending, s, c.lang, c.request) : this.prompt(c, s, this.now());
       this.post(c, 'agent', `${say('reminder', c.lang, vars(s))} ${ask}\n\n${say('stop_hint', c.lang)}`);
       addEvent(this.d.store, s, 'REMINDER_SENT', 'The only reminder', 'agent');
       this.save(c);
@@ -356,7 +410,7 @@ export class Agent {
   }
   ring(c: Conversation) {
     return this.exclusive(c.id, async () => {
-      if (['opted_out', 'closed', 'resolved', 'human'].includes(c.status)) return;
+      if (c.noCalls || ['opted_out', 'closed', 'resolved', 'human'].includes(c.status)) return;
       c.voice = 'ringing'; c.lastAgentAt = this.now().toISOString();
       addEvent(this.d.store, this.shipmentOf(c), 'VOICE_CALL_PLACED', 'Web voice call to the customer page', 'agent');
       this.save(c);

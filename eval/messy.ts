@@ -10,8 +10,8 @@ import { MockTms } from '../tests/mock-tms.ts';
  *  A case passes only if the TMS writes are exactly right and, where given, who acts next, the courier's note and what was said. */
 interface Extra { status?: string; note?: string; says?: string }
 const longest = (t: string) => t.split(/\{\w+\}/).sort((a, b) => b.length - a.length)[0].trim();
-export async function messy() {
-  const cases = JSON.parse(readFileSync(new URL('./data/messy.json', import.meta.url), 'utf8')) as [Lang | 'any', string, string[], string, Extra][];
+export async function messy(file = 'messy') {
+  const cases = JSON.parse(readFileSync(new URL(`./data/${file}.json`, import.meta.url), 'utf8')) as [Lang | 'any', string, string[], string, Extra][];
   const NOW = new Date('2026-12-21T05:00:00Z');
   const tms = await new MockTms({ error500: 0.1, loseResponse: 0.2 }).start(); tms.now = () => NOW;
   const svc = new Service({ store: new Store({}), tms: { base: tms.base, limit: 1e9, backoffMs: 5, maxAttempts: 10 }, now: () => NOW, llm: null });
@@ -33,7 +33,7 @@ export async function messy() {
 }
 if (process.argv[1]?.endsWith('messy.ts')) {
   const log = console.log; console.log = () => {};
-  const r = await messy();
-  log(`Messy real-world messages: ${r.total - r.failures.length}/${r.total}`); for (const f of r.failures) log('- ' + f);
+  const r = await messy(process.argv[2]);
+  log(`${process.argv[2] ?? 'messy'}: ${r.total - r.failures.length}/${r.total}`); for (const f of r.failures) log('- ' + f);
   process.exit(r.failures.length ? 1 : 0);
 }

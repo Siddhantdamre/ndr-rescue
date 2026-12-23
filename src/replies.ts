@@ -1,4 +1,5 @@
-import { bookableDates, showBooking, showDate, SLOT_NAMES, type DateProblem } from './dates.ts';
+import { bookableDates, offsetOf, showBooking, showDate, SLOT_NAMES, type DateProblem } from './dates.ts';
+import type { Request } from './situations.ts';
 import type { Address, Booking, Lang, Pending, Reason, Shipment } from './types.ts';
 
 /**
@@ -68,6 +69,30 @@ export const TEXT = {
   answer_who: { en: 'I am an automated assistant for Dellivery, the courier for your {brand} order.', hinglish: 'Main Dellivery ka automated assistant hoon. Dellivery aapke {brand} order ka courier hai.', hi: 'मैं Dellivery का ऑटोमेटेड असिस्टेंट हूँ। Dellivery आपके {brand} ऑर्डर का कूरियर है।', ta: 'நான் Dellivery-இன் தானியங்கி உதவியாளர். Dellivery உங்கள் {brand} ஆர்டரின் கூரியர்.' },
   answer_where: { en: 'Your parcel is with our courier, waiting for a new delivery day.', hinglish: 'Aapka parcel hamare courier ke paas hai, naye delivery din ka intezaar hai.', hi: 'आपका पार्सल हमारे कूरियर के पास है, नए डिलीवरी दिन का इंतज़ार है।', ta: 'உங்கள் பார்சல் எங்கள் கூரியரிடம் உள்ளது, புதிய டெலிவரி நாளுக்காகக் காத்திருக்கிறது.' },
   answer_where_booked: { en: 'Your delivery is scheduled for {when}.', hinglish: 'Aapki delivery {when} ke liye schedule hai.', hi: 'आपकी डिलीवरी {when} के लिए तय है।', ta: 'உங்கள் டெலிவரி {when} அன்று திட்டமிடப்பட்டுள்ளது.' },
+  // --- situations: honest answers, nothing promised that Dellivery does not decide
+  ack: { en: 'Great.', hinglish: 'Theek hai.', hi: 'ठीक है।', ta: 'சரி.' },
+  hello: { en: 'Hello!', hinglish: 'Namaste!', hi: 'नमस्ते!', ta: 'வணக்கம்!' },
+  sorry_trouble: { en: 'I am sorry about the trouble with this delivery. Let us get it right this time.', hinglish: 'Is delivery mein hui pareshani ke liye maafi. Is baar ise theek karte hain.', hi: 'इस डिलीवरी में हुई परेशानी के लिए माफ़ी चाहते हैं। इस बार इसे ठीक करते हैं।', ta: 'இந்த டெலிவரியில் ஏற்பட்ட சிரமத்திற்கு மன்னிக்கவும். இந்த முறை சரியாகச் செய்வோம்.' },
+  sorry_loss: { en: 'I am very sorry. There is no hurry about this parcel. I will not ask anything more now. A person from our team will look after it.', hinglish: 'Mujhe bahut afsos hai. Is parcel ki koi jaldi nahi hai. Main abhi aur kuch nahi poochunga. Hamari team se koi ise sambhal lega.', hi: 'मुझे बहुत अफ़सोस है। इस पार्सल की कोई जल्दी नहीं है। मैं अभी और कुछ नहीं पूछूँगा। हमारी टीम से कोई इसे सँभाल लेगा।', ta: 'மிகவும் வருந்துகிறேன். இந்த பார்சலுக்கு அவசரம் இல்லை. இப்போது வேறு எதுவும் கேட்க மாட்டேன். எங்கள் குழுவில் ஒருவர் இதைப் பார்த்துக்கொள்வார்.' },
+  sorry_courier: { en: 'I am sorry, that should not happen. I have noted what you said.', hinglish: 'Maafi chahte hain, aisa nahi hona chahiye. Maine aapki baat note kar li hai.', hi: 'माफ़ी चाहते हैं, ऐसा नहीं होना चाहिए। मैंने आपकी बात नोट कर ली है।', ta: 'மன்னிக்கவும், அப்படி நடக்கக் கூடாது. நீங்கள் சொன்னதைக் குறித்துக்கொண்டேன்.' },
+  other_language: { en: 'I can chat in English, Hindi, Hinglish or Tamil.', hinglish: 'Main English, Hindi, Hinglish ya Tamil mein baat kar sakta hoon.', hi: 'मैं अंग्रेज़ी, हिंदी, हिंग्लिश या तमिल में बात कर सकता हूँ।', ta: 'என்னால் ஆங்கிலம், இந்தி, ஹிங்கிலிஷ் அல்லது தமிழில் பேச முடியும்.' },
+  or_later: { en: 'If none of these days work, reply LATER and our team will arrange it with you.', hinglish: 'In mein se koi din theek na ho to LATER likhiye, hamari team aapse baat karke tay karegi.', hi: 'इनमें से कोई दिन ठीक न हो तो LATER लिखिए, हमारी टीम आपसे बात करके तय करेगी।', ta: 'இந்த நாட்கள் எதுவும் வசதியில்லை என்றால் LATER என்று அனுப்புங்கள், எங்கள் குழு உங்களுடன் பேசி முடிவு செய்யும்.' },
+  no_calls: { en: 'Okay, I will not call you. We can finish this here on chat.', hinglish: 'Theek hai, main call nahi karunga. Hum yahin chat par baat kar sakte hain.', hi: 'ठीक है, मैं कॉल नहीं करूँगा। हम यहीं चैट पर बात कर सकते हैं।', ta: 'சரி, நான் அழைக்க மாட்டேன். இங்கேயே சாட்டில் முடித்துவிடலாம்.' },
+  ask_typed: { en: 'I cannot open maps or location pins here. If the address has changed, please type it.', hinglish: 'Main yahan map ya location nahi khol sakta. Agar address badla hai to please type karke bhejiye.', hi: 'मैं यहाँ मैप या लोकेशन नहीं खोल सकता। अगर पता बदला है तो कृपया लिखकर भेजिए।', ta: 'என்னால் இங்கே மேப் அல்லது லொகேஷனைத் திறக்க முடியாது. முகவரி மாறியிருந்தால், தட்டச்சு செய்து அனுப்புங்கள்.' },
+  ask_landmark_name: { en: 'What is the landmark called?', hinglish: 'Landmark ka naam kya hai?', hi: 'लैंडमार्क का नाम क्या है?', ta: 'அந்த அடையாளத்தின் பெயர் என்ன?' },
+  confirm_request: { en: '📝 Request to the courier: {request}', hinglish: '📝 Courier se request: {request}', hi: '📝 कूरियर से अनुरोध: {request}', ta: '📝 கூரியருக்கு வேண்டுகோள்: {request}' },
+  request_guard: { en: 'leave it with the security guard', hinglish: 'security guard ko de dein', hi: 'सिक्योरिटी गार्ड को दे दें', ta: 'செக்யூரிட்டியிடம் கொடுக்கவும்' },
+  request_neighbour: { en: 'give it to your neighbour', hinglish: 'aapke padosi ko de dein', hi: 'आपके पड़ोसी को दे दें', ta: 'உங்கள் பக்கத்து வீட்டில் கொடுக்கவும்' },
+  request_reception: { en: 'leave it at the reception', hinglish: 'reception par de dein', hi: 'रिसेप्शन पर दे दें', ta: 'ரிசப்ஷனில் கொடுக்கவும்' },
+  request_family: { en: 'someone else at home will receive it', hinglish: 'ghar par koi aur le lega', hi: 'घर पर कोई और ले लेगा', ta: 'வீட்டில் வேறு ஒருவர் வாங்கிக்கொள்வார்' },
+  request_call_first: { en: 'call before coming', hinglish: 'aane se pehle call karein', hi: 'आने से पहले कॉल करें', ta: 'வருவதற்கு முன் அழைக்கவும்' },
+  request_cash: { en: 'Please keep ₹{amount} ready with them.', hinglish: 'Unke paas ₹{amount} ready rakhiye.', hi: 'उनके पास ₹{amount} तैयार रखिए।', ta: 'அவர்களிடம் ₹{amount} தயாராக வைத்திருங்கள்.' },
+  answer_trust: { en: 'This is an automated message from Dellivery, the courier for your {brand} order {awb}. Your number came with the order. Never share an OTP, PIN or card number in this chat.', hinglish: 'Ye Dellivery ka automated message hai, jo aapke {brand} order {awb} ka courier hai. Aapka number order ke saath mila hai. Is chat mein OTP, PIN ya card number kabhi share na karein.', hi: 'यह Dellivery का ऑटोमेटेड मैसेज है, जो आपके {brand} ऑर्डर {awb} का कूरियर है। आपका नंबर ऑर्डर के साथ मिला है। इस चैट में OTP, PIN या कार्ड नंबर कभी साझा न करें।', ta: 'இது Dellivery-இன் தானியங்கி செய்தி. Dellivery உங்கள் {brand} ஆர்டர் {awb}-இன் கூரியர். உங்கள் எண் ஆர்டருடன் கிடைத்தது. OTP, PIN அல்லது கார்டு எண்ணை இந்த சாட்டில் பகிர வேண்டாம்.' },
+  answer_time: { en: 'I can book a part of the day, not an exact time.', hinglish: 'Main din ka hissa book kar sakta hoon, exact time nahi.', hi: 'मैं दिन का हिस्सा बुक कर सकता हूँ, सटीक समय नहीं।', ta: 'நாளின் ஒரு பகுதியை மட்டுமே பதிவு செய்ய முடியும், சரியான நேரத்தை அல்ல.' },
+  answer_open_box: { en: 'I cannot confirm whether the box can be opened before you pay. {brand} decides that.', hinglish: 'Payment se pehle box khol sakte hain ya nahi, ye main confirm nahi kar sakta. Ye {brand} tay karta hai.', hi: 'भुगतान से पहले डिब्बा खोल सकते हैं या नहीं, यह मैं पक्का नहीं बता सकता। यह {brand} तय करता है।', ta: 'பணம் செலுத்தும் முன் பெட்டியைத் திறக்கலாமா என்று என்னால் உறுதி சொல்ல முடியாது. அதை {brand} முடிவு செய்யும்.' },
+  answer_change_item: { en: 'I cannot change the item in this order. Please ask {brand} for a different size, colour or product.', hinglish: 'Main is order ka item nahi badal sakta. Doosre size, colour ya product ke liye please {brand} se baat kijiye.', hi: 'मैं इस ऑर्डर का सामान नहीं बदल सकता। दूसरे साइज़, रंग या प्रोडक्ट के लिए कृपया {brand} से बात कीजिए।', ta: 'இந்த ஆர்டரின் பொருளை என்னால் மாற்ற முடியாது. வேறு சைஸ், நிறம் அல்லது பொருளுக்கு {brand}-ஐத் தொடர்பு கொள்ளுங்கள்.' },
+  answer_price: { en: 'The amount on this order is ₹{amount}. I cannot change it. Please check the price with {brand}.', hinglish: 'Is order ka amount ₹{amount} hai. Main ise nahi badal sakta. Price ke liye please {brand} se check kijiye.', hi: 'इस ऑर्डर की रकम ₹{amount} है। मैं इसे नहीं बदल सकता। कीमत के लिए कृपया {brand} से पूछिए।', ta: 'இந்த ஆர்டரின் தொகை ₹{amount}. என்னால் அதை மாற்ற முடியாது. விலை பற்றி {brand}-இடம் கேளுங்கள்.' },
+  answer_return_later: { en: 'Returns after delivery follow the return policy of {brand}. I cannot confirm that here.', hinglish: 'Delivery ke baad return {brand} ki return policy se hota hai. Main yahan confirm nahi kar sakta.', hi: 'डिलीवरी के बाद वापसी {brand} की रिटर्न पॉलिसी से होती है। मैं यहाँ पक्का नहीं बता सकता।', ta: 'டெலிவரிக்குப் பிறகு திருப்பி அனுப்புவது {brand}-இன் ரிட்டர்ன் பாலிசிப்படி நடக்கும். என்னால் இங்கே உறுதி சொல்ல முடியாது.' },
 } satisfies Record<string, T>;
 
 export type Key = keyof typeof TEXT;
@@ -80,16 +105,20 @@ export function opening(s: Shipment, lang: Lang, tone: 'warm' | 'formal', langKn
   const v = vars(s);
   return [say(tone === 'warm' ? 'greeting_warm' : 'greeting_formal', lang, v), `${say(`open_${s.reason as Reason}`, lang, v)} ${say('your_side', lang)}`, langKnown ? '' : say('language_hint', lang), say('stop_hint', lang)].filter(Boolean).join('\n\n');
 }
-export function readBack(p: Pending, s: Shipment, lang: Lang): string {
+export function readBack(p: Pending, s: Shipment, lang: Lang, request?: Request): string {
   const v = vars(s);
   if (p.rto) return say(p.rto.reason === 'not_ordered' ? 'confirm_not_ordered' : 'confirm_rto', lang, v);
   return [say('confirm_head', lang),
     p.address && say('confirm_address', lang, { address: showAddress(p.address) }),
     p.prepaid && say('confirm_prepaid', lang, v),
     p.booking && say('confirm_booking', lang, { when: showBooking(p.booking, lang) }),
+    p.booking && request && say('confirm_request', lang, { request: say(`request_${request}`, lang) }) + (request !== 'call_first' && s.paymentMode === 'COD' && !p.prepaid && !s.applied.prepaid ? '. ' + say('request_cash', lang, v) : ''),
     say('confirm_tail', lang)].filter(Boolean).join('\n');
 }
-const dateList = (now: Date, lang: Lang) => bookableDates(now).map((d) => showDate(d, lang)).join(' / ');
+const NEAR: Record<Lang, [string, string]> = { en: ['today', 'tomorrow'], hinglish: ['aaj', 'kal'], hi: ['आज', 'कल'], ta: ['இன்று', 'நாளை'] };
+/** People say "tomorrow", not "Friday, 25 December". The read-back still spells the full date, so nothing is ambiguous when it counts. */
+export const dayName = (d: string, now: Date, lang: Lang) => NEAR[lang][offsetOf(d, now)] ?? showDate(d, lang);
+const dateList = (now: Date, lang: Lang) => bookableDates(now).map((d) => dayName(d, now, lang)).join(' / ');
 export function askWhen(now: Date, lang: Lang, date?: string, slot?: Booking['slot']): string {
   if (date) return say('ask_slot', lang, { date: showDate(date, lang) });
   if (slot) return say('ask_date', lang, { slot: SLOT_NAMES[lang][slot], dates: dateList(now, lang) });

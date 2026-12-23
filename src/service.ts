@@ -183,7 +183,7 @@ export class Service {
       const quiet = minutesSince(c.lastAgentAt, now);
       if (c.lastCustomerAt && c.lastCustomerAt > c.lastAgentAt) continue;
       if (!c.reminderSent) { if (quiet >= config.reminderMinutes) await this.agent.remind(c); }
-      else if (c.voice === 'none') { if (quiet >= config.handoffMinutes) await this.agent.ring(c); }
+      else if (c.voice === 'none' && !c.noCalls) { if (quiet >= config.handoffMinutes) await this.agent.ring(c); }
       else if (c.voice === 'ringing' ? quiet * 60 >= config.voiceRingSeconds : quiet >= config.handoffMinutes) await this.agent.noReply(c);
     }
   }

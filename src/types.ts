@@ -1,3 +1,5 @@
+import type { Request } from './situations.ts';
+
 export type Lang = 'en' | 'hi' | 'hinglish' | 'ta';
 export type Slot = 'morning' | 'afternoon' | 'evening';
 export type Reason = 'CUSTOMER_NOT_REACHABLE' | 'ADDRESS_ISSUE' | 'FUTURE_DELIVERY_REQUESTED' | 'CUSTOMER_REFUSED' | 'COD_NOT_READY';
@@ -21,7 +23,7 @@ export interface Address { line1: string; landmark?: string; city: string; pinco
 export interface Booking { date: string; slot: Slot }
 
 /** What the customer has told us so far, before it is complete enough to read back. */
-export interface Draft extends AddressParts { date?: string; slot?: Slot; prepaid?: boolean; landmarkAsked?: boolean; houseAsked?: boolean; addressOk?: boolean }
+export interface Draft extends AddressParts { date?: string; slot?: Slot; prepaid?: boolean; landmarkAsked?: boolean; houseAsked?: boolean; addressOk?: boolean; newAddress?: boolean; landmarkNamed?: boolean }
 
 /** A complete outcome the agent has read back. Nothing reaches the TMS until the customer says yes to it. */
 export interface Pending { rto?: { reason: string }; address?: Address; prepaid?: boolean; booking?: Booking }
@@ -55,6 +57,11 @@ export interface Conversation {
   account?: Account;
   /** Answer to "did our delivery partner call you or come to your door?", asked once the outcome is safely saved. */
   visit?: { answer: 'yes' | 'no' | 'unsure' | null; asked: boolean };
+  /** A standing request for the courier. It travels in the TMS note of the booking. */
+  request?: Request;
+  /** They were told how to ask for a day beyond the booking window; `wanted` is the day they named. */
+  laterOffered?: boolean; wanted?: string;
+  noCalls?: boolean; complaint?: boolean;
   handoffReason: string | null; takenBy: string | null;
   cost: { outbound: number; llmCalls: number; llmUsd: number };
 }

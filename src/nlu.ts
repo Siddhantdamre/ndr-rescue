@@ -23,8 +23,8 @@ export const rx = (latin: string, hindi = '', tamil = '') =>
   new RegExp([latin && `${L}(?:${latin})${R}`, hindi && `${L}(?:${fold(hindi)})${R}`, tamil && `${L}(?:${fold(tamil).replace(/்(?=\||\)|$)/g, '')})`].filter(Boolean).join('|'), 'u');
 
 // ---------------------------------------------------------------- language
-const HINGLISH = rx(`haan|han|haa|ji|nahi|nahin|nai|hai|hain|tha|thi|kal|parso|parson|subah|shaam|sham|dopahar|raat|aaj|abhi|bhej|bhejo|bhejna|aao|aana|aa jao|ghar|pe|par|mein|mera|meri|mere|maine|main|mai|mujhe|hum|humko|tum|aap|kya|kyu|kyun|kyon|kab|kahan|kaun|kaise|kitna|kitne|karo|kardo|kar do|karna|karke|chahiye|chaiye|chahie|galat|sahi|theek|thik|bhai|bhaiya|yaar|paas|baad|pehle|wapas|dedo|do na|dunga|lunga|raha|rahe|rahi|bolo|batao|mat|aur|lekin|abhi|jaldi|paisa|paise|bakwas|bekaar|bekar|pagal|chutiya|chutiye|saale|kamine|baje|ka|ki|ke|ko|se|le lo|le jao|nahi`);
-const TANGLISH = rx(`naalai\\w*|nalai\\w*|naalaikk?u|nalaikk?u|innaikk?u|inniki|kaalai\\w*|kalaila|maalai\\w*|saayangalam|sayangalam|sayanthiram|madhiyam|mathiyam|venum|vendum|vendam|venda|venaam|venam|aama|aamam|illa|illai|seri|sari|vaanga|vanga|anuppunga|panna|pannunga|enakku|naan|ippo|epdi|enna|mugavari|veetla|konjam`);
+const HINGLISH = rx(`haan|han|haa|ji|nahi|nahin|nai|hai|hain|tha|thi|kal|parso|parson|subah|shaam|sham|dopahar|raat|aaj|abhi|bhej|bhejo|bhejna|aao|aana|aa jao|ghar|pe|par|mein|mera|meri|mere|maine|main|mai|mujhe|hum|humko|tum|aap|kya|kyu|kyun|kyon|kab|kahan|kaun|kaise|kitna|kitne|karo|kardo|kar do|karna|karke|chahiye|chaiye|chahie|galat|sahi|theek|thik|bhai|bhaiya|yaar|paas|baad|pehle|wapas|dedo|do na|dunga|lunga|raha|rahe|rahi|bolo|batao|mat|aur|lekin|abhi|jaldi|paisa|paise|bakwas|bekaar|bekar|pagal|chutiya|chutiye|saale|kamine|baje|ka|ki|ke|ko|se|le lo|le jao|nahi|udya|sakali|dupari|sandhyakali|nako|pathva|ye|asli|tumko|hu|naye|gaye|gaya`);
+const TANGLISH = rx(`naalai\\w*|nalai\\w*|naalaikk?u|nalaikk?u|innaikk?u|inniki|kaalai\\w*|kalaila|maalai\\w*|saayangalam|sayangalam|sayanthiram|madhiyam|mathiyam|venum|vendum|vendam|venda|venaam|venam|aama|aamam|illa|illai|seri|sari|vaanga|vanga|anuppunga|panna|pannunga|enakku|naan|ippo|epdi|enna|mugavari|veetla|konjam|yaaru?|neenga|pann?(?:ren|ringa)|panam|kaasu|katt?iten|katt?itten|eppo|appuram|iruk\\w*|kud(?:unga|uthidunga)`);
 export function detectLang(text: string, current: Lang): Lang {
   const t = norm(text);
   if (/[\u0b80-\u0bff]/.test(t)) return 'ta';
@@ -64,8 +64,8 @@ const CANCEL_STRONG = rx(
   `रद्द|कैंसिल|कैंसल|कैन्सल|वापस (?:ले|भेज|कर|लो)\\S*(?: \\S+)?|लौटा \\S+|रिटर्न`,
   `ரத்து|கேன்சல்|திருப்பி|திரும்ப அனுப்ப|ரிட்டர்ன்|திரும்ப எடு`);
 const CANCEL_WEAK = rx(
-  `(?:do not|don'?t|dont|didn'?t|not|no longer|never) (?:want|need|wanting|interested|require)(?: (?:it|this|that|anymore|the \\S+|any more))*|not interested|no longer (?:want|need|interested)|no need|changed my mind|(?:nahi|nahin|nai|nhi) (?:chahiye|chaiye|chahie|chaahiye|lena|lunga|lungi|mangta)|chahiye (?:hi )?nahi|mat (?:bhejo|bhejna|lao)|zaroorat nahi|jarurat nahi|vendaa?m?|venaa?m|bought (?:it |one )?(?:elsewhere|from)`,
-  `नहीं (?:चाहिए|लेना|लूंगा|लूंगी|चाहिये)|मत भेज\\S*|जरूरत नहीं|नही चाहिए`,
+  `(?:do not|don'?t|dont|didn'?t|not|no longer|never) (?:want|need|wanting|interested|require)(?: (?:it|this|that|anymore|the \\S+|any more))*|not interested|no longer (?:want|need|interested)|no need|changed my mind|(?:nahi|nahin|nai|nhi) (?:chahiye|chaiye|chahie|chaahiye|lena|lunga|lungi|mangta)|chahiye (?:hi )?nahi|mat (?:bhejo|bhejna|lao)|zaroorat nahi|jarurat nahi|vendaa?m?|venaa?m|nako|bought (?:it |one )?(?:elsewhere|from)`,
+  `नहीं (?:चाहिए|लेना|लूंगा|लूंगी|चाहिये)|नको|मत भेज\\S*|जरूरत नहीं|नही चाहिए`,
   `வேண்டாம்|தேவையில்லை|தேவை இல்லை|வேணாம்`);
 const NO_ONLINE = rx(`(?:don'?t|do not|dont|not|no|can'?t|cannot|won'?t) (?:want to |wanna |going to |have |use )?(?:pay online|online|upi|prepaid|gpay|paytm|phonepe)(?: payment)?|(?:online|upi|prepaid) (?:payment )?(?:nahi|nahin|nhi|mat|vendam|venda)(?: \\S+)?|only (?:cash|cod)|(?:cash|cod) only|cash hi (?:dunga|dungi|denge)`, `ऑनलाइन (?:भुगतान |पेमेंट )?नहीं(?: \\S+)?|(?:नकद|कैश) ही(?: \\S+)?`, `ஆன்லைன் வேண்டாம்|ஆன்லைனில் வேண்டாம்|ஆன்லைனில் முடியாது`);
 const PREPAID = rx(
@@ -75,15 +75,17 @@ const NO_CASH = rx(`(?:no|without|not have|don'?t have|didn'?t have|did not have
 const HUMAN = rx(`(?:talk|speak|connect|chat)(?: \\S+){0,3} (?:human|person|agent|someone|executive|representative|support|manager|supervisor|team)|human|real person|customer (?:care|support|service)|call me(?: back)?|(?:give|call|phone) (?:me )?a call|(?:kisi|insaan|agent|manager)(?: \\S+)? se baat(?: \\S+)?|baat kar\\w*|call kar\\w*|phone kar\\w*|escalate|complaint|consumer court|legal notice|pesanum|call pannunga`, `(?:किसी|इंसान|एजेंट|मैनेजर)(?: \\S+)? से बात(?: \\S+)?|बात कर\\S+|कॉल कर\\S+|फोन कर\\S+|शिकायत`, `பேச வேண்டும்|பேசணும்|பேசவேண்டும்|கால் பண்ண|அழைக்கவும்|அழையுங்கள்|புகார்|மேலாளர்`);
 const WRONG_PERSON = rx(`wrong (?:number|person|no)|(?:i am|i'm|im) not \\[?\\w+\\]?$|galat number|kisi aur ka number|who is this order for|thappana number`, `गलत नंबर|रॉन्ग नंबर`, `தவறான எண்|ராங் நம்பர்|தப்பான நம்பர்`);
 const ALREADY = rx(`already (?:paid|received|got|delivered|picked)|(?:have|has been|was) (?:received|delivered)|i (?:have )?paid|(?:mil|aa) (?:gaya|chuka|gayi)(?: hai)?|payment (?:ho gaya|kar diya|done)|pay kar (?:diya|chuka)|kidaichiduchu|vandhuruchu`, `मिल (?:गया|चुका|गई)(?: है)?|भुगतान (?:हो गया|कर दिया)|पेमेंट (?:हो गया|कर दिया)`, `கிடைத்துவிட்டது|கிடைச்சிருச்சு|வந்துவிட்டது|பணம் கட்டிவிட்டேன்|செலுத்திவிட்டேன்`);
-const ASK_AMOUNT = rx(`how much|what(?:'s| is) the (?:amount|price|total|cost)|(?:kitna|kitne|kitni)(?: \\S+){0,3}|amount (?:kya|kitna)|evlo|evvalavu`, `कितना|कितने|कितनी`, `எவ்வளவு|எத்தனை ரூபாய்`);
+const ASK_AMOUNT = rx(`how much|what(?:'s| is) the (?:amount|price|total|cost)|(?:kitna|kitne|kitni)(?! ba+[jr])(?: \\S+){0,3}|amount (?:kya|kitna)|evlo|evvalavu`, `कितना|कितने(?! बजे)|कितनी(?! बार)`, `எவ்வளவு|எத்தனை ரூபாய்`);
 const ASK_ITEM = rx(`(?:which|what)(?: \\S+){0,2} (?:order|product|item|parcel|package|delivery)|what (?:did i|have i) order\\w*|(?:kaun ?sa|kon ?sa|konsa|kya)(?: \\S+){0,1} (?:order|product|item|parcel|saman|samaan)|kya (?:hai|order)(?: \\S+)? (?:isme|ismein|tha)|enna order|entha order`, `(?:कौन सा|कौनसा|क्या) (?:ऑर्डर|सामान|पार्सल|प्रोडक्ट)|क्या मंगाया`, `என்ன ஆர்டர்|எந்த ஆர்டர்|என்ன பொருள்|எந்த பார்சல்`);
-const ASK_WHO = rx(`who (?:are you|is this|r u)|are you (?:a )?(?:bot|robot|real|human|ai|genuine|legit)|is this (?:a )?(?:bot|real|genuine|legit|scam)|(?:kaun|kon) (?:ho|hai|bol)(?: \\S+){0,2}|yaar (?:neenga|pesurathu)`, `(?:कौन|कोन) (?:हो|हैं|है|बोल)\\S*(?: \\S+)?`, `யார் நீங்க|நீங்கள் யார்|யார் பேசு`);
+const ASK_WHO = rx(`who (?:are you|is this|r u)|are you (?:a )?(?:bot|robot|real|human|ai|genuine|legit)|is this (?:a )?(?:bot|real|genuine|legit|scam)|(?:kaun|kon) (?:ho|hai|bol)(?: \\S+){0,2}|yaaru? (?:neenga|nee|idhu|ithu|pes\\w+)`, `(?:कौन|कोन) (?:हो|हैं|है|बोल)\\S*(?: \\S+)?`, `யார் நீங்க|நீங்கள் யார்|யார் பேசு`);
 const ASK_WHERE = rx(`where(?:'s| is)(?: \\S+){0,2} (?:order|parcel|package|delivery|it|courier)|(?:order )?status|track\\w*|when will (?:it|you|my)(?: \\S+){0,4}|kab (?:aayega|aaega|ayega|milega|tak|aaoge)(?: \\S+)?|(?:order|parcel) kahan? (?:hai|tak)|eppo varum|enga irukku`, `कब (?:आएगा|आयेगा|मिलेगा|तक)|कहां है|कहाँ है`, `எப்போது வரும்|எப்ப வரும்|எங்கே இருக்கு|எங்கே`);
 const OFF_TOPIC = rx(`cricket|score|match|ipl|football|weather|news|movie|film|song|joke|recipe|homework|stock|share market|bitcoin|election|politics|(?:good|best|accha|achha|acha) (?:phone|mobile|laptop)|phone (?:batao|suggest)|recommend|horoscope|girlfriend|who won|kaun jeeta|capital of|write (?:a|me)|poem`, `मैच|क्रिकेट|स्कोर|मौसम|फिल्म|गाना|चुटकुला|समाचार|अच्छा (?:फोन|फ़ोन|मोबाइल)(?: \\S+)?`, `மேட்ச்|கிரிக்கெட்|ஸ்கோர்|வானிலை|படம்|பாட்டு|ஜோக்|நல்ல (?:போன்|ஃபோன்|மொபைல்)|செய்திகள்`);
 const THANKS = rx(`thanks?|thank you|thank u|thx|ty|tysm|dhanyawaa?d|shukriya|nandri|welcome|bye|good (?:morning|night|day)|hi|hello|hey|namaste|vanakkam`, `धन्यवाद|शुक्रिया|नमस्ते|थैंक यू`, `நன்றி|வணக்கம்`);
 
 const AFFIRM = rx(`yes|yess+|yeah|yea|yep|yup|ya|yah|y|ok|okay|okey|k|kk|okk+|correct|right|sure|confirm|confirmed|done|fine|perfect|great|good|absolutely|exactly|definitely|agreed?|go ahead|please do|proceed|sounds good|haan|haa+n?|han|ha|hn|ji|jee|sahi|theek|thik|tik|teek|bilkul|pakka|chalega|zaroor|kar do|kardo|aama|aamaa|aamam|ama|seri|sari|correct ah`, `हां|हा|जी|सही|ठीक|बिल्कुल|बिलकुल|पक्का|ओके|कर दो|कर दीजिए|चलेगा|जरूर|यस|कन्फर्म`, `ஆம்|ஆமா|சரி|ஓகே|ஓக்கே|உறுதி|கண்டிப்பா|எஸ்`);
 const NEGATE = rx(`no|nope|nah|na|not|wrong|incorrect|isn'?t|don'?t|dont|never|nahi|nahin|nai|nhi|galat|mat|illa|illai|thappu|thavaru|change|badlo|badal\\w*|edit`, `नहीं|नही|ना|गलत|मत|बदल\\S*`, `இல்லை|இல்ல|தவறு|தப்பு|மாற்ற|மாத்து`);
+/** Marathi "yes". Inside a Hindi sentence the same word means "are" or "be", so it counts only on its own. */
+const BARE_HO = /^(?:ho|hoy|हो|होय)$/u;
 const WANTS = rx(`(?:i |still |yes )?(?:want|need) (?:it|this|the|my|to receive)(?: \\S+)?|chahiye|chaiye|chahie|deliver|redeliver\\w*|re-?deliver\\w*|re-?attempt|re-?schedule|try again|bhej\\w*|send(?: it)?|bring(?: it)?|come|aa jao|aao|aa jaiye|venum|vendum|vaanga|anuppunga|dobara|phir se`, `चाहिए|चाहिये|भेज\\S*|आ जाइए|आ जाओ|आइए|दोबारा|डिलीवर\\S*`, `வேண்டும்|வேணும்|அனுப்ப|வாருங்கள்|வாங்க|கொண்டு வா|மீண்டும்`);
 
 // ---------------------------------------------------------------- dates and slots
@@ -91,10 +93,10 @@ const PAST = rx(`tha|thi|the(?= )(?!)|was|were|missed|had|went|gaya|gayi|yesterd
 const DATE_NEG = rx(`not|no|don'?t|dont|can'?t|cannot|won'?t|isn'?t|except|instead of|nahi|nahin|nai|nhi|mat|vendam|venda|mudiyathu|mudiyadhu|busy|unavailable|out of (?:town|station)`, `नहीं|नही|मत`, `வேண்டாம்|முடியாது|இல்லை|இல்ல`);
 const TOMORROW = String.raw`tom+or+ow|tomo?r+ow|tmr+w?|tmw|tomm?|2moro|2morrow`;
 const REL: [RegExp, number][] = [
-  [rx(`day after (?:the )?(?:${TOMORROW})|day after(?! \\p{L}+day)|dayafter|overmorrow|parso|parson|parsoo?n?|(?:in|after) (?:2|two) days|(?:2|do|two) din(?: ke)? ba+d|(?:2|two) days (?:later|from now)|naalai? ?maru ?naal\\w*|naalaikk?u maru ?naal\\w*|naala?n?nikk?[iu]|nala?n?nikk?[iu]`, `परसों|परसो|(?:दो|2) दिन(?: के)? बाद`, `நாளை மறுநாள்|நாளைமறுநாள்|நாளை மறுதினம்|நாளை மறு நாள்|நாளன்னிக்கு|நாளை கழித்து|(?:இரண்டு|ரெண்டு|2) நாள்`), 2],
-  [rx(`(?:in|after) (?:3|three) days|(?:3|teen|three) din(?: ke)? ba+d|(?:3|three) days (?:later|from now)|narso\\w*|tarso\\w*`, `नरसों|तरसों|(?:तीन|3) दिन(?: के)? बाद`, `(?:மூன்று|மூணு|3) நாள்`), 3],
+  [rx(`day after (?:the )?(?:${TOMORROW})|day after(?! \\p{L}+day)|dayafter|overmorrow|parso|parson|parsoo?n?|(?:in|after) (?:2|two) days|(?:2|do|two) din(?: ke)? ba+d|(?:2|two) days (?:later|from now)|naalai? ?maru ?naal\\w*|naalaikk?u maru ?naal\\w*|naala?n?nikk?[iu]|nala?n?nikk?[iu]|(?:give|wait|need|want|take)(?: me| for)? (?:2|two|a couple of) (?:more )?days|(?:2|do|two) din (?:ruk\\w*|wait|lag\\w*|me|mein|do|de do|dijiye)|parva`, `परसों|परसो|परवा|(?:दो|2) दिन (?:रुक|में)\\S*|(?:दो|2) दिन(?: के)? बाद`, `நாளை மறுநாள்|நாளைமறுநாள்|நாளை மறுதினம்|நாளை மறு நாள்|நாளன்னிக்கு|நாளை கழித்து|(?:இரண்டு|ரெண்டு|2) நாள்`), 2],
+  [rx(`(?:in|after) (?:3|three) days|(?:3|teen|three) din(?: ke)? ba+d|(?:3|three) days (?:later|from now)|(?:give|wait|need|want|take)(?: me| for)? (?:3|three) (?:more )?days|(?:3|teen|three) din (?:ruk\\w*|wait|lag\\w*|me|mein)|narso\\w*|tarso\\w*`, `नरसों|तरसों|(?:तीन|3) दिन(?: के)? बाद`, `(?:மூன்று|மூணு|3) நாள்`), 3],
   [rx(`next week|agle hafte|agle week|next month|(?:in|after) (?:a|one|1) week|adutha vaaram`, `अगले (?:हफ्ते|सप्ताह|महीने)`, `அடுத்த வாரம்|அடுத்த மாதம்`), 8],
-  [rx(`(?:${TOMORROW})|kal|naalaikk?u|nalaikk?u|naalai|nalai|naalaila|next day`, `कल`, `நாளை`), 1],
+  [rx(`(?:${TOMORROW})|kal|naalaikk?u|nalaikk?u|naalai|nalai|naalaila|next day|udya`, `कल|उद्या`, `நாளை`), 1],
   [rx(`today|tdy|tonight|aaj|aj|innaikk?u|innikk?[iu]`, `आज`, `இன்று|இன்னைக்கு|இன்றைக்கு|இன்னிக்கு`), 0],
 ];
 const ASAP = rx(`asap|as soon as possible|right now|immediately|abhi|jaldi|jald|soon|earliest|now|ippove|seekiram`, `अभी|जल्दी|जल्द|तुरंत`, `இப்போது|இப்போ|உடனே|சீக்கிரம்`);
@@ -119,7 +121,7 @@ function explicitDate(c: string, now: Date): string | null {
     if (slash && Number(slash[2]) <= 12) { d = Number(slash[1]); m = Number(slash[2]); }
   }
   if (!m) {
-    const ord = c.match(new RegExp(`(?<!\\d)(\\d{1,2})(?:(?:st|nd|rd|th)(?! (?:cross|floor|main|street|block|lane|sector|phase|stage))|(?:st|nd|rd|th)? ?(?:tarikh|tareekh|${norm('तारीख')}|${norm('தேதி')}|${norm('ஆம் தேதி')}))`, 'u'));
+    const ord = c.match(new RegExp(`(?<!\\d)(\\d{1,2})(?:(?:st|nd|rd|th)(?! (?:cross|floor|main|street|block|lane|sector|phase|stage|time|attempt|call|delivery|baa?r|day|person|one)(?!\\p{L}))|(?:st|nd|rd|th)? ?(?:tarikh|tareekh|${norm('तारीख')}|${norm('தேதி')}|${norm('ஆம் தேதி')})|(?= (?:ko|ku|${norm('को')})(?!\\p{L}))(?<!(?:no|flat|house|number|room) \\d{1,2}))`, 'u'));
     if (ord) { d = Number(ord[1]); m = d >= Number(today.slice(8)) ? month : (month % 12) + 1; }
   }
   if (!m || d < 1 || d > 31) return null;
@@ -129,20 +131,28 @@ function explicitDate(c: string, now: Date): string | null {
 }
 
 const SLOT_RX: [RegExp, Slot][] = [
-  [rx(`morning|mornin|subah|subh|savere|kaalai\\w*|kalaila|forenoon|before noon`, `सुबह|सवेरे`, `காலை`), 'morning'],
-  [rx(`afternoon|after noon|noon|lunch ?time|dopahar|dopehar|dupahar|dophar|madhiyam|mathiyam|madhyanam`, `दोपहर|दुपहर`, `மதிய|மத்தியான|பிற்பகல்`), 'afternoon'],
-  [rx(`evening|evng|eve|night|tonight|shaam|sham|saam|raat|maalai\\w*|saa?yangalam|saa?yanth?h?iram`, `शाम|सायं|रात`, `மாலை|சாயங்காலம்|சாயந்திரம்|இரவு`), 'evening'],
+  [rx(`morning|mornin|subah|subh|savere|kaalai\\w*|kalaila|forenoon|before noon|sakali`, `सुबह|सवेरे|सकाळ\\S*`, `காலை`), 'morning'],
+  [rx(`afternoon|after noon|noon|lunch ?time|(?:post|after) lunch|lunch ke baa?d|dupari|dopahar|dopehar|dupahar|dophar|madhiyam|mathiyam|madhyanam`, `दोपहर|दुपहर|दुपार\\S*`, `மதிய|மத்தியான|பிற்பகல்`), 'afternoon'],
+  [rx(`evening|evng|eve|night|tonight|shaam|sham|saam|raat|maalai\\w*|saa?yangalam|saa?yanth?h?iram|sandhyakali|after (?:work|office|college|school)|(?:office|kaam) ke baa?d`, `शाम|सायं|रात|संध्याकाळ\\S*`, `மாலை|சாயங்காலம்|சாயந்திரம்|இரவு`), 'evening'],
 ];
-function findSlots(c: string): Slot[] {
+/** "Back from work around 8", "in office till 7", "ghar 8 baje ke baad aata hu": the hour is when they get home, so it is a pm hour. */
+const HOME_AT = /(?:back|return\w*|reach|get home|come home)(?: \S+){0,5} \d|(?:office|work|busy|out|away|meeting|class)(?: \S+){0,4} (?:till|until) \d|\d{1,2} (?:baje |bje )?(?:tak (?:office|bahar|busy|kaam)|(?:ke )?ba+d (?:hi )?(?:aa?t|ghar|milu|pahuch|pahunch))|not (?:at )?home (?:till|until) \d/u;
+/** Two times in one breath: "subah nahi shaam" and "not morning evening" drop the first, "evening not morning" the second. */
+function wantedOf<K>(raw: string, at: { i: number; k: K }[]): K | undefined {
+  const order = at.filter((x) => x.i >= 0).sort((a, b) => a.i - b.i);
+  const kept = order.filter((x) => !/(?:not|instead of|rather than|except) (?:in |the |on )*$/.test(raw.slice(0, x.i)));
+  return (kept.length ? kept : order).at(-1)?.k;
+}
+function findSlots(c: string, homeLate = false): Slot[] {
   const text = c.replace(/good (morning|afternoon|evening|night)/g, ' ');
   const found = SLOT_RX.filter(([r]) => r.test(text)).map(([, s]) => s);
   if (found.length) return found;
   const t = text.match(new RegExp(`(?<![\\d/.-])(\\d{1,2})(?::(\\d{2})|\\.(\\d{2}))? ?(am|pm|a\\.m|p\\.m|baje|bje|o'?clock|mani|${norm('बजे')}|${norm('மணி')})`, 'u'))
-    ?? text.match(/(?:after|before|by|around|post|at) (\d{1,2})(?::(\d{2}))?()()(?![\d%/]| ?(?:days?|din|st|nd|rd|th|dec|jan))/);
+    ?? text.match(/(?:after|before|by|around|post|at|till|until) (\d{1,2})(?::(\d{2}))?()()(?![\d%/]| ?(?:days?|din|st|nd|rd|th|dec|jan))/);
   if (!t) return [];
   let h = Number(t[1]);
   if (h > 23) return [];
-  if (/^p/.test(t[4] ?? '') && h < 12) h += 12;
+  if ((/^p/.test(t[4] ?? '') || (homeLate && h > 4 && !/^a/.test(t[4] ?? ''))) && h < 12) h += 12;
   else if (!/^a/.test(t[4] ?? '') && h >= 1 && h <= 7) h += 12; // "5 baje" on a delivery chat means 5 pm
   return [h < 12 ? 'morning' : h < 16 ? 'afternoon' : 'evening'];
 }
@@ -156,6 +166,7 @@ export function parseWhen(text: string, now: Date): When {
   const lead = t.match(LEADING_NO);
   if (lead) { const tail = t.slice(lead[0].length); if ([...REL.map(([r]) => r), ...SLOT_RX.map(([r]) => r), ...WEEK].some((r) => tail.search(r) === 0)) t = tail; }
   const clauses = t.split(/[,;!?\n।]+|\.(?!\d)|(?<![\p{L}])(?:but|instead|rather|lekin|magar|par(?= )(?= (?:kal|aaj|parso))|balki|aana(?=$)|लेकिन|मगर|ஆனால்)(?![\p{L}\p{M}])/u).map((c) => c.trim()).filter(Boolean);
+  const homeLate = HOME_AT.test(t);
   const hits: { date?: string; slots: Slot[]; bad: boolean; past: boolean }[] = [];
   for (const raw of clauses) {
     // "instead of tomorrow" / "not tomorrow" rules a day out; what remains of the clause may still name the wanted day.
@@ -165,14 +176,15 @@ export function parseWhen(text: string, now: Date): When {
     if (explicit) dates.push(explicit);
     for (const [r, off] of REL) { const m = c.match(r); if (m) { dates.push(istDate(now, off)); c = c.replace(new RegExp(r.source, 'gu'), ' '); } }
     WEEK.forEach((r, day) => { if (r.test(c)) { const d = [0, 1, 2, 3, 4, 5, 6].map((o) => istDate(now, o)).find((x) => weekday(x) === day)!; if (!dates.includes(d) && !explicit) dates.push(d); } });
-    const slots = findSlots(raw);
+    let slots = findSlots(raw, homeLate);
     if (!dates.length && !slots.length) continue;
-    const bad = DATE_NEG.test(raw), past = PAST.test(raw);
+    let bad = DATE_NEG.test(raw);
+    const past = PAST.test(raw);
+    if (bad && slots.length > 1 && !dates.length) { slots = [wantedOf(raw, SLOT_RX.map(([r, k]) => ({ i: raw.search(r), k })))!]; bad = false; }
     if (!dates.length) hits.push({ slots, bad, past });
     else if (dates.length > 1 && bad) {
       // both days in one breath: "kal nahi parso", "not today, tomorrow" - the word next to the negation loses
-      const order = [...REL.map(([r, off]) => ({ i: raw.search(r), d: istDate(now, off) }))].filter((x) => x.i >= 0 && dates.includes(x.d)).sort((a, b) => a.i - b.i);
-      const wanted = order.at(-1)?.d ?? dates.at(-1)!;
+      const wanted = wantedOf(raw, REL.map(([r, off]) => ({ i: raw.search(r), k: istDate(now, off) })).filter((x) => dates.includes(x.k))) ?? dates.at(-1)!;
       hits.push({ date: wanted, slots, bad: false, past: false }, ...dates.filter((d) => d !== wanted).map((date) => ({ date, slots: [] as Slot[], bad: true, past: false })));
     } else for (const date of dates) hits.push({ date, slots, bad, past });
   }
@@ -185,7 +197,7 @@ export function parseWhen(text: string, now: Date): When {
   const either = rx('or|ya', 'या', 'அல்லது').test(t);
   let date = dates.length > 1 && !either ? dates.at(-1) : dates[0];
   let slot = slots.length > 1 && !either ? slots.at(-1) : slots[0];
-  if (!date && ASAP.test(t) && !hits.length && WANTS.test(t)) ({ date, slot } = earliest(now));
+  if (!date && ASAP.test(t) && !DATE_NEG.test(t) && !hits.length && WANTS.test(t)) ({ date, slot } = earliest(now));
   return { date, slot, conflict: dates.length > 1 || slots.length > 1, excluded };
 }
 
@@ -306,7 +318,7 @@ export function read(text: string, ctx: ReadContext): Reading {
   if (prepaid && ASAP.test(t) && !SLOT_RX.some(([r]) => r.test(t))) when = { ...when, date: undefined, slot: undefined };
   const positive = t.replace(/no (?:problem|issue|worries|prob)|koi (?:baat|dikkat|problem) nahi/g, ' yes ');
   const thumbs = /[👍✅👌🙏]/u.test(text);
-  const affirm = AFFIRM.test(positive) || thumbs;
+  const affirm = AFFIRM.test(positive) || thumbs || BARE_HO.test(lone);
   const negate = NEGATE.test(positive) || /[👎❌]/u.test(text);
   const addressOk = !address?.line1 && mentionsAddress && affirm && !negate || /same address|address (?:is )?(?:correct|right|sahi|same)|wahi address/.test(t) && !/not (?:correct|right)|nahi/.test(t);
   const noLandmark = (ctx.addressMode && text.search(NO_LANDMARK) >= 0) || ctx.expecting === 'landmark' && !address?.landmark && !address?.line1 && (NEGATE.test(t) || /^(?:none|nothing|nil|skip|na)$/.test(t));
