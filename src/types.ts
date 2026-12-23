@@ -26,6 +26,10 @@ export interface Draft extends AddressParts { date?: string; slot?: Slot; prepai
 /** A complete outcome the agent has read back. Nothing reaches the TMS until the customer says yes to it. */
 export interface Pending { rto?: { reason: string }; address?: Address; prepaid?: boolean; booking?: Booking }
 
+/** What the customer says happened at the failed visit, set against the courier's reason. */
+export type Claim = 'no_visit' | 'no_call' | 'was_home' | 'not_refused' | 'had_cash' | 'not_rescheduled' | 'not_what_happened';
+export interface Account { verdict: 'disputes' | 'agrees' | 'unclear'; claims: Claim[]; admits: boolean }
+
 export interface Message { id: string; at: string; from: 'agent' | 'customer' | 'human'; text: string; via?: 'voice' }
 
 export interface TimelineEvent { at: string; type: string; detail: string; actor: 'tms' | 'agent' | 'customer' | 'ops' | 'system' }
@@ -35,6 +39,8 @@ export interface Shipment {
   attemptNo: number; attemptedAt: string; paymentMode: string; codAmount: number; item: string;
   customer: { name: string; phoneLast4: string; phoneHash: string; lang: Lang | null };
   address: Address; open: boolean;
+  /** Where the failed visit was: city and sorting district. A corrected address may move the parcel elsewhere. */
+  visitArea?: string;
   /** What we know the TMS already holds: the local half of double-booking protection. */
   applied: { address?: Address; prepaid?: string; booking?: Booking; rto?: boolean; optOut?: boolean };
   seq: number; conversationId?: string; timeline: TimelineEvent[];
@@ -46,6 +52,9 @@ export interface Conversation {
   draft: Draft; pending: Pending | null; confused: number; reschedules: number; pinRejects: number;
   messages: Message[]; reminderSent: boolean; voice: 'none' | 'ringing' | 'answered' | 'missed';
   createdAt: string; lastAgentAt: string; lastCustomerAt: string | null; resolvedAt: string | null;
+  account?: Account;
+  /** Answer to "did our delivery partner call you or come to your door?", asked once the outcome is safely saved. */
+  visit?: { answer: 'yes' | 'no' | 'unsure' | null; asked: boolean };
   handoffReason: string | null; takenBy: string | null;
   cost: { outbound: number; llmCalls: number; llmUsd: number };
 }

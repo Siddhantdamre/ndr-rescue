@@ -8,10 +8,18 @@ const fold = (s: string) => s
   .replace(/[०-९]/g, (d) => String(d.charCodeAt(0) - 0x966)).replace(/[௦-௯]/g, (d) => String(d.charCodeAt(0) - 0xbe6));
 export const norm = (s: string) => fold(s).toLowerCase();
 
+/** One slip of the finger: a letter dropped, added, replaced, or swapped with its neighbour. */
+export function oneSlip(a: string, b: string): boolean {
+  if (a === b) return true;
+  let i = 0; while (i < a.length && a[i] === b[i]) i++;
+  const x = a.slice(i), y = b.slice(i);
+  return x.slice(1) === y || x === y.slice(1) || x.slice(1) === y.slice(1) || (x.length > 1 && x[0] === y[1] && x[1] === y[0] && x.slice(2) === y.slice(2));
+}
+
 const L = String.raw`(?<![\p{L}\p{M}\p{N}])`, R = String.raw`(?![\p{L}\p{M}\p{N}])`;
 /** fold, not norm: lower-casing a pattern would turn \S into \s. Latin and Hindi match whole words. Tamil glues suffixes onto words, so Tamil entries match as prefixes
  *  (and lose a final pulli, which disappears when a suffix is added). */
-const rx = (latin: string, hindi = '', tamil = '') =>
+export const rx = (latin: string, hindi = '', tamil = '') =>
   new RegExp([latin && `${L}(?:${latin})${R}`, hindi && `${L}(?:${fold(hindi)})${R}`, tamil && `${L}(?:${fold(tamil).replace(/்(?=\||\)|$)/g, '')})`].filter(Boolean).join('|'), 'u');
 
 // ---------------------------------------------------------------- language
@@ -50,7 +58,7 @@ const NOT_ORDERED = rx(
   `(?:never|did ?n[o']?t|did not|didnt|haven'?t|have not|had ?n[o']?t|not) (?:\\S+ ){0,3}(?:order(?:ed)?|buy|bought|purchased?|place[d]?)|no order (?:from|by) me|(?:order|mangwaya|mangaya|mangaaya) (?:hi |toh |to |kabhi )?(?:nahi|nahin|nai|nhi)(?: kiya| kia| diya)?|(?:nahi|nahin|nai|nhi) (?:order kiya|mangwaya|mangaya|kiya order)|not my order|not mine|mera (?:order )?(?:nahi|nahin|nhi)(?: hai)?|order pannala|order panna(?:ve)? illa`,
   `ऑर्डर (?:ही |तो |कभी )?नहीं(?: किया| दिया)?|नहीं (?:मंगाया|मंगवाया|ऑर्डर किया)|(?:मंगाया|मंगवाया) (?:ही |तो )?नहीं|मेरा (?:ऑर्डर )?नहीं(?: है)?`,
   `ஆர்டர் செய்யவில்லை|ஆர்டர் செய்யல|ஆர்டர் பண்ணவில்லை|ஆர்டர் பண்ணல|ஆர்டரே செய்ய|என்னுடையது இல்லை|என்னோடது இல்ல`);
-const KEEP = rx(`(?:don'?t|do not|dont|never|not) (?:want to )?(?:cancel|return|refuse)\\w*|(?:cancel|return|wapas) (?:mat|nahi|nahin|na)(?: \\S+)?|cancel (?:nahi|nahin) karna|didn'?t (?:refuse|cancel|reject)\\w*|never (?:refused|cancelled|rejected)|not refused|mana nahi kiya`, `(?:कैंसिल|कैंसल|रद्द|वापस|मना) (?:मत|नहीं|न)(?: \\S+)?`, `ரத்து செய்ய வேண்டாம்|கேன்சல் வேண்டாம்|கேன்சல் செய்ய வேண்டாம்|மறுக்கவில்லை`);
+const KEEP = rx(`(?:don'?t|do not|dont|never|not) (?:want to )?(?:cancel|return|refuse)\\w*|(?:cancel|return|wapas) (?:mat|nahi|nahin|na)(?: \\S+)?|cancel (?:nahi|nahin) karna|didn'?t (?:refuse|cancel|reject)\\w*|never (?:refused|cancelled|rejected)|not refused|mana nahi kiya|(?:never|didn'?t|did not) (?:say|said|tell|told)(?: \\S+){0,4} (?:don'?t want|do not want|didn'?t want|cancel\\w*|return\\w*)(?: (?:it|this))?|(?:nahi|nahin) chahiye (?:aisa )?(?:kabhi )?(?:nahi|nahin) (?:bola|kaha)`, `(?:कैंसिल|कैंसल|रद्द|वापस|मना) (?:मत|नहीं|न)(?: \\S+)?|नहीं चाहिए (?:ऐसा )?(?:कभी )?नहीं (?:कहा|बोला)`, `வேண்டாம்(?: என்று|னு) (?:\\S+ )?சொல்ல(?:வில்லை|ல)|ரத்து செய்ய வேண்டாம்|கேன்சல் வேண்டாம்|கேன்சல் செய்ய வேண்டாம்|மறுக்கவில்லை`);
 const CANCEL_STRONG = rx(
   `cancel\\w*|return (?:it|this|the order|order|karo|kar do|kardo|kar dijiye|please|to sender|back)|(?:please )?return|send it back|take it back|refus(?:e|ing)|reject(?: it)?|wapas (?:le|bhej|kar|lo)\\w*(?: \\S+)?|vapas (?:le|bhej|kar|lo)\\w*|rakh lo apne paas|thiruppi\\w*|do not deliver|don'?t deliver|dont deliver|no need to deliver`,
   `रद्द|कैंसिल|कैंसल|कैन्सल|वापस (?:ले|भेज|कर|लो)\\S*(?: \\S+)?|लौटा \\S+|रिटर्न`,
@@ -142,7 +150,8 @@ function findSlots(c: string): Slot[] {
 const LEADING_NO = new RegExp(`^(?:no|nope|nahi|nahin|nhi|${norm('नहीं|नही|இல்லை|இல்ல')})[\\s,.]+`, 'u');
 interface When { date?: string; slot?: Slot; conflict: boolean; excluded: string[] }
 export function parseWhen(text: string, now: Date): When {
-  let t = norm(text).trim();
+  // "day aftr tomorrow" must not be read as "tomorrow": the leftover word would still look like a clear answer.
+  let t = norm(text).trim().replace(new RegExp(`(\\p{L}+) (\\p{L}+) (?=(?:${TOMORROW})(?!\\p{L}))`, 'gu'), (all, a, b) => (oneSlip(a, 'day') && oneSlip(b, 'after') ? 'day after ' : all));
   // "nahi subah" / "no, morning" rejects the old time and names the new one, unlike "kal nahi".
   const lead = t.match(LEADING_NO);
   if (lead) { const tail = t.slice(lead[0].length); if ([...REL.map(([r]) => r), ...SLOT_RX.map(([r]) => r), ...WEEK].some((r) => tail.search(r) === 0)) t = tail; }
@@ -261,7 +270,9 @@ export interface ReadContext { now: Date; lang: Lang; addressMode: boolean; expe
 export function read(text: string, ctx: ReadContext): Reading {
   const t = norm(text).replace(/\s+/g, ' ').trim();
   const words = t.match(/[\p{L}\p{M}']+/gu) ?? [];
-  const optOut = OPT_OUT.some((r) => r.test(t)) || (/\bSTOP\b/.test(text) && /[a-z]/.test(text) && !/\bSTOP\b.{0,12}(?:the |my )?(?:order|delivery|courier|wasting)/i.test(text));
+  // A mistyped STOP sent on its own still means STOP. The other way round (ignoring it) is the mistake we must not make.
+  const lone = t.replace(/[^\p{L}\p{M}\p{N}\s]/gu, '').trim(), nearStop = oneSlip(lone, 'stop') && !['shop', 'step'].includes(lone);
+  const optOut = nearStop || OPT_OUT.some((r) => r.test(t)) || (/\bSTOP\b/.test(text) && /[a-z]/.test(text) && !/\bSTOP\b.{0,12}(?:the |my )?(?:order|delivery|courier|wasting)/i.test(text));
 
   const mentionsAddress = /\baddress\b|\bpata\b|\bpin ?code\b|mugavari/.test(t) || t.includes(norm('पता')) || t.includes(norm('पिन')) || t.includes(norm('முகவரி')) || t.includes(norm('பின்கோடு'));
   let address: ParsedAddress | null = null;

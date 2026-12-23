@@ -113,13 +113,13 @@ export function createApp(svc: Service) {
     const needle = (q.q ?? '').trim().toLowerCase();
     const rows = svc.store.all('conversation').map((c) => ({ c, s: svc.agent.shipmentOf(c) })).filter(({ c, s }) =>
       (!q.source || q.source === 'all' || (q.source === 'pilot' ? c.source !== 'eval' : c.source === q.source)) && (!q.status || c.status === q.status) && (!q.reason || c.reason === q.reason) &&
-      (!q.lang || c.lang === q.lang) && (!q.brand || c.brand === q.brand) && (!q.outcome || c.outcome === q.outcome) && (!needle || s.awb.toLowerCase().includes(needle) || s.customer.name.toLowerCase().includes(needle)));
+      (!q.lang || c.lang === q.lang) && (!q.brand || c.brand === q.brand) && (!q.outcome || c.outcome === q.outcome) && (!q.account || c.account?.verdict === q.account) && (!needle || s.awb.toLowerCase().includes(needle) || s.customer.name.toLowerCase().includes(needle)));
     const last = (c: Conversation) => c.messages.at(-1)?.at ?? c.createdAt;
     // Whoever needs a person comes first.
     rows.sort((a, b) => Number(b.c.status === 'needs_human') - Number(a.c.status === 'needs_human') || last(b.c).localeCompare(last(a.c)));
     res.json({
       total: rows.length, brands: [...new Set(svc.store.all('conversation').map((c) => c.brand))].sort(),
-      rows: rows.slice(0, 200).map(({ c, s }) => ({ id: c.id, awb: s.awb, name: s.customer.name, brand: c.brand, reason: c.reason, lang: c.lang, status: c.status, outcome: c.outcome, source: c.source, handoffReason: c.handoffReason, at: last(c), last: c.messages.at(-1)?.text.replace(/\s+/g, ' ').slice(0, 90) ?? '' })),
+      rows: rows.slice(0, 200).map(({ c, s }) => ({ id: c.id, awb: s.awb, name: s.customer.name, brand: c.brand, reason: c.reason, lang: c.lang, status: c.status, outcome: c.outcome, disputed: c.account?.verdict === 'disputes', source: c.source, handoffReason: c.handoffReason, at: last(c), last: c.messages.at(-1)?.text.replace(/\s+/g, ' ').slice(0, 90) ?? '' })),
     });
   });
   ops.get('/conversations/:id', (req, res) => {

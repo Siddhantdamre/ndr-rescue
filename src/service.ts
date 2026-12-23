@@ -62,7 +62,7 @@ export class Service {
       item: n.items?.[0]?.name ?? 'order',
       customer: { name: n.customer.name || 'Customer', phoneLast4: n.customer.phone.slice(-4), phoneHash: phoneHash(n.customer.phone), lang: LANGS[(n.customer.preferred_language ?? '').toLowerCase()] ?? null },
       address: { line1: n.address.line1, landmark: n.address.landmark || undefined, city: n.address.city, pincode: n.address.pincode },
-      open: n.status !== 'closed', applied: {}, seq: 0, timeline: [],
+      visitArea: `${n.address.city} ${n.address.pincode.slice(0, 3)}`, open: n.status !== 'closed', applied: {}, seq: 0, timeline: [],
     };
     addEvent(this.store, s, 'DELIVERY_FAILED', `${n.reason_code}: ${n.courier_remark}`, 'tms', n.attempted_at);
     return s;
@@ -194,9 +194,9 @@ export class Service {
 
   // ---------------------------------------------------------------- demo traffic
   private samples: { reason_code: string; customer_turns: string[] }[] | null = null;
-  /** Plays pilot-pack customers against open sandbox NDRs so the console has something to show. Always labelled "simulated". */
+  /** Plays customers we wrote ourselves (the client's pilot conversations stay private) against open sandbox NDRs so the console has something to show. Always labelled "simulated". */
   async simulate(count: number) {
-    this.samples ??= readFileSync(new URL('../eval/data/sample_conversations.jsonl', import.meta.url), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    this.samples ??= JSON.parse(readFileSync(new URL('../eval/data/demo.json', import.meta.url), 'utf8'));
     const free = this.store.all('shipment').filter((s) => s.tenant === this.liveTenant && s.open && !s.conversationId);
     const picked = Array.from({ length: Math.min(count, free.length) }, () => free.splice(Math.floor(Math.random() * free.length), 1)[0]);
     for (const s of picked) {

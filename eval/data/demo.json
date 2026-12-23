@@ -1,0 +1,16 @@
+[
+ {"reason_code":"CUSTOMER_NOT_REACHABLE","customer_turns":["Tomorrow evening works for me","Yes","1"]},
+ {"reason_code":"CUSTOMER_NOT_REACHABLE","customer_turns":["Nobody came here. I was home all day. Please send it tomorrow morning","yes"]},
+ {"reason_code":"CUSTOMER_NOT_REACHABLE","customer_turns":["parso dopahar ko bhej do","haan","2"]},
+ {"reason_code":"CUSTOMER_NOT_REACHABLE","customer_turns":["मुझे कोई फ़ोन नहीं आया। कल शाम को भेज दीजिए","हाँ"]},
+ {"reason_code":"CUSTOMER_NOT_REACHABLE","customer_turns":["நாளை மாலை வாருங்கள்","ஆம்","1"]},
+ {"reason_code":"CUSTOMER_NOT_REACHABLE","customer_turns":["STOP"]},
+ {"reason_code":"FUTURE_DELIVERY_REQUESTED","customer_turns":["day after tomorrow, afternoon","yes","1"]},
+ {"reason_code":"FUTURE_DELIVERY_REQUESTED","customer_turns":["kal subah theek rahega","haan ji","1"]},
+ {"reason_code":"ADDRESS_ISSUE","customer_turns":["Flat 12, Lake View Apartments, Hill Road, near City Library, 400050","yes","tomorrow evening","yes","1"]},
+ {"reason_code":"ADDRESS_ISSUE","customer_turns":["House 8, Station Road, opposite Big Bazaar, 800001","yes","tomorrow morning","yes","2"]},
+ {"reason_code":"CUSTOMER_REFUSED","customer_turns":["I never refused it! Please bring it tomorrow afternoon","yes"]},
+ {"reason_code":"CUSTOMER_REFUSED","customer_turns":["nahi chahiye, wapas le jao","haan","1"]},
+ {"reason_code":"COD_NOT_READY","customer_turns":["can I pay online instead?","yes"]},
+ {"reason_code":"COD_NOT_READY","customer_turns":["cash will be ready tomorrow evening","yes","1"]}
+]

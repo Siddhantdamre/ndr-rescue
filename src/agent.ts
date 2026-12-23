@@ -7,6 +7,7 @@ import { addEvent, type Outbox, type WriteResult } from './outbox.ts';
 import { askWhen, dateProblem, opening, readBack, say, showAddress, vars, type Key } from './replies.ts';
 import type { Store } from './store.ts';
 import type { TmsClient } from './tms.ts';
+import { recordAccount, saysNobodyCame, statement, visitAnswer } from './witness.ts';
 import type { Address, Booking, Conversation, Lang, Message, Outcome, Pending, Shipment } from './types.ts';
 
 const id = (n = 9) => randomBytes(n).toString('base64url');
@@ -85,11 +86,22 @@ export class Agent {
     if (c.status === 'human') { // the desk is talking; only a legal STOP is still acted on
       return r.optOut ? this.optOut(c, s) : [];
     }
+    // Mid-confirmation "that's wrong" is about our summary, so the visit is only discussed while nothing is pending.
+    const said = c.pending ? { claims: [], admits: false } : statement(text, s.reason);
+    if (said.claims.length) r.understood = true;
     if (!r.understood && this.d.llm) r = await assist(this.d.llm, text, r, c, s, now);
     if (brandConfig(s.brand).languages.includes(r.lang)) c.lang = r.lang;
     const l = c.lang, v = vars(s);
 
     if (r.optOut) return this.optOut(c, s);
+    if (c.visit?.asked && c.visit.answer === null && !c.pending && ['resolved', 'closed'].includes(c.status)) {
+      const answer = visitAnswer(text, c.messages.at(-2)?.from === 'agent' && (['en', 'hinglish', 'hi', 'ta'] as Lang[]).some((x) => c.messages.at(-2)!.text.includes(say('ask_visit', x))));
+      if (answer) {
+        c.visit.answer = answer;
+        addEvent(this.d.store, s, 'VISIT_ANSWERED', { yes: 'Customer says the courier called or came', no: 'Customer says nobody called or came', unsure: 'Customer is not sure' }[answer], 'customer');
+        return [say(answer === 'no' ? 'noted_dispute' : 'visit_thanks', l)];
+      }
+    }
     if (c.status === 'waiting' || c.status === 'closed' || c.status === 'needs_human') c.status = c.pending ? 'confirming' : 'active';
     if (r.human || r.wrongPerson || r.already) return this.handoff(c, s, r.human ? 'Customer asked for a person' : r.wrongPerson ? 'Wrong number' : 'Customer says it is already paid or delivered');
 
@@ -100,6 +112,13 @@ export class Agent {
       return [say('close_polite', l)];
     }
     const notes: string[] = [];
+    const before = c.account?.verdict;
+    c.account = recordAccount(c.account, said);
+    if (said.claims.length) {
+      r.wants = !r.cancel && !r.notOrdered; // a disputed failure is a parcel still wanted, unless they say otherwise
+      if (before === undefined || before === 'agrees') notes.push(say('noted_dispute', l));
+      addEvent(this.d.store, s, 'COURIER_REPORT_DISPUTED', `${s.reason}: customer says ${said.claims.join(', ').replaceAll('_', ' ')}`, 'customer');
+    }
     if (r.discount) { notes.push(say('no_promise', l)); addEvent(this.d.store, s, 'PROMISE_DECLINED', 'Asked for a discount, refund or free delivery', 'agent'); }
 
     if (s.applied.rto && !c.pending) {
@@ -251,7 +270,7 @@ export class Agent {
     if (p.rto) steps.push({ run: () => write('rto', { reason: p.rto!.reason }), outcome: 'rto', done: () => say('done_rto', l, v), retry: {} });
     if (p.address) { const { line1, landmark, city, pincode } = p.address; steps.push({ run: () => write('address', { line1, landmark: landmark ?? '', city, pincode }), outcome: 'address_update', done: () => say('done_address', l), retry: { address: p.address } }); }
     if (p.prepaid) steps.push({ run: () => write('payment-mode', { mode: 'prepaid' }), outcome: 'prepaid', done: () => say('done_prepaid', l, { ...v, link: s.applied.prepaid ?? '' }), retry: {} });
-    if (p.booking) steps.push({ run: () => write('reattempt', { ...p.booking!, note: actor === 'ops' ? 'NDR desk' : 'Customer confirmed on chat' }), outcome: 'reattempt', done: () => say('done_booking', l, { when: showBooking(p.booking!, l) }), retry: { booking: p.booking } });
+    if (p.booking) steps.push({ run: () => write('reattempt', { ...p.booking!, note: (actor === 'ops' ? 'NDR desk' : 'Customer confirmed on chat') + (c.account?.verdict === 'disputes' ? `. Customer disputes the last attempt: ${c.account.claims.join(', ').replaceAll('_', ' ')}` : '') }), outcome: 'reattempt', done: () => say('done_booking', l, { when: showBooking(p.booking!, l) }), retry: { booking: p.booking } });
 
     const hadBooking = !!s.applied.booking;
     let delayed = false;
@@ -270,11 +289,18 @@ export class Agent {
       else return [...out, ...this.handoff(c, s, `TMS rejected the update: ${res.code}`)];
     }
     if (delayed) { c.status = 'syncing'; return [...out, say('saving', l)]; }
-    if (p.rto) { c.status = 'closed'; return out; }
-    if (s.applied.booking) { c.status = 'resolved'; return out; }
+    if (p.rto) { c.status = 'closed'; return [...out, ...this.askVisit(c, actor)]; }
+    if (s.applied.booking) { c.status = 'resolved'; return [...out, ...this.askVisit(c, actor)]; }
     c.status = 'awaiting_slot';
     if (draftSlot.date || draftSlot.slot) c.draft = draftSlot;
     return [...out, askWhen(this.now(), l, draftSlot.date, draftSlot.slot)];
+  }
+
+  /** Only after the outcome is saved, only once, and in the same message, so it can neither delay a rescue nor add a charge. */
+  private askVisit(c: Conversation, actor: 'agent' | 'ops'): string[] {
+    if (c.visit || actor === 'ops') return [];
+    c.visit = saysNobodyCame(c.account) ? { answer: 'no', asked: false } : { answer: null, asked: true };
+    return c.visit.asked ? [say('ask_visit', c.lang)] : [];
   }
 
   private async optOut(c: Conversation, s: Shipment): Promise<string[]> {

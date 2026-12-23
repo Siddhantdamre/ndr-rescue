@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { istDate, checkDate } from '../src/dates.ts';
 import { metrics } from '../src/metrics.ts';
 import { Service } from '../src/service.ts';
@@ -11,7 +11,9 @@ import { MockTms } from '../tests/mock-tms.ts';
  */
 console.log = ((write) => (...a: unknown[]) => { if (!String(a[0]).startsWith('{"at"')) write(...a); })(console.log);
 interface Row { conversation_id: string; reason_code: string; language: string; city: string; brand: string; customer_turns: string[]; gold: { action: string; day_offset?: number; slot?: string; line1?: string; landmark?: string; pincode?: string; must_reject_pincode?: string | null } }
-const rows = readFileSync(new URL('./data/sample_conversations.jsonl', import.meta.url), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as Row);
+const file = new URL('./data/sample_conversations.jsonl', import.meta.url);
+if (!existsSync(file)) { console.error('eval/data/sample_conversations.jsonl is not here. It came with the client brief and is not ours to publish: copy it from the pilot pack.\nWithout it, run: npm test, npm run eval:public'); process.exit(1); }
+const rows = readFileSync(file, 'utf8').trim().split('\n').map((l) => JSON.parse(l) as Row);
 const NOW = new Date('2026-12-21T05:00:00Z');
 const tms = await new MockTms({ error500: 0.1, loseResponse: 0.2 }).start(); tms.now = () => NOW;
 const svc = new Service({ store: new Store({}), tms: { base: tms.base, limit: 1e9, backoffMs: 5, maxAttempts: 10 }, now: () => NOW });

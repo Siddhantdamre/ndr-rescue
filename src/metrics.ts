@@ -1,11 +1,44 @@
+import { estimate, type GroupCount } from './audit.ts';
 import { config } from './config.ts';
 import { tmsStats } from './tms.ts';
 import type { Service } from './service.ts';
 import type { Conversation } from './types.ts';
+import { atLeast } from './witness.ts';
 
 const median = (xs: number[]) => { if (!xs.length) return null; const a = [...xs].sort((x, y) => x - y), m = a.length >> 1; return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2; };
 export const RESCUED = ['reattempt', 'address_update', 'prepaid'];
 export const inr = (c: Conversation) => c.cost.outbound * config.waMessageInr + c.cost.llmUsd * config.usdInr;
+
+const area = (svc: Service, c: Conversation) => { const s = svc.agent.shipmentOf(c); return s.visitArea ?? s.address.city; };
+const MIN_ANSWERS = 20;
+let last = { key: '', value: null as ReturnType<typeof estimate> | null };
+/** Share of failed attempts that never happened, from the question asked after each rescue. Method: docs/research/attempt-audit.md. */
+export function visitAudit(rows: { area: string; answer: 'yes' | 'no' | 'unsure' }[]) {
+  const m = new Map<string, GroupCount>();
+  for (const r of rows) if (r.answer !== 'unsure') { const g = m.get(r.area) ?? { group: r.area, n: 0, no: 0 }; m.set(r.area, g); g.n++; if (r.answer === 'no') g.no++; }
+  const counts = [...m.values()], answers = counts.reduce((n, g) => n + g.n, 0), base = { answers, unsure: rows.length - answers, minAnswers: MIN_ANSWERS };
+  if (answers < MIN_ANSWERS) return { ...base, ready: false as const };
+  const key = JSON.stringify(counts); // the console asks every 3 seconds; the answers change far less often
+  if (last.key !== key) last = { key, value: estimate(counts) };
+  const { groups, pooled, tau } = last.value!;
+  return { ...base, ready: true as const, tau, pooled, groups: [...groups].sort((a, b) => b.pBad - a.pBad).slice(0, 30) };
+}
+const MIN_REPLIES = 5;
+/**
+ * How often customers contradict the courier's reason. Couriers can be penalised, so this stays careful: it counts everyone
+ * who replied, not just those who mentioned the visit, hides areas with few replies, and ranks by the lower end of a 95%
+ * interval so that one angry customer cannot put an area on top.
+ */
+export function courierReports(rows: { reason: string; area: string; verdict?: string }[]) {
+  const group = (key: 'reason' | 'area') => {
+    const m = new Map<string, { name: string; replied: number; disputed: number; atLeastPct: number }>();
+    for (const r of rows) { const g = m.get(r[key]) ?? { name: r[key], replied: 0, disputed: 0, atLeastPct: 0 }; m.set(r[key], g); g.replied++; if (r.verdict === 'disputes') g.disputed++; }
+    const all = [...m.values()].map((g) => ({ ...g, atLeastPct: 100 * atLeast(g.disputed, g.replied) }));
+    return { shown: all.filter((g) => g.replied >= MIN_REPLIES).sort((a, b) => b.atLeastPct - a.atLeastPct || b.replied - a.replied), hidden: all.filter((g) => g.replied < MIN_REPLIES).length };
+  };
+  const count = (v: string) => rows.filter((r) => r.verdict === v).length;
+  return { replied: rows.length, disputed: count('disputes'), agreed: count('agrees'), unclear: count('unclear'), minReplies: MIN_REPLIES, byReason: group('reason'), byArea: group('area') };
+}
 
 /**
  * "Rescued" means the customer confirmed an outcome that keeps the parcel moving and the TMS accepted it.
@@ -29,6 +62,8 @@ export function metrics(svc: Service, source: string) {
     needsHuman: all.filter((c) => c.status === 'needs_human').length, withDesk: all.filter((c) => c.status === 'human').length, outcomes,
     byReason: count((c) => c.reason), byLanguage: count((c) => c.lang),
     cost: { totalInr: cost, perRescuedInr: rescued.length ? cost / rescued.length : null, messageInr: config.waMessageInr, llmCalls: contacted.reduce((n, c) => n + c.cost.llmCalls, 0) },
+    reports: courierReports(contacted.filter((c) => c.lastCustomerAt).map((c) => ({ reason: c.reason, area: area(svc, c), verdict: c.account?.verdict }))),
+    audit: visitAudit(contacted.filter((c) => c.visit?.answer).map((c) => ({ area: area(svc, c), answer: c.visit!.answer! }))),
     queue: svc.store.all('shipment').filter((s) => s.tenant === svc.liveTenant && s.open && !s.conversationId).length,
     tms: { ...tmsStats, ...svc.sync, pendingWrites: svc.store.all('outbox').filter((o) => o.state === 'pending').length },
   };

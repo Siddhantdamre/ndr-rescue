@@ -13,6 +13,8 @@
     "test": "node --disable-warning=ExperimentalWarning --test --test-concurrency=4 \"tests/*.test.ts\"",
     "typecheck": "tsc --noEmit",
     "eval": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env eval/run.ts",
+    "eval:public": "node --disable-warning=ExperimentalWarning eval/public.ts",
+    "experiments": "node --disable-warning=ExperimentalWarning eval/experiments/all.ts",
     "eval:sandbox": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env eval/sandbox.ts"
   },
   "dependencies": {
