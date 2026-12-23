@@ -25,7 +25,7 @@ async function refresh() {
     const next = await req(); if (sending) return; state = next;
     $('brand').textContent = state.brand + ' × Dellivery'; $('state').textContent = state.withDesk ? 'Support team member' : 'Delivery assistant'; $('call').hidden = state.optedOut; draw();
     // Inside the 3D page, tell the street what the server now holds.
-    if (parent !== window) parent.postMessage({ ndr: { status: state.status, outcome: state.outcome, booking: state.booking } }, location.origin);
+    if (parent !== window) parent.postMessage({ ndr: { status: state.status, outcome: state.outcome, booking: state.booking, disputed: state.disputed } }, location.origin);
     if (state.voice === 'ringing' && !$('ring').open) incoming();
     if (state.voice !== 'ringing' && !inCall && $('ring').open) $('ring').close();
   } catch (e) { if (!state) { $('err').textContent = e.message; $('f').hidden = true; } }

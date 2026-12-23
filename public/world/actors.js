@@ -92,3 +92,10 @@ export function person({ shirt = 0x3b6ea5, trouser = 0x2d3440, skin = 0x9a6847, 
   };
   return api;
 }
+
+/** Turns a figure into a see-through one, for something that is only said to have happened. */
+export function ghost(group) {
+  const mat = new THREE.MeshBasicMaterial({ color: 0xff9a1f, transparent: true, opacity: 0, depthWrite: false, fog: false });
+  group.traverse((o) => { if (o.isMesh) { o.material = mat; o.castShadow = o.receiveShadow = false; } });
+  return { get opacity() { return mat.opacity; }, set(v) { mat.opacity = v; } };
+}

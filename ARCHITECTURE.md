@@ -50,10 +50,10 @@ The error rates in `audit.ts` are assumptions until a pilot checks answers again
 `public/world/` draws the front page with three.js. Everything in it is made in code: no model files, no image files, no CDN and no build step. The server sends three.js and the fonts from `node_modules` through a fixed allow-list, compressed.
 
 - `kit.js` paints textures and merges static parts into one mesh per material and 36 m block, so blocks out of view cost nothing.
-- `street.js` is the static town, `actors.js` the vehicles and people, `daylight.js` the sun and sky for any hour, `story.js` what the van, courier and customer do.
-- `main.js` moves the camera and listens to the chat. The chat is the same `/c/{token}` page in a frame. It reports the status, outcome and booking the server returned, and the street plays a delivery only when the TMS holds that booking.
+- `street.js` is the static town, `actors.js` the vehicles and people, `daylight.js` the sun and sky for any hour, `story.js` what the van, courier and customer do, `witness.js` the example answers over the rooftops.
+- `main.js` moves the camera and listens to the chat. The chat is the same `/c/{token}` page in a frame. It reports the status, outcome, booking and whether the customer disputed the visit, as the server returned them, and the street plays a delivery only when the TMS holds that booking.
 
-The street is an illustration of the next visit, not tracking. Trade-off: it costs about 360 KB of script on first load. It lowers its own resolution on slow machines, stops when the tab is hidden, and stays still for people who ask for reduced motion.
+The street is an illustration of the next visit, not tracking. The courier's version of a disputed visit is drawn as a see-through figure because it is a claim, and so is the customer's: neither is shown as proven. Trade-off: it costs about 360 KB of script on first load. It lowers its own resolution on slow machines, stops when the tab is hidden, and stays still for people who ask for reduced motion.
 
 ## Why a double booking cannot happen
 

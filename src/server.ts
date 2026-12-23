@@ -74,7 +74,7 @@ export function createApp(svc: Service) {
   });
   app.get('/api/chat/:token', (req, res) => {
     const c = byToken(req);
-    res.json({ brand: c.brand, lang: c.lang, voice: c.voice, optedOut: c.status === 'opted_out', withDesk: c.status === 'human', status: c.status, outcome: c.outcome, booking: svc.agent.shipmentOf(c).applied.booking ?? null, messages: c.messages });
+    res.json({ brand: c.brand, lang: c.lang, voice: c.voice, optedOut: c.status === 'opted_out', withDesk: c.status === 'human', status: c.status, outcome: c.outcome, booking: svc.agent.shipmentOf(c).applied.booking ?? null, disputed: c.account?.verdict === 'disputes' || c.visit?.answer === 'no', messages: c.messages });
   });
   app.post('/api/chat/:token', throttle(40, 60), async (req, res) => {
     const c = byToken(req);

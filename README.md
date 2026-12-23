@@ -13,8 +13,8 @@ Built for India AI Open, Round 2, Forward Deployed Engineer.
 
 ## Try it
 
-1. Open `/` for the 3D street. Drag to look around, scroll to move closer, and use the route bar or arrow keys to visit the hub, the van, the doorstep, the customer and the desk.
-   Then pick a failure reason and a language, press **Fail a delivery**, and chat as the customer. This creates a real NDR in the TMS sandbox. When the TMS accepts a slot, the street plays that visit at the booked time of day. A browser without WebGL gets the same form and opens the plain chat.
+1. Open `/` for the 3D street. Drag to look around, scroll to move closer, and use the route bar or arrow keys to visit the hub, the van, the doorstep, the customer and the desk. **Two stories** shows one failed visit as the courier recorded it and as the customer tells it. **Pattern** shows a stretch where neighbours agree that nobody came; its answers are made up.
+   Then pick a failure reason and a language, press **Fail a delivery**, and chat as the customer. This creates a real NDR in the TMS sandbox. If you say that nobody came, the street shows both accounts. When the TMS accepts a slot, the street plays that visit at the booked time of day. A browser without WebGL gets the same form and opens the plain chat.
 2. Open `/ops` to work the desk. **Test login:** `ops@dellivery.test` / `rescue-demo-2026`
 3. Press **Simulate customers** to play eight scripted customers against sandbox shipments. They are labelled "Simulated".
 4. Open a conversation, press **Take over**, reply, book a slot, then press **Compare with TMS**.

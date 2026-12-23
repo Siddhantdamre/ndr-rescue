@@ -1,6 +1,6 @@
 // The delivery itself: the van, the courier and the customer, and what each of them does next.
 import * as THREE from '/vendor/three.module.js';
-import { auto, parcel, person, van } from './actors.js';
+import { auto, ghost, parcel, person, van } from './actors.js';
 import { rnd } from './kit.js';
 
 const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2), smooth = (t) => t * t * (3 - 2 * t);
@@ -14,11 +14,15 @@ export function story(scene, mats, street, still) {
   const traffic = [auto(mats), auto(mats), van(mats)].map((v, i) => { v.group.rotation.y = Math.PI; v.group.position.set(-40 + i * 58, 0, 2); v.speed = 6 + i * 0.7; scene.add(v.group); return v; });
   const crowd = [[0xe8e2d4, 0x55606e], [0x4f7f6a, 0x2d3440], [0xc98a2f, 0x3c3a36], [0x7a4a86, 0x7a4a86, 0xe9b949]].map(([shirt, trouser, saree], i) => { const p = person({ shirt, trouser, saree, skin: [0x8d5c3f, 0xa87350, 0x7c4f35, 0x9a6847][i] }); p.dir = i % 2 ? 1 : -1; p.group.position.set(-30 + i * 27, 0.14, i < 2 ? 5.4 : -5.0 - (i % 2) * 0.5); p.group.rotation.y = (p.dir * Math.PI) / 2; p.phase = i; scene.add(p.group); return p; });
 
+  // The visit as the courier recorded it: the same courier at the same door, drawn as a claim and not as a fact.
+  const claim = person({ shirt: 0x0b7a4b, trouser: 0x29313c, skin: 0x8d5c3f, cap: 0x0b7a4b, bag: 0x1c2321 }), claimed = ghost(claim.group); claim.group.visible = false; scene.add(claim.group); claim.carry();
+  let telling = 0;
+
   // Only one act plays at a time. Starting another one cancels whatever is still moving.
   let act = 0; const moves = new Set();
   const STOPPED = Symbol('stopped');
   const tween = (seconds, fn, mine) => new Promise((done, stop) => { if (mine !== act) return stop(STOPPED); if (still || seconds <= 0) { fn(1); return done(); } moves.add({ t: 0, seconds, fn, mine, done, stop }); });
-  const play = (scenes) => { const mine = ++act; return scenes(mine).catch((e) => { if (e !== STOPPED) throw e; }); };
+  const play = (scenes) => { const mine = ++act; telling = 0; return scenes(mine).catch((e) => { if (e !== STOPPED) throw e; }); };
 
   const spin = (v, metres) => { for (const w of v.wheels) w.rotation.z -= metres / v.radius; };
   const parkAt = (x, z = -2.5) => { truck.group.position.set(x, 0, z); truck.group.rotation.y = 0; };
@@ -59,10 +63,18 @@ export function story(scene, mats, street, still) {
       await tween(0.8, (t) => { courier.head.rotation.x = Math.sin(t * 3.14) * 0.35; }, mine); courier.pose(2.5, 0.4, 1); await tween(1.3, (t) => { courier.arms[1].sh.rotation.z = 0.1 + Math.sin(t * 12) * 0.2; }, mine); courier.pose(0.05, 0.15);
       await walk(courier, [path[0], kerb], mine);
     }),
+    /** One failed visit, two accounts: the record says the courier knocked; the customer saw the van drive past. */
+    twoStories: () => play(async (mine) => {
+      onBalcony(); telling = 1; courier.group.visible = false; claim.group.position.copy(step); claim.group.rotation.y = Math.PI;
+      if (still) { parkAt(home.van.x + 9); return; }
+      for (;;) { parkAt(home.van.x - 30); await tween(0.6, () => {}, mine); await drive(home.van.x + 46, 8.5, mine); await tween(2.2, () => {}, mine); }
+    }),
     /** The customer said no, so the parcel travels back to the brand. */
     goBack: () => play(async (mine) => { onBalcony(); atDoor(); await walk(courier, [path[0], kerb], mine); courier.group.visible = false; await drive(110, 9, mine); }),
     update(dt, clock, night) {
       for (const m of [...moves]) { if (m.mine !== act) { moves.delete(m); m.stop(STOPPED); continue; } m.t = Math.min(1, m.t + dt / m.seconds); m.fn(m.t); if (m.t === 1) { moves.delete(m); m.done(); } }
+      const seen = claimed.opacity + (telling * (still ? 0.68 : 0.66 + Math.sin(clock * 2.1) * 0.12) - claimed.opacity) * Math.min(1, dt * 3); claimed.set(seen); claim.group.visible = seen > 0.01;
+      if (telling && !still) { claim.arms[1].sh.rotation.x = -1.9; claim.arms[1].el.rotation.x = -0.7 - Math.abs(Math.sin(clock * 5)) * 0.4; }
       porch.intensity = night * 7; truck.night(night); for (const v of traffic) { v.night(night); if (still) continue; v.group.position.x -= v.speed * dt; spin(v, v.speed * dt); if (v.group.position.x < -120) v.group.position.x = 120 + rnd(0, 30); }
       if (still) return;
       for (const p of crowd) { p.group.position.x += p.dir * 1.1 * dt; p.phase += 1.1 * dt * 4.4; p.stride(p.phase); if (Math.abs(p.group.position.x) > 95) { p.dir *= -1; p.group.rotation.y = (p.dir * Math.PI) / 2; } }
