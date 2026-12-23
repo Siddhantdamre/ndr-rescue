@@ -211,21 +211,21 @@ Raw numbers are in [`results/`](results/). `noise-before-fix.json` holds the fir
 1. ClickPost, guidance on NDR reason codes. Vendor source.
 2. Song et al. *Transportation Research Record*, 2009.
 3. Yao et al. τ-bench. arXiv:2406.12045, 2024.
-4. Gupta. ReliabilityBench. arXiv:2601.06112, 2026.
-5. Iannillo et al. Faults in MCP tools. arXiv:2610.32555, 2026.
-6. Kaynar et al. When Tools Fail, Agents Fabricate. arXiv:2611.28341, 2026.
-7. Palumbo et al. Formal Policy Enforcement. arXiv:2602.16708, 2026.
-8. Zwerdling et al. Policy adherence in agents. arXiv:2507.16459, 2025.
-9. Uddin et al. LedgerAgent. arXiv:2606.20529, 2026.
-10. Reddy et al. Reason Less, Verify More. arXiv:2607.07405, 2026.
-11. Xu. Idempotency Is Not Recovery. arXiv:2611.23353, 2026.
+4. Gupta. ReliabilityBench: Evaluating LLM agent reliability under production-like stress conditions. arXiv:2601.06112, 2026.
+5. Iannillo et al. Tool-calling LLM agents under realistic MCP faults: scale does not purchase fault tolerance. arXiv:2610.32555, 2026.
+6. Kaynar et al. When tools fail, agents fabricate. arXiv:2611.28341, 2026.
+7. Palumbo et al. Formal policy enforcement for agentic systems. arXiv:2602.16708, 2026.
+8. Zwerdling et al. Towards enforcing company policy adherence in agentic workflows. arXiv:2507.16459, 2025.
+9. Uddin et al. LedgerAgent: Tracking observations and verifying actions for tool-calling language agents. arXiv:2606.20529, 2026.
+10. Reddy et al. Reason less, verify more: deterministic gates recover a silent policy-violation failure mode. arXiv:2607.07405, 2026.
+11. Xu. Idempotency is not recovery: a fault-injection study of language-model agent tool actions. arXiv:2611.23353, 2026.
 12. Saltzer, Reed, Clark. End-to-end arguments in system design. *ACM TOCS* 2(4), 1984, 277–288.
 13. Helland. Idempotence is not a medical condition. *ACM Queue* 10(4), 2012.
 14. Horvitz. Principles of mixed-initiative user interfaces. *CHI '99*, 159–166.
 15. Bohus. Error awareness and recovery in conversational spoken language interfaces. PhD thesis, CMU-CS-07-124, 2007.
 16. Bocklisch et al. Task-oriented dialogue with in-context learning. arXiv:2402.12234, 2024.
-17. Agarwal et al. CST5: code-switched semantic parsing. arXiv:2211.07514, 2022.
-18. Goel et al. PRESTO. arXiv:2303.08954, 2023.
+17. Agarwal et al. CST5: Data augmentation for code-switched semantic parsing. arXiv:2211.07514, 2022.
+18. Goel et al. PRESTO: A multilingual dataset for parsing realistic task-oriented dialogs. arXiv:2303.08954, 2023.
 19. Ribeiro et al. Beyond accuracy: CheckList. *ACL 2020*, 4902–4912.
 20. Basiri et al. Chaos engineering. *IEEE Software* 33(3), 2016, 35–41.
 21. Brown, Cai, DasGupta. Interval estimation for a binomial proportion. *Statistical Science* 16(2), 2001, 101–133.
