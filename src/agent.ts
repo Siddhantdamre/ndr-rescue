@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
+import { choices } from './choices.ts';
 import { brandConfig } from './config.ts';
-import { checkDate, showBooking } from './dates.ts';
+import { bookableSlots, checkDate, showBooking } from './dates.ts';
 import { assist, type LlmClient } from './llm.ts';
 import { cityFor, read, type Reading } from './nlu.ts';
 import { addEvent, type Outbox, type WriteResult } from './outbox.ts';
@@ -97,7 +98,7 @@ export class Agent {
     if (anything(x)) {
       r.understood = true;
       if (x.ask === 'trust') r.abuse = false;
-      if (x.ask === 'return_later' || x.later) r.cancel = false;
+      if (x.ask === 'return_later' || x.later || (x.noCalls && !/cancel|return|रद्द|वापस|ரத்து|திருப்பி/i.test(text))) r.cancel = false;
       if (x.ask) r.question = r.discount ? r.question : null;
       if (x.ask === 'map' && /https?:/.test(text)) r.address = null;
       if (x.request || x.noCalls) r.human = false;
@@ -207,6 +208,8 @@ export class Agent {
     if (r.noOnline) c.draft.prepaid = false;
     if (r.date) c.draft.date = r.date;
     if (r.slot) c.draft.slot = r.slot;
+    // "Any time tomorrow" needs no second question: read back the first open slot of that day.
+    else if (x.anytime && c.draft.date && !c.draft.slot) c.draft.slot = bookableSlots(now).find((b) => b.date === c.draft.date)?.slot;
     // "Make it evening" after a booking changes the time and keeps the day, and the other way round.
     if (s.applied.booking && (r.date || r.slot)) c.draft = { ...s.applied.booking, ...c.draft };
     // The landmark helps the courier but must never trap the customer: we ask, ask its name once, then go on without it.
@@ -220,7 +223,7 @@ export class Agent {
       if (problem) return [...notes, ...problem];
     }
     const next = this.advance(c, s, now);
-    const progressed = gives || r.noLandmark || r.addressOk || asks || x.moved;
+    const progressed = gives || r.noLandmark || r.addressOk || asks || x.moved || (x.anytime && !!c.draft.slot);
     if (progressed && next) return [...notes, ...next];
     if (progressed && r.prepaid && s.applied.prepaid) return [...notes, say('already_done', l, { what: this.summary(s, l) })];
 
@@ -232,8 +235,8 @@ export class Agent {
       return [...notes, ...(lead ? [lead] : []), say('already_done', l, { what: this.summary(s, l) })];
     }
     const answered = this.answer(r, s, l);
-    if (answered || r.thanks || r.affirm || r.wants || r.noCash || r.keep || notes.length || r.noOnline) {
-      const greeting = notes.length || answered || r.negate ? '' : /^\W*(?:hi+|hello|hey|namaste|vanakkam|नमस्ते|வணக்கம்)/iu.test(text) ? say('hello', l) : r.affirm ? say('ack', l) : '';
+    if (answered || r.thanks || r.affirm || r.wants || r.noCash || r.keep || notes.length || r.noOnline || asks) {
+      const greeting = notes.length || answered || r.negate ? '' : /^\W*(?:hi+|hello|hey|namaste|vanakkam|नमस्ते|வணக்கம்)/iu.test(text) ? say('hello', l) : r.affirm || asks ? say('ack', l) : '';
       return [...notes, ...(answered ? [answered] : []), [greeting, this.prompt(c, s, now, r)].filter(Boolean).join(' ')];
     }
     if (r.negate) return [this.prompt(c, s, now, r)];
@@ -241,6 +244,7 @@ export class Agent {
     return [say(r.offTopic ? 'redirect' : 'not_understood', l, v) + ' ' + this.prompt(c, s, now, r)];
   }
 
+  choices(c: Conversation) { const s = this.shipmentOf(c); return choices(c, s, this.now(), this.wantsAddress(c, s)); }
   private wantsAddress(c: Conversation, s: Shipment) {
     return (s.reason === 'ADDRESS_ISSUE' && !s.applied.address && !c.draft.addressOk) || !!c.draft.newAddress || !!(c.draft.line1 || c.draft.landmark || c.draft.pincode || c.pending?.address);
   }

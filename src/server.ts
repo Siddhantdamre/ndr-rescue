@@ -6,7 +6,8 @@ import { brotliCompress, constants as zlib } from 'node:zlib';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { config } from './config.ts';
 import { bookableSlots } from './dates.ts';
-import { inr, metrics } from './metrics.ts';
+import { inr, metrics, viewOf } from './metrics.ts';
+import { cityFor } from './nlu.ts';
 import { hmac, log } from './privacy.ts';
 import { Service } from './service.ts';
 import { StoreError } from './store.ts';
@@ -80,7 +81,7 @@ export function createApp(svc: Service) {
   });
   app.get('/api/chat/:token', (req, res) => {
     const c = byToken(req);
-    res.json({ brand: c.brand, lang: c.lang, voice: c.voice, optedOut: c.status === 'opted_out', withDesk: c.status === 'human', status: c.status, outcome: c.outcome, booking: svc.agent.shipmentOf(c).applied.booking ?? null, disputed: c.account?.verdict === 'disputes' || c.visit?.answer === 'no', messages: c.messages });
+    res.json({ brand: c.brand, lang: c.lang, voice: c.voice, optedOut: c.status === 'opted_out', withDesk: c.status === 'human', status: c.status, outcome: c.outcome, booking: svc.agent.shipmentOf(c).applied.booking ?? null, disputed: c.account?.verdict === 'disputes' || c.visit?.answer === 'no', choices: svc.agent.choices(c), order: (({ awb, item, codAmount, paymentMode }) => ({ awb, item, amount: codAmount, cod: paymentMode === 'COD' }))(svc.agent.shipmentOf(c)), messages: c.messages });
   });
   // Counted per chat, because thousands of customers on one mobile network can share an address.
   const perChat = (req: Request) => byToken(req).id;
@@ -123,11 +124,15 @@ export function createApp(svc: Service) {
       (!q.source || q.source === 'all' || (q.source === 'pilot' ? c.source !== 'eval' : c.source === q.source)) && (!q.status || c.status === q.status) && (!q.reason || c.reason === q.reason) &&
       (!q.lang || c.lang === q.lang) && (!q.brand || c.brand === q.brand) && (!q.outcome || c.outcome === q.outcome) && (!q.account || c.account?.verdict === q.account) && (!needle || s.awb.toLowerCase().includes(needle) || s.customer.name.toLowerCase().includes(needle)));
     const last = (c: Conversation) => c.messages.at(-1)?.at ?? c.createdAt;
-    // Whoever needs a person comes first.
-    rows.sort((a, b) => Number(b.c.status === 'needs_human') - Number(a.c.status === 'needs_human') || last(b.c).localeCompare(last(a.c)));
+    const views = { urgent: 0, silent: 0, active: 0, done: 0 };
+    for (const r of rows) views[viewOf(r.c)]++;
+    const shown = q.view && q.view in views ? rows.filter((r) => viewOf(r.c) === q.view) : rows;
+    // People who are waiting for a person: complaints first, then whoever has waited longest. Everything else: newest first.
+    shown.sort((a, b) => q.view === 'urgent' ? Number(!!b.c.complaint) - Number(!!a.c.complaint) || (a.c.lastCustomerAt ?? '').localeCompare(b.c.lastCustomerAt ?? '') : last(b.c).localeCompare(last(a.c)));
+    const words = (c: Conversation) => (q.view === 'urgent' ? c.messages.findLast((m) => m.from === 'customer') : c.messages.at(-1))?.text.replace(/\s+/g, ' ').slice(0, 110) ?? '';
     res.json({
-      total: rows.length, brands: [...new Set(svc.store.all('conversation').map((c) => c.brand))].sort(),
-      rows: rows.slice(0, 200).map(({ c, s }) => ({ id: c.id, awb: s.awb, name: s.customer.name, brand: c.brand, reason: c.reason, lang: c.lang, status: c.status, outcome: c.outcome, disputed: c.account?.verdict === 'disputes', source: c.source, handoffReason: c.handoffReason, at: last(c), last: c.messages.at(-1)?.text.replace(/\s+/g, ' ').slice(0, 90) ?? '' })),
+      total: shown.length, views, brands: [...new Set(svc.store.all('conversation').map((c) => c.brand))].sort(),
+      rows: shown.slice(0, 200).map(({ c, s }) => ({ id: c.id, awb: s.awb, name: s.customer.name, brand: c.brand, reason: c.reason, lang: c.lang, status: c.status, outcome: c.outcome, disputed: c.account?.verdict === 'disputes', source: c.source, handoffReason: c.handoffReason, complaint: !!c.complaint, at: q.view === 'urgent' ? c.lastCustomerAt ?? last(c) : last(c), last: words(c) })),
     });
   });
   ops.get('/conversations/:id', (req, res) => {
@@ -147,13 +152,20 @@ export function createApp(svc: Service) {
   act('say', (c, req) => svc.agent.humanSay(c, str(req.body?.text, 'text')));
   act('remind', (c) => svc.agent.remind(c));
   act('call', (c) => svc.agent.ring(c));
-  act('outcome', (c, req) => {
+  act('outcome', async (c, req) => {
     const b = req.body ?? {}, p: Pending = {};
     if (b.type === 'reattempt') {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(b.date) || !['morning', 'afternoon', 'evening'].includes(b.slot)) throw new HttpError(400, 'Choose a date and slot');
       p.booking = { date: b.date, slot: b.slot };
     } else if (b.type === 'prepaid') p.prepaid = true;
-    else if (b.type === 'rto') p.rto = { reason: 'desk_confirmed' };
+    else if (b.type === 'address') {
+      const line1 = str(b.line1, 'house and street', 200).trim(), pincode = String(b.pincode ?? '').trim();
+      if (!line1) throw new HttpError(400, 'Enter the house number and street');
+      if (!/^[1-9]\d{5}$/.test(pincode)) throw new HttpError(400, 'A pincode has 6 digits');
+      const check = await svc.client(svc.agent.shipmentOf(c).tenant)!.pincode(pincode);
+      if (!check.valid || !check.serviceable) throw new HttpError(400, `We do not deliver to ${pincode}`);
+      p.address = { line1, landmark: String(b.landmark ?? '').trim().slice(0, 120) || undefined, city: cityFor(pincode, svc.agent.shipmentOf(c).address.city), pincode };
+    } else if (b.type === 'rto') p.rto = { reason: 'desk_confirmed' };
     else throw new HttpError(400, 'Unknown outcome');
     return svc.agent.humanCommit(c, p);
   });

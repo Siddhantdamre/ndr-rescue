@@ -11,9 +11,12 @@ const NAMES = {
   claim: { no_visit: 'nobody came', no_call: 'nobody called', was_home: 'was at home', not_refused: 'did not refuse', had_cash: 'had the cash', not_rescheduled: 'did not ask for later', not_what_happened: 'it did not happen that way' },
   source: { pilot: 'Pilot (no test runs)', live: 'Live outreach', demo: 'Demo chats', simulated: 'Simulated', eval: 'Automated tests', all: 'Everything' },
 };
+const REQUESTS = { guard: 'leave with the security guard', neighbour: 'give to the neighbour', reception: 'leave at reception', family: 'someone else will receive it', call_first: 'call before coming' };
 const TONE = { needs_human: 'warn', awaiting_slot: 'warn', syncing: 'warn', human: 'info', resolved: 'good', opted_out: 'bad' };
 const RESCUED = ['reattempt', 'address_update', 'prepaid'];
-let tab = 'chats', current = null, detailKey = '';
+const VIEWS = { urgent: 'Waiting', active: 'Agent', silent: 'No reply', done: 'Done', '': 'All' };
+const FILTERS = ['status', 'reason', 'lang', 'outcome', 'account', 'brand', 'source'];
+let tab = 'chats', view = 'urgent', current = null, detailKey = '', report = false, latest = null;
 
 async function api(path, body) {
   const r = await fetch('/api/' + path, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {});
@@ -27,13 +30,31 @@ $('out').onclick = async () => { await api('logout', {}); showLogin(); };
 const ago = (iso) => { const m = Math.round((Date.now() - Date.parse(iso)) / 60000); return m < 1 ? 'now' : m < 60 ? m + ' min' : m < 1440 ? Math.round(m / 60) + ' h' : Math.round(m / 1440) + ' d'; };
 const clock = (iso) => new Date(iso).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 const mins = (m) => (m === null ? '–' : m < 1 ? '<1 min' : m < 90 ? Math.round(m) + ' min' : (m / 60).toFixed(1) + ' h');
-const params = () => new URLSearchParams(['q', 'status', 'reason', 'lang', 'outcome', 'account', 'brand', 'source'].filter((k) => $(k).value).map((k) => [k, $(k).value]));
+const params = () => { const p = new URLSearchParams(['q', ...FILTERS].filter((k) => $(k).value).map((k) => [k, $(k).value])); if (tab === 'chats' && view) p.set('view', view); return p; };
+const home = () => { current = null; report = false; detailKey = ''; $('detail').dataset.id = ''; document.body.classList.remove('reading'); overview(); };
+
+/** What to do next, shown while no conversation is open. */
+function overview() {
+  if (current || report || !latest) return;
+  const m = latest, key = JSON.stringify([m.contacted, m.replied, m.resolved, m.rescued, m.urgent, m.silent, m.queue, m.handoffs, m.byReason]);
+  if (detailKey === key) return; detailKey = key;
+  const go = (label, n, note, fn, cls) => { const b = el('button', 'todo ' + (n ? cls ?? '' : ''), el('b', '', String(n)), el('span', '', label), el('small', '', note)); b.type = 'button'; b.onclick = fn; return b; };
+  const pick = (v) => () => { view = v; setTab('chats'); list().catch(fail); };
+  const bar = (label, n, of) => { const track = el('div', 'track'), fill = el('i'); fill.style.width = (of ? (100 * n) / of : 0) + '%'; track.append(fill); return el('div', 'bar', el('span', '', label), track, el('b', '', String(n)), el('small', '', of ? Math.round((100 * n) / of) + '%' : '')); };
+  const reasons = Object.entries(m.byReason).sort((a, b) => b[1].contacted - a[1].contacted);
+  $('detail').replaceChildren(el('div', 'home',
+    el('h2', '', m.urgent ? (m.urgent === 1 ? '1 customer is waiting for a person' : m.urgent + ' customers are waiting for a person') : 'Nobody is waiting for a person'),
+    el('div', 'todos', go('Waiting for us', m.urgent, 'They wrote. The agent passed them on.', pick('urgent'), 'hot'), go('No reply', m.silent, 'Reminded once. Try a phone call.', pick('silent')), go('Not contacted', m.queue, 'New failed deliveries.', () => { setTab('queue'); list().catch(fail); })),
+    m.handoffs.length ? el('section', '', el('h3', '', 'Why they are waiting'), el('ul', 'why', ...m.handoffs.map(([why, n]) => el('li', '', el('b', '', String(n)), why)))) : null,
+    el('section', '', el('h3', '', 'From first message to rescue'), bar('Contacted', m.contacted, m.contacted), bar('Replied', m.replied, m.contacted), bar('Resolved', m.resolved, m.contacted), bar('Rescued', m.rescued, m.contacted)),
+    reasons.length ? el('section', '', el('h3', '', 'Rescued, by failure reason'), ...reasons.map(([k, x]) => bar(NAMES.reason[k], x.rescued, x.contacted))) : null));
+}
 
 /** Opens the disputed conversations, with the places and reasons they cluster in beside them. */
 function disputeTile(r, a) {
   const b = el('button', r.disputed ? 'hot' : '', el('b', '', r.replied ? `${r.disputed} of ${r.replied}` : '–'), el('span', '', 'Dispute the courier'));
   b.type = 'button'; b.title = 'Customers who replied and contradicted the failure reason. Click to see where.';
-  b.onclick = async () => { try { fail(); setTab('chats'); $('account').value = 'disputes'; current = null; detailKey = ''; $('detail').dataset.id = ''; $('detail').replaceChildren(reportView(r, a)); await list(); } catch (e) { fail(e); } };
+  b.onclick = async () => { try { fail(); setTab('chats'); $('account').value = 'disputes'; view = ''; current = null; report = true; detailKey = ''; document.body.classList.add('reading'); $('detail').dataset.id = ''; $('detail').replaceChildren(reportView(r, a)); await list(); } catch (e) { fail(e); } };
   return b;
 }
 function auditView(a) {
@@ -49,7 +70,7 @@ function reportView(r, a) {
     t.append(el('tbody', '', ...g.shown.map((x) => el('tr', '', el('td', '', name(x.name)), el('td', '', String(x.replied)), el('td', '', String(x.disputed)), el('td', '', x.atLeastPct.toFixed(0) + '%')))));
     return el('div', '', t, g.hidden ? el('p', '', `${g.hidden} more with fewer than ${r.minReplies} replies are not shown.`) : null);
   };
-  return el('div', 'reports', el('h2', '', 'Is the failure reason true?'),
+  return el('div', 'reports', btn('Back to overview', home, 'back'), el('h2', '', 'Is the failure reason true?'),
     el('p', '', `${r.disputed} of ${r.replied} customers who replied say the failed visit did not happen as the courier recorded it. ${r.agreed} say it did${r.unclear ? `, and ${r.unclear} say both` : ''}. The rest did not mention it.`),
     auditView(a), el('h3', '', 'What customers bring up themselves'),
     table('Area', r.byArea, (x) => x), table('Reason', r.byReason, (x) => NAMES.reason[x]),
@@ -57,11 +78,12 @@ function reportView(r, a) {
 }
 async function metrics() {
   const m = await api('ops/metrics?source=' + ($('source').value || 'pilot'));
+  latest = m; overview();
   const tile = (v, label, title, cls) => { const d = el('div', cls, el('b', '', String(v)), el('span', '', label)); if (title) d.title = title; return d; };
   $('metrics').replaceChildren(
     tile(m.contacted, 'Contacted'), tile(m.replied, 'Replied'), tile(m.resolved, 'Resolved'), tile(m.rescued, m.slotMissing ? `Rescued, ${m.slotMissing} need a slot` : 'Rescued', 'Customer confirmed a new slot, address or online payment, and the TMS accepted it'),
     tile(m.rescuedPct === null ? '–' : m.rescuedPct.toFixed(0) + '%', 'Rescued of contacted'), tile(mins(m.medianResolveMinutes), 'Median time to resolve', 'From first message to the outcome saved in the TMS'),
-    tile(m.needsHuman, 'Need a person', '', m.needsHuman ? 'hot' : ''), tile(m.cost.perRescuedInr === null ? '–' : '₹' + m.cost.perRescuedInr.toFixed(2), 'Cost per rescue', `₹${m.cost.messageInr} per outbound message plus ${m.cost.llmCalls} model calls. Estimated rates.`),
+    tile(m.urgent, 'Waiting for a person', `${m.silent} more never replied`, m.urgent ? 'hot' : ''), tile(m.cost.perRescuedInr === null ? '–' : '₹' + m.cost.perRescuedInr.toFixed(2), 'Cost per rescue', `₹${m.cost.messageInr} per outbound message plus ${m.cost.llmCalls} model calls. Estimated rates.`),
     disputeTile(m.reports, m.audit));
   $('queueN').textContent = m.queue || '';
   const t = m.tms, h = $('health'); h.className = t.lastError ? 'bad' : '';
@@ -72,15 +94,18 @@ async function list() {
   const q = params(), d = await api(`ops/${tab === 'chats' ? 'conversations' : 'queue'}?${q}`);
   $('count').textContent = d.total > d.rows.length ? `Showing ${d.rows.length} of ${d.total}` : `${d.total} ${tab === 'chats' ? 'conversations' : 'failed deliveries'}`;
   if (d.brands) { const b = $('brand'), v = b.value; if (b.options.length !== d.brands.length + 1) { b.replaceChildren(new Option('All brands', ''), ...d.brands.map((x) => new Option(x, x))); b.value = v; } }
+  if (d.views) $('views').replaceChildren(...Object.entries(VIEWS).map(([v, label]) => { const n = v ? d.views[v] : Object.values(d.views).reduce((a, b) => a + b, 0), b = el('button', '', label, el('span', '', String(n))); b.type = 'button'; b.setAttribute('aria-pressed', String(v === view)); b.onclick = () => { view = v; $('rows').scrollTop = 0; list().catch(fail); }; return b; }));
+  $('views').hidden = tab !== 'chats';
+  const on = FILTERS.filter((k) => !$(k).hidden && $(k).value && $(k).value !== 'pilot').length; $('more').textContent = on ? `Filters (${on})` : 'Filters';
   const top = $('rows').scrollTop;
   $('rows').replaceChildren(...d.rows.map((r) => {
-    const tags = tab === 'chats' ? [el('span', 'tag ' + (TONE[r.status] ?? ''), NAMES.status[r.status]), r.outcome ? el('span', 'tag ' + (RESCUED.includes(r.outcome) ? 'good' : ''), NAMES.outcome[r.outcome]) : null, r.disputed ? el('span', 'tag warn', 'Disputes the courier') : null, r.source !== 'live' ? el('span', 'tag', NAMES.source[r.source]) : null] : [el('span', 'tag', NAMES.reason[r.reason])];
-    const b = el('button', 'row', el('div', 'top', el('b', '', r.name), el('time', '', ago(r.at ?? r.attemptedAt))), el('small', '', `${r.awb} · ${r.brand}${r.lang ? ' · ' + NAMES.lang[r.lang] : ''}`), el('small', '', r.last ?? r.remark), ...tags);
+    const tags = tab === 'chats' ? [view === 'urgent' ? el('span', 'tag ' + (r.status === 'human' ? 'info' : 'warn'), r.status === 'human' ? 'With desk' : r.handoffReason ?? 'Needs a person') : el('span', 'tag ' + (TONE[r.status] ?? ''), NAMES.status[r.status]), r.complaint ? el('span', 'tag bad', 'Complaint') : null, r.outcome ? el('span', 'tag ' + (RESCUED.includes(r.outcome) ? 'good' : ''), NAMES.outcome[r.outcome]) : null, r.disputed ? el('span', 'tag warn', 'Disputes the courier') : null, r.source !== 'live' ? el('span', 'tag', NAMES.source[r.source]) : null] : [el('span', 'tag', NAMES.reason[r.reason])];
+    const b = el('button', 'row', el('div', 'top', el('b', '', r.name), el('time', '', ago(r.at ?? r.attemptedAt))), el('small', '', `${r.awb} · ${r.brand}${r.lang ? ' · ' + NAMES.lang[r.lang] : ''}`), el('small', 'last', view === 'urgent' && r.last ? '“' + r.last + '”' : r.last ?? r.remark), ...tags);
     b.type = 'button'; if (r.id && r.id === current) b.setAttribute('aria-current', 'true');
-    b.onclick = async () => { try { fail(); if (r.key) { r.id = (await api('ops/queue/start', { key: r.key })).id; setTab('chats'); } current = r.id; detailKey = ''; await Promise.all([detail(), list()]); } catch (e) { fail(e); } };
+    b.onclick = async () => { try { fail(); if (r.key) { r.id = (await api('ops/queue/start', { key: r.key })).id; setTab('chats'); } current = r.id; report = false; detailKey = ''; document.body.classList.add('reading'); await Promise.all([detail(), list()]); } catch (e) { fail(e); } };
     return b;
   }));
-  if (!d.rows.length) $('rows').append(el('p', 'empty', tab === 'chats' ? 'No conversations match these filters.' : 'No failed deliveries are waiting.'));
+  if (!d.rows.length) $('rows').append(el('p', 'empty', tab === 'chats' ? view === 'urgent' ? 'Nobody is waiting. The agent is handling everyone.' : 'No conversations match these filters.' : 'No failed deliveries are waiting.'));
   $('rows').scrollTop = top;
 }
 async function detail() {
@@ -90,13 +115,15 @@ async function detail() {
   const s = c.shipment, act = (name, body = {}) => async () => { fail(); await api(`ops/conversations/${c.id}/${name}`, body); detailKey = ''; await refresh(); };
   const chat = el('a', '', 'Customer view'); chat.href = c.chatUrl; chat.target = '_blank';
   const live = ['waiting', 'active', 'confirming', 'awaiting_slot'].includes(c.status);
-  const acts = el('div', 'acts', chat, live && !c.reminderSent ? btn('Send reminder', act('remind')) : null, live || c.status === 'needs_human' ? btn('Call', act('call')) : null,
+  const acts = el('div', 'acts', chat, live && !c.reminderSent ? btn('Send reminder', act('remind')) : null, (live || c.status === 'needs_human') && !c.noCalls ? btn('Call', act('call')) : null,
     c.status === 'human' ? btn('Return to agent', act('release')) : c.status !== 'opted_out' ? btn('Take over', act('take'), 'primary') : null);
-  const head = el('div', 'head', el('h2', '', s.name), el('span', 'tag ' + (TONE[c.status] ?? ''), NAMES.status[c.status]), c.outcome ? el('span', 'tag ' + (RESCUED.includes(c.outcome) ? 'good' : ''), NAMES.outcome[c.outcome]) : null, c.handoffReason && c.status === 'needs_human' ? el('span', '', c.handoffReason) : null, acts);
+  const back = btn('Back', home, 'back');
+  const head = el('div', 'head', back, el('h2', '', s.name), el('span', 'tag ' + (TONE[c.status] ?? ''), NAMES.status[c.status]), c.outcome ? el('span', 'tag ' + (RESCUED.includes(c.outcome) ? 'good' : ''), NAMES.outcome[c.outcome]) : null, acts);
+  const why = ['needs_human', 'human'].includes(c.status) && c.handoffReason ? el('div', 'why-now', el('b', '', c.handoffReason), [c.wanted && `Asked for ${new Date(c.wanted).toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' })}.`, c.noCalls && 'Does not want phone calls.', c.request && `Request: ${REQUESTS[c.request]}.`].filter(Boolean).join(' ')) : null;
   const thread = el('div', 'thread', ...c.messages.map((m) => el('div', 'msg ' + m.from, m.text, el('small', '', `${{ customer: s.name, agent: 'Agent', human: 'Desk' }[m.from]}${m.via ? ' (voice)' : ''} · ${clock(m.at)}`))));
   const dl = el('dl'); const row = (k, v) => v && dl.append(el('dt', '', k), el('dd', '', v));
   row('AWB', s.awb); row('Brand', c.brand); row('Item', `${s.item}, ₹${s.amount}`); row('Payment', s.paymentMode); row('Phone', s.phone); row('Address', [s.address.line1, s.address.landmark, s.address.city, s.address.pincode].filter(Boolean).join(', '));
-  row('Failure', `${NAMES.reason[c.reason]}: ${s.remark}`); row('Customer says', c.account && `${NAMES.account[c.account.verdict]}${c.account.claims.length ? ': ' + c.account.claims.map((x) => NAMES.claim[x]).join(', ') : ''}`); row('Courier called or came', c.visit && { yes: 'Yes', no: 'No', unsure: 'Not sure' }[c.visit.answer]); row('Attempt', `${s.attemptNo}, ${clock(s.attemptedAt)}`); row('Language', NAMES.lang[c.lang]); row('Next slot', s.applied.booking && `${s.applied.booking.date}, ${s.applied.booking.slot}`); row('Cost', '₹' + c.costInr.toFixed(2)); row('Voice call', c.voice !== 'none' && c.voice);
+  row('Failure', `${NAMES.reason[c.reason]}: ${s.remark}`); row('Customer says', c.account && `${NAMES.account[c.account.verdict]}${c.account.claims.length ? ': ' + c.account.claims.map((x) => NAMES.claim[x]).join(', ') : ''}`); row('Courier called or came', c.visit && { yes: 'Yes', no: 'No', unsure: 'Not sure' }[c.visit.answer]); row('Attempt', `${s.attemptNo}, ${clock(s.attemptedAt)}`); row('Request', c.request && REQUESTS[c.request]); row('Phone calls', c.noCalls && 'Asked us not to call'); row('Language', NAMES.lang[c.lang]); row('Next slot', s.applied.booking && `${s.applied.booking.date}, ${s.applied.booking.slot}`); row('Cost', '₹' + c.costInr.toFixed(2)); row('Voice call', c.voice !== 'none' && c.voice);
   const tms = el('div');
   const check = btn('Compare with TMS', async () => { const t = await api(`ops/conversations/${c.id}/tms`); const l = el('ol'); for (const e of t.timeline ?? []) l.append(el('li', 'tms', el('b', '', e.event), e.detail, el('div', '', el('small', '', clock(e.at))))); tms.replaceChildren(el('p', '', `TMS status: ${t.status}${t.next_attempt ? `, next attempt ${t.next_attempt.date} ${t.next_attempt.slot}` : ''}`), l); });
   const ol = el('ol'); for (const e of [...s.timeline].reverse()) ol.append(el('li', e.actor === 'tms' || /SCHEDULED|UPDATED|LINK_SENT|RTO_|OPTED/.test(e.type) ? 'tms' : '', el('b', '', e.type.replaceAll('_', ' ').toLowerCase().replace(/^./, (x) => x.toUpperCase())), e.detail, el('div', '', el('small', '', `${clock(e.at)} · ${e.actor}`))));
@@ -108,16 +135,22 @@ async function detail() {
     const when = el('select', '', ...c.slots.map((x, i) => new Option(new Date(x.date).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }) + ', ' + x.slot, i)));
     when.setAttribute('aria-label', 'Delivery slot');
     compose.append(f, el('form', '', when, btn('Book re-attempt', () => act('outcome', { type: 'reattempt', ...c.slots[when.value] })()), btn('Switch to prepaid', act('outcome', { type: 'prepaid' })), btn('Confirm return', async () => { if (confirm('Return this order to the brand?')) await act('outcome', { type: 'rto' })(); }, 'danger')));
+    const field = (name, label, value, size) => { const i = el('input'); i.name = name; i.value = value ?? ''; i.placeholder = label; i.setAttribute('aria-label', label); if (size) i.style.flex = size; return i; };
+    const a = el('form', '', field('line1', 'House number and street', s.address.line1, '3 1 180px'), field('landmark', 'Landmark', s.address.landmark, '1 1 110px'), field('pincode', 'Pincode', s.address.pincode, '0 1 90px'), el('button', '', 'Save address'));
+    a.onsubmit = async (e) => { e.preventDefault(); try { await act('outcome', { type: 'address', line1: a.line1.value, landmark: a.landmark.value, pincode: a.pincode.value })(); } catch (x) { fail(x); } };
+    compose.append(el('details', '', el('summary', '', 'Correct the address'), a));
   } else compose.append(el('p', '', c.status === 'opted_out' ? 'This customer opted out. Nobody can message them.' : 'The agent is handling this. Take over to reply yourself.'));
   const same = $('detail').dataset.id === c.id, draft = same ? $('detail').querySelector('.compose input')?.value : '';
-  $('detail').replaceChildren(head, thread, side, compose); $('detail').dataset.id = c.id; thread.scrollTop = thread.scrollHeight;
+  const open = same && $('detail').querySelector('details')?.open;
+  $('detail').replaceChildren(...[head, why, thread, side, compose].filter(Boolean)); if (open && compose.querySelector('details')) compose.querySelector('details').open = true; $('detail').dataset.id = c.id; thread.scrollTop = thread.scrollHeight; if (!same && matchMedia('(max-width:760px)').matches) thread.lastChild?.scrollIntoView({ block: 'end' });
   const box = compose.querySelector('input'); if (box && draft && c.messages.at(-1)?.text !== draft) box.value = draft;
 }
 function setTab(t) { tab = t; document.querySelectorAll('nav button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.tab === t))); for (const k of ['status', 'lang', 'outcome', 'account', 'source']) $(k).hidden = t !== 'chats'; }
-document.querySelectorAll('nav button').forEach((b) => { b.onclick = () => { setTab(b.dataset.tab); list().catch(fail); }; });
+document.querySelectorAll('nav button').forEach((b) => { b.onclick = () => { setTab(b.dataset.tab); home(); list().catch(fail); }; });
 for (const [k, label] of [['status', 'Any status'], ['reason', 'Any reason'], ['lang', 'Any language'], ['outcome', 'Any outcome'], ['account', 'Any account']]) $(k).append(new Option(label, ''), ...Object.entries(NAMES[k]).map(([v, t]) => new Option(t, v)));
 $('brand').append(new Option('All brands', '')); $('source').append(...Object.entries(NAMES.source).map(([v, t]) => new Option(t, v)));
-let typing; $('filters').addEventListener('input', () => { clearTimeout(typing); typing = setTimeout(() => refresh().catch(fail), 200); });
+$('more').onclick = () => { const f = $('filters'); f.hidden = !f.hidden; $('more').setAttribute('aria-expanded', String(!f.hidden)); };
+let typing; $('list').addEventListener('input', () => { clearTimeout(typing); typing = setTimeout(() => refresh().catch(fail), 200); });
 $('sim').onclick = async () => { try { fail(); await api('ops/simulate', {}); } catch (e) { fail(e); } };
 const refresh = () => Promise.all([metrics(), list(), detail()]);
 let timer;

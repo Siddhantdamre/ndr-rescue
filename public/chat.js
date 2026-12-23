@@ -19,11 +19,24 @@ function draw(extra) {
   if (state.optedOut) log.append(el('div', 'note', 'You opted out. No more messages will be sent.'));
   log.scrollTop = log.scrollHeight;
 }
+/** One-tap replies for the open question. The server decides which ones make sense and reads a tap like typed text. */
+function drawQuick() {
+  const list = sending || !state.choices ? [] : state.choices, key = JSON.stringify([state.messages.length, list]); if ($('quick').dataset.key === key) return; $('quick').dataset.key = key;
+  $('quick').replaceChildren(...list.map((x) => { const b = el('button', '', x.label); b.type = 'button'; b.lang = state.lang === 'hinglish' ? 'hi-Latn' : state.lang; b.onclick = () => { if (!sending) send(x.text); }; return b; })); $('quick').hidden = !list.length;
+  $('log').scrollTop = $('log').scrollHeight;
+}
+function drawOrder() {
+  const o = state.order, box = $('order'), key = JSON.stringify([o, state.booking, state.lang]); if (box.dataset.key === key) return; box.dataset.key = key; box.hidden = false;
+  const what = el('div'); what.append(el('b', '', o.item), el('small', '', `${o.awb} · ₹${o.amount}${o.cod ? ' cash on delivery' : ' online'}`)); box.replaceChildren(what);
+  if (state.booking) { const w = el('div', 'when'); w.append(el('small', '', 'Coming'), el('b', '', new Date(state.booking.date).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }) + ', ' + state.booking.slot)); box.append(w); }
+}
+const UI = { en: ['Type a message', 'Send'], hinglish: ['Message likhiye', 'Bhejiye'], hi: ['मैसेज लिखिए', 'भेजिए'], ta: ['செய்தியை எழுதுங்கள்', 'அனுப்பு'] };
+function words() { const [hint, go] = UI[state.lang]; if ($('t').placeholder === hint) return; $('t').placeholder = hint; $('t').setAttribute('aria-label', hint); $('f').querySelector('button').textContent = go; }
 async function refresh() {
   if (sending) return;
   try {
     const next = await req(); if (sending) return; state = next;
-    $('brand').textContent = state.brand + ' × Dellivery'; $('state').textContent = state.withDesk ? 'Support team member' : 'Delivery assistant'; $('call').hidden = state.optedOut; draw();
+    $('brand').textContent = state.brand + ' × Dellivery'; $('state').textContent = state.withDesk ? 'Support team member' : 'Delivery assistant'; $('call').hidden = state.optedOut; draw(); drawOrder(); drawQuick(); words();
     // Inside the 3D page, tell the street what the server now holds.
     if (parent !== window) parent.postMessage({ ndr: { status: state.status, outcome: state.outcome, booking: state.booking, disputed: state.disputed } }, location.origin);
     if (state.voice === 'ringing' && !$('ring').open) incoming();
@@ -31,7 +44,7 @@ async function refresh() {
   } catch (e) { if (!state) { $('err').textContent = e.message; $('f').hidden = true; } }
 }
 async function send(text, voice) {
-  sending = true; $('err').textContent = ''; draw(text);
+  sending = true; $('err').textContent = ''; draw(text); drawQuick();
   try { return (await req('', { text, voice })).replies; }
   catch (e) { $('err').textContent = e.message || 'Not sent. Please try again.'; if (!voice) $('t').value = text; return []; }
   finally { sending = false; shown = ''; await refresh(); }

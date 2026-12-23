@@ -1,0 +1,39 @@
+import { bookableDates, bookableSlots, SLOT_NAMES } from './dates.ts';
+import { dayName, say } from './replies.ts';
+import type { Conversation, Lang, Shipment } from './types.ts';
+
+/**
+ * One-tap replies for the question that is open right now. A tap sends plain text, read exactly like typed text, so a
+ * button can never do something the conversation could not. tests/situations.test.ts taps through all of them.
+ */
+export interface Choice { label: string; text: string }
+const W: Record<'yes' | 'change' | 'online' | 'again' | 'back' | 'keep' | 'later' | 'came' | 'none' | 'unsure' | 'same' | 'noLandmark', Record<Lang, string>> = {
+  yes: { en: 'Yes', hinglish: 'Haan', hi: 'हाँ', ta: 'ஆம்' },
+  change: { en: 'Change', hinglish: 'Badalna hai', hi: 'बदलना है', ta: 'மாற்ற வேண்டும்' },
+  keep: { en: 'No, deliver it', hinglish: 'Nahi, deliver karo', hi: 'नहीं, डिलीवर करो', ta: 'இல்லை, கொண்டு வாங்க' },
+  online: { en: 'Pay online', hinglish: 'Online pay karunga', hi: 'ऑनलाइन भुगतान', ta: 'ஆன்லைனில் செலுத்துகிறேன்' },
+  again: { en: 'Deliver again', hinglish: 'Dobara bhejo', hi: 'दोबारा भेजिए', ta: 'மீண்டும் அனுப்புங்கள்' },
+  back: { en: 'Return it', hinglish: 'Return karo', hi: 'वापस ले जाइए', ta: 'திருப்பி அனுப்புங்கள்' },
+  later: { en: 'Later', hinglish: 'Baad mein', hi: 'बाद में', ta: 'பிறகு' },
+  came: { en: 'Yes', hinglish: 'Haan', hi: 'हाँ', ta: 'ஆம்' }, none: { en: 'No', hinglish: 'Nahi', hi: 'नहीं', ta: 'இல்லை' }, unsure: { en: 'Not sure', hinglish: 'Pata nahi', hi: 'पता नहीं', ta: 'தெரியவில்லை' },
+  same: { en: 'Address is correct', hinglish: 'Address sahi hai', hi: 'पता सही है', ta: 'முகவரி சரி' },
+  noLandmark: { en: 'No landmark', hinglish: 'Koi landmark nahi', hi: 'कोई लैंडमार्क नहीं', ta: 'இல்லை' },
+};
+
+export function choices(c: Conversation, s: Shipment, now: Date, needsAddress: boolean): Choice[] {
+  const l = c.lang, w = (k: keyof typeof W, text = W[k][l]): Choice => ({ label: W[k][l], text });
+  if (['opted_out', 'human', 'needs_human', 'syncing'].includes(c.status) || c.messages.at(-1)?.from === 'customer') return [];
+  if (c.pending) return c.pending.rto ? [w('yes'), w('keep')] : [w('yes'), w('change')];
+  if (c.visit?.asked && c.visit.answer === null && ['resolved', 'closed'].includes(c.status)) return [w('came', '1'), w('none', '2'), w('unsure', '3')];
+  if (['resolved', 'closed'].includes(c.status)) return [];
+  const d = c.draft;
+  if (needsAddress) {
+    if (d.line1 && d.pincode && d.landmarkAsked && !d.landmark) return [w('noLandmark')];
+    return s.reason === 'ADDRESS_ISSUE' && !d.line1 && !d.landmark && !d.pincode && !d.newAddress ? [w('same')] : [];
+  }
+  if (d.date) return bookableSlots(now).filter((b) => b.date === d.date).map((b) => ({ label: SLOT_NAMES[l][b.slot], text: SLOT_NAMES[l][b.slot] }));
+  const last = c.messages.at(-1)?.text ?? '';
+  if (s.reason === 'CUSTOMER_REFUSED' && !d.slot && (c.status === 'waiting' || last.includes(say('ask_redeliver_or_return', l)))) return [w('again'), w('back')];
+  const days = (d.slot ? bookableSlots(now).filter((b) => b.slot === d.slot).map((b) => b.date) : bookableDates(now)).map((x) => ({ label: dayName(x, now, l), text: dayName(x, now, l) }));
+  return [...(s.reason === 'COD_NOT_READY' && !s.applied.prepaid && d.prepaid !== false ? [w('online')] : []), ...days, ...(c.laterOffered ? [w('later')] : [])];
+}

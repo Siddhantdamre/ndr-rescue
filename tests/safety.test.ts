@@ -85,7 +85,7 @@ test('Sundays and passed slots are refused with alternatives', async () => {
   const friday = new Date('2026-12-25T13:00:00Z'); // 18:30 IST
   const svc = new Service({ store: new Store({}), tms: { base: tms.base }, now: () => friday, llm: null }); await svc.store.init();
   const c = (await svc.startEval(tms.add('CUSTOMER_NOT_REACHABLE'), 'k'))!;
-  assert.match((await svc.agent.receive(c.id, 'day after tomorrow morning'))[0].text, /Sundays.*Saturday, 26 December \/ Monday, 28 December/s);
+  assert.match((await svc.agent.receive(c.id, 'day after tomorrow morning'))[0].text, /Sundays.*today \/ tomorrow \/ Monday, 28 December/s);
   assert.match((await svc.agent.receive(c.id, 'today morning'))[0].text, /no longer available/);
 });
 test('tenant keys are encrypted at rest', () => { const s = seal('tms_secret'); assert.ok(!s.includes('tms_')); assert.equal(open(s), 'tms_secret'); });
