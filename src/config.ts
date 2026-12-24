@@ -5,6 +5,16 @@ const env = process.env;
 const num = (name: string, fallback: number) => (env[name] ? Number(env[name]) : fallback);
 const flag = (name: string, fallback: boolean) => (env[name] === undefined || env[name] === '' ? fallback : ['1', 'true', 'yes'].includes(env[name]!.toLowerCase()));
 
+/** Hosts often offer the address inside a command (psql 'postgresql://...') or in quotes. Take the address out of it. Errors never repeat the value: it holds a password. */
+export function databaseUrl(raw = ''): string {
+  if (!raw.trim()) return '';
+  const url = /postgres(?:ql)?:\/\/[^\s'"`]+/i.exec(raw)?.[0];
+  if (!url) throw new Error('DATABASE_URL has no address starting with postgresql:// in it. Copy the whole connection string from the database host.');
+  if (/:(?:\*|%2A|•)+@/i.test(url)) throw new Error('DATABASE_URL has a hidden password (****). Choose "Show password" before copying the connection string.');
+  if (!/^[^/]+\/\/[^/@]+@[^/@]+/.test(url)) throw new Error('DATABASE_URL is cut short. Copy the whole connection string from the database host.');
+  return url;
+}
+
 export const config = {
   port: num('PORT', 8080),
   publicUrl: (env.PUBLIC_URL || env.RENDER_EXTERNAL_URL || '').replace(/\/$/, ''),
@@ -14,7 +24,7 @@ export const config = {
   tmsBase: (env.TMS_BASE_URL || 'https://d2fx6o52qv8n2b.cloudfront.net').replace(/\/$/, ''),
   tmsKey: env.TMS_API_KEY || '',
   evalHooks: flag('EVAL_HOOKS', false),
-  databaseUrl: env.DATABASE_URL || '',
+  databaseUrl: databaseUrl(env.DATABASE_URL),
   sqlitePath: env.SQLITE_PATH || 'data/ndr.db',
   worker: flag('WORKER', true),
   pollSeconds: num('POLL_SECONDS', 60),
