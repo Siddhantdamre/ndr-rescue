@@ -27,9 +27,15 @@ function drawQuick() {
 }
 function drawOrder() {
   const o = state.order, box = $('order'), key = JSON.stringify([o, state.booking, state.lang]); if (box.dataset.key === key) return; box.dataset.key = key; box.hidden = false;
-  const what = el('div'); what.append(el('b', '', o.item), el('small', '', `${o.awb} · ₹${o.amount}${o.cod ? ' cash on delivery' : ' online'}`)); box.replaceChildren(what);
-  if (state.booking) { const w = el('div', 'when'); w.append(el('small', '', 'Coming'), el('b', '', new Date(state.booking.date).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }) + ', ' + state.booking.slot)); box.append(w); }
+  const what = el('div'); what.append(el('b', '', o.item), el('small', '', `${o.awb} · ₹${o.amount}${' ' + CARD[state.lang][o.cod ? 'cod' : 'paid']}`)); box.replaceChildren(what);
+  if (state.booking) { const w = el('div', 'when'); w.append(el('small', '', CARD[state.lang].coming), el('b', '', new Date(state.booking.date).toLocaleDateString({ hi: 'hi-IN', ta: 'ta-IN' }[state.lang] ?? 'en-IN', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }) + ', ' + (CARD[state.lang][state.booking.slot] ?? state.booking.slot))); box.append(w); }
 }
+const CARD = {
+  en: { cod: 'cash on delivery', paid: 'online', coming: 'Coming', morning: 'morning', afternoon: 'afternoon', evening: 'evening' },
+  hinglish: { cod: 'cash on delivery', paid: 'online', coming: 'Delivery', morning: 'subah', afternoon: 'dopahar', evening: 'shaam' },
+  hi: { cod: 'कैश ऑन डिलीवरी', paid: 'ऑनलाइन', coming: 'डिलीवरी', morning: 'सुबह', afternoon: 'दोपहर', evening: 'शाम' },
+  ta: { cod: 'கேஷ் ஆன் டெலிவரி', paid: 'ஆன்லைன்', coming: 'டெலிவரி', morning: 'காலை', afternoon: 'மதியம்', evening: 'மாலை' },
+};
 const UI = { en: ['Type a message', 'Send'], hinglish: ['Message likhiye', 'Bhejiye'], hi: ['मैसेज लिखिए', 'भेजिए'], ta: ['செய்தியை எழுதுங்கள்', 'அனுப்பு'] };
 function words() { const [hint, go] = UI[state.lang]; if ($('t').placeholder === hint) return; $('t').placeholder = hint; $('t').setAttribute('aria-label', hint); $('f').querySelector('button').textContent = go; }
 async function refresh() {
