@@ -32,10 +32,12 @@ flowchart LR
 
 1. The message joins that conversation's queue. Messages for one conversation run one at a time.
 2. `nlu.ts` reads it with local rules: intent, date, slot, address, language.
+   `situations.ts` reads the rest of what people say: "is this a scam?", "leave it with the guard", "your man asked for ₹50 extra", "not now". Each gets a fixed honest answer, a note to the courier, or a person. None of them can cause a TMS write by itself.
 3. If the rules find nothing, and a key is set, and the text holds no address, `llm.ts` asks a model for a label. The input is masked. The output is a label, a date and a slot, never a sentence.
 4. `agent.ts` decides. A complete outcome is read back to the customer as a summary.
 5. On a yes, `outbox.ts` stores the intent and its idempotency key, then calls the TMS.
-6. The reply says "done" only if the TMS accepted the write.
+6. `choices.ts` offers one-tap replies for the open question. A tap sends plain text through the same path, so a button can do nothing that typing cannot. The eval hooks do not return them.
+7. The reply says "done" only if the TMS accepted the write.
 
 ## The second witness
 

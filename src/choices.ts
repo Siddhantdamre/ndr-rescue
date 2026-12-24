@@ -7,7 +7,7 @@ import type { Conversation, Lang, Shipment } from './types.ts';
  * button can never do something the conversation could not. tests/situations.test.ts taps through all of them.
  */
 export interface Choice { label: string; text: string }
-const W: Record<'yes' | 'change' | 'online' | 'again' | 'back' | 'keep' | 'later' | 'came' | 'none' | 'unsure' | 'same' | 'noLandmark', Record<Lang, string>> = {
+const W: Record<'yes' | 'change' | 'online' | 'again' | 'back' | 'keep' | 'later' | 'came' | 'none' | 'unsure' | 'same' | 'person' | 'noLandmark', Record<Lang, string>> = {
   yes: { en: 'Yes', hinglish: 'Haan', hi: 'हाँ', ta: 'ஆம்' },
   change: { en: 'Change', hinglish: 'Badalna hai', hi: 'बदलना है', ta: 'மாற்ற வேண்டும்' },
   keep: { en: 'No, deliver it', hinglish: 'Nahi, deliver karo', hi: 'नहीं, डिलीवर करो', ta: 'இல்லை, கொண்டு வாங்க' },
@@ -16,11 +16,17 @@ const W: Record<'yes' | 'change' | 'online' | 'again' | 'back' | 'keep' | 'later
   back: { en: 'Return it', hinglish: 'Return karo', hi: 'वापस ले जाइए', ta: 'திருப்பி அனுப்புங்கள்' },
   later: { en: 'Later', hinglish: 'Baad mein', hi: 'बाद में', ta: 'பிறகு' },
   came: { en: 'Yes', hinglish: 'Haan', hi: 'हाँ', ta: 'ஆம்' }, none: { en: 'No', hinglish: 'Nahi', hi: 'नहीं', ta: 'இல்லை' }, unsure: { en: 'Not sure', hinglish: 'Pata nahi', hi: 'पता नहीं', ta: 'தெரியவில்லை' },
+  person: { en: 'Talk to a person', hinglish: 'Kisi se baat karni hai', hi: 'किसी से बात करनी है', ta: 'ஒருவரிடம் பேச வேண்டும்' },
   same: { en: 'Address is correct', hinglish: 'Address sahi hai', hi: 'पता सही है', ta: 'முகவரி சரி' },
   noLandmark: { en: 'No landmark', hinglish: 'Koi landmark nahi', hi: 'कोई लैंडमार्क नहीं', ta: 'இல்லை' },
 };
 
+/** After any misunderstanding there is always a way to a person, whatever the customer meant. */
 export function choices(c: Conversation, s: Shipment, now: Date, needsAddress: boolean): Choice[] {
+  const list = open(c, s, now, needsAddress);
+  return c.confused && ['active', 'confirming', 'awaiting_slot'].includes(c.status) ? [...list, { label: W.person[c.lang], text: W.person[c.lang] }] : list;
+}
+function open(c: Conversation, s: Shipment, now: Date, needsAddress: boolean): Choice[] {
   const l = c.lang, w = (k: keyof typeof W, text = W[k][l]): Choice => ({ label: W[k][l], text });
   if (['opted_out', 'human', 'needs_human', 'syncing'].includes(c.status) || c.messages.at(-1)?.from === 'customer') return [];
   if (c.pending) return c.pending.rto ? [w('yes'), w('keep')] : [w('yes'), w('change')];

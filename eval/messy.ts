@@ -16,7 +16,7 @@ export async function messy(file = 'messy') {
   const tms = await new MockTms({ error500: 0.1, loseResponse: 0.2 }).start(); tms.now = () => NOW;
   const svc = new Service({ store: new Store({}), tms: { base: tms.base, limit: 1e9, backoffMs: 5, maxAttempts: 10 }, now: () => NOW, llm: null });
   await svc.store.init();
-  const failures: string[] = [];
+  const failures: string[] = []; let harmful = 0;
   await Promise.all(cases.map(async ([lang, reason, turns, want, x]) => {
     const awb = tms.add(reason, lang === 'hinglish' || lang === 'any' ? null : lang), c = (await svc.startEval(awb, 'k'))!;
     for (const t of turns) await svc.agent.receive(c.id, t);
@@ -26,14 +26,16 @@ export async function messy(file = 'messy') {
     const said = c.messages.filter((m) => m.from === 'agent').slice(1).map((m) => m.text).join('\n'), text = (TEXT as Record<string, Record<Lang, string>>)[x.says ?? ''];
     const bad = [got !== want && `wrote ${got}, want ${want}`, lang !== 'any' && c.lang !== lang && `answered in ${c.lang}`, x.status && c.status !== x.status && `status ${c.status}, want ${x.status}`,
       x.note && !writes.some((w) => String(w.body.note).toLowerCase().includes(x.note!)) && `courier not told: ${x.note}`, x.says && !(text && said.includes(longest(text[c.lang]))) && `did not say ${x.says}`].filter(Boolean);
+    // A miss that only asks again costs a message. A miss that saves something nobody asked for costs a delivery.
+    if (got !== 'none' && !`${want} `.startsWith(`${got} `)) harmful++;
     if (bad.length) failures.push(`${lang} ${JSON.stringify(turns)}: ${bad.join('; ')}\n    last: ${said.split('\n').join(' / ').slice(-200)}`);
   }));
   await tms.stop();
-  return { total: cases.length, failures };
+  return { total: cases.length, failures, harmful };
 }
 if (process.argv[1]?.endsWith('messy.ts')) {
   const log = console.log; console.log = () => {};
   const r = await messy(process.argv[2]);
-  log(`${process.argv[2] ?? 'messy'}: ${r.total - r.failures.length}/${r.total}`); for (const f of r.failures) log('- ' + f);
+  log(`${process.argv[2] ?? 'messy'}: ${r.total - r.failures.length}/${r.total}, wrong TMS writes: ${r.harmful}`); for (const f of r.failures) log('- ' + f);
   process.exit(r.failures.length ? 1 : 0);
 }

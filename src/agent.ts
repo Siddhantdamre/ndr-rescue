@@ -13,6 +13,8 @@ import { recordAccount, saysNobodyCame, statement, visitAnswer } from './witness
 import type { Address, Booking, Conversation, Lang, Message, Outcome, Pending, Shipment } from './types.ts';
 
 const id = (n = 9) => randomBytes(n).toString('base64url');
+/** A question the rules cannot place deserves "I cannot answer that", not "I did not understand". */
+const QUESTION = /\?\s*$|^\W*(?:can|could|will|would|do|does|did|is|are|what|when|why|how|which|who|kya|kyu\w*|kaise|kab|kaun\w*|क्या|क्यों|कैसे|कब|कौन|என்ன|எப்படி|ஏன்|எப்போ\S*)(?![\p{L}\p{M}])/iu;
 const MAX_CONFUSED = 3, MAX_RESCHEDULES = 2, MAX_PIN_REJECTS = 3;
 
 export interface AgentDeps { store: Store; outbox: Outbox; client: (tenant: string) => TmsClient | null; llm: LlmClient | null; now?: () => Date }
@@ -92,6 +94,7 @@ export class Agent {
     const said = c.pending ? { claims: [], admits: false } : statement(text, s.reason);
     if (said.claims.length) r.understood = true;
     const x = situation(text);
+    if (x.noCalls) said.claims = said.claims.filter((k) => k !== 'no_call'); // "no calls please" is a wish, not a report
     // "Not now" is only a delay when they name no day; a day, or a denial that they asked for a delay, says more.
     if (r.date || r.slot || said.claims.length) x.later = false;
     if (x.ask === 'map' && r.address?.line1 && !/https?:/.test(text)) x.ask = null;
@@ -104,7 +107,7 @@ export class Agent {
       if (x.request || x.noCalls) r.human = false;
       if (x.serious === 'courier') { r.abuse = false; r.discount = false; }
     }
-    if (!r.understood && this.d.llm) r = await assist(this.d.llm, text, r, c, s, now);
+    if (!r.understood && this.d.llm) r = await assist(this.d.llm, text, r, c, s, now, x);
     if (brandConfig(s.brand).languages.includes(r.lang)) c.lang = r.lang;
     const l = c.lang, v = vars(s);
 
@@ -241,7 +244,7 @@ export class Agent {
     }
     if (r.negate) return [this.prompt(c, s, now, r)];
     if (++c.confused >= MAX_CONFUSED) return this.handoff(c, s, r.offTopic ? 'Customer stays off topic' : 'Could not understand the customer');
-    return [say(r.offTopic ? 'redirect' : 'not_understood', l, v) + ' ' + this.prompt(c, s, now, r)];
+    return [say(r.offTopic ? 'redirect' : QUESTION.test(text) ? 'answer_unknown' : 'not_understood', l, v) + ' ' + this.prompt(c, s, now, r)];
   }
 
   choices(c: Conversation) { const s = this.shipmentOf(c); return choices(c, s, this.now(), this.wantsAddress(c, s)); }
@@ -452,7 +455,7 @@ export class Agent {
     return this.exclusive(c.id, async () => {
       if (c.status !== 'human') return;
       const s = this.shipmentOf(c);
-      c.status = s.applied.rto ? 'closed' : s.applied.booking ? 'resolved' : 'active'; c.takenBy = null; c.handoffReason = null;
+      c.status = s.applied.rto ? 'closed' : s.applied.booking ? 'resolved' : s.applied.address || s.applied.prepaid ? 'awaiting_slot' : 'active'; c.takenBy = null; c.handoffReason = null;
       addEvent(this.d.store, s, 'RETURNED_TO_AGENT', '', 'ops');
       this.save(c);
     });

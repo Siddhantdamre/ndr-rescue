@@ -18,7 +18,7 @@ Built for India AI Open, Round 2, Forward Deployed Engineer.
    Then pick a failure reason and a language, press **Fail a delivery**, and chat as the customer. This creates a real NDR in the TMS sandbox. If you say that nobody came, the street shows both accounts. When the TMS accepts a slot, the street plays that visit at the booked time of day. A browser without WebGL gets the same form and opens the plain chat.
 2. Open `/ops` to work the desk. **Test login:** `ops@dellivery.test` / `rescue-demo-2026`
 3. Press **Simulate customers** to play eight scripted customers against sandbox shipments. They are labelled "Simulated".
-4. Open a conversation, press **Take over**, reply, book a slot, then press **Compare with TMS**.
+4. Open a conversation, press **Take over**, reply, book a slot or correct the address, then press **Compare with TMS**.
 5. Press **Dispute the courier** in the top row to see where customers contradict the failure reason.
 
 ## Run it
@@ -36,6 +36,7 @@ With no `TMS_API_KEY`, the app creates a sandbox key on first start and remember
 ```sh
 npm test                                   # failures, safety, HTTP, held-out conversations
 npm run eval:public                        # held-out conversations and dispute labels
+npm run eval:messy                         # messy real-world messages (add messy2 or messy3 for the other sets)
 npm run eval                               # the 300 pilot conversations, against a bad mock TMS (see below)
 npm run experiments                        # the paper's experiments; takes several minutes
 npm run load                               # 500 customers, 50 new ones a second
@@ -65,13 +66,23 @@ A reply is returned after any TMS write has finished. After STOP, `messages` is 
 |---|---|
 | 300 pilot conversations, final TMS state | 300 / 300 |
 | Held-out conversations, written separately | 108 / 108 after fixes; 102 / 108 on first run |
+| 187 messy real-world messages: suspicion, anger, "leave it with the guard", "not now", other languages | 187 / 187 after fixes, 0 wrong TMS writes. First run on unseen messages: 49 / 64 and 28 / 50 (see below) |
 | Double bookings with up to 50% of replies lost | 0 of 6,000; without the idempotency key, 19% at 20% lost |
-| Wrong bookings when 10% to 50% of words have a typo | 0.4% to 0.7%, with a customer who says yes to everything |
+| Wrong bookings when 10% to 50% of words have a typo | 0.5% to 0.6%, with a customer who says yes to everything |
 | Customer disputes of the courier's reason, 94 labelled messages | 94 / 94 after fixes; 90 / 94 on first run |
 | Reply time with 50 new customers a second, on a laptop with a mock TMS | 95% within 54 ms; 500 of 500 booked once |
 | Estimated cost per rescued shipment | ₹0.65 with no model calls |
 
-The rules were tuned on the 300 pilot conversations, so that score shows coverage, not generalisation. The held-out first-run score is the fairer guide to new phrasing.
+The rules were tuned on the 300 pilot conversations, so that score shows coverage, not generalisation. The first-run scores are the fairer guide to new phrasing.
+
+The messy messages came in three sets, each written before the rules were changed for it, and all by the same author as the rules. Real customers will differ, so expect the first-run scores, not the final ones:
+
+| Unseen when scored | Agent before this work | Agent on first run | Wrong TMS writes, before → first run → after fixes |
+|---|---|---|---|
+| Set 2 (64) | 27 | 49 | 0 → not counted → 0 |
+| Set 3 (50) | 17 | 28 | 2 → 2 → 0 |
+
+Two labels in set 3 were corrected after its first run: the language of one message, and the landmark wording of one address. A miss usually means the agent asks again. After any misunderstanding the chat offers a "Talk to a person" button, and after three it hands over by itself.
 
 Cost counts every outbound message at ₹0.145, a rate published by a WhatsApp reseller for India from October 2026, not confirmed against Meta's rate card. It excludes desk time and hosting.
 
@@ -92,7 +103,7 @@ Cost counts every outbound message at ₹0.145, a rate published by a WhatsApp r
 | Bonus | Voice call to customers who do not reply | In the web page (Chrome and a microphone), not over the phone network |
 | Optional | Model reader for messages the rules miss | Built and tested with a stub; needs `ANTHROPIC_API_KEY` |
 
-Known limits: one server instance; quiet hours exist but are off until Dellivery picks them (`QUIET_HOURS`); customer data is never deleted automatically; the desk cannot edit an address from the console.
+Known limits: one server instance; quiet hours exist but are off until Dellivery picks them (`QUIET_HOURS`); customer data is never deleted automatically; hand-written rules miss new phrasings, which is what the optional model reader is for; it has only been tested with a stub.
 
 ## AI usage log
 

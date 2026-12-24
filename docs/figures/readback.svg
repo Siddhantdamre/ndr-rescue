@@ -18,21 +18,21 @@
 <text x="542.0" y="348.0" text-anchor="middle" fill="#666" font-size="13" font-weight="400">30%</text>
 <text x="299.0" y="370.0" text-anchor="middle" fill="#666" font-size="13" font-weight="400">Messages the agent misreads</text>
 <polyline fill="none" stroke="#257de0" stroke-width="2" points="64.0,328.0 76.0,322.9 87.9,317.9 99.8,312.8 111.8,307.8 123.8,302.7 135.7,297.6 147.7,292.6 159.6,287.5 171.5,282.4 183.5,277.4 195.4,272.3 207.4,267.3 219.3,262.2 231.3,257.1 243.3,252.1 255.2,247.0 267.2,241.9 279.1,236.9 291.1,231.8 303.0,226.8 315.0,221.7 326.9,216.6 338.8,211.6 350.8,206.5 362.8,201.4 374.7,196.4 386.6,191.3 398.6,186.2 410.6,181.2 422.5,176.1 434.4,171.1 446.4,166.0 458.4,160.9 470.3,155.9 482.3,150.8 494.2,145.8 506.1,140.7 518.1,135.6 530.0,130.6 542.0,125.5"/>
-<circle cx="143.7" cy="298.8" r="5" fill="#257de0" stroke="#fff" stroke-width="2"/>
-<circle cx="223.3" cy="256.3" r="5" fill="#257de0" stroke="#fff" stroke-width="2"/>
-<circle cx="382.7" cy="205.5" r="5" fill="#257de0" stroke="#fff" stroke-width="2"/>
-<circle cx="542.0" cy="118.5" r="5" fill="#257de0" stroke="#fff" stroke-width="2"/>
+<circle cx="143.7" cy="295.3" r="5" fill="#257de0" stroke="#fff" stroke-width="2"/>
+<circle cx="223.3" cy="259.8" r="5" fill="#257de0" stroke="#fff" stroke-width="2"/>
+<circle cx="382.7" cy="201.4" r="5" fill="#257de0" stroke="#fff" stroke-width="2"/>
+<circle cx="542.0" cy="108.1" r="5" fill="#257de0" stroke="#fff" stroke-width="2"/>
 <text x="554.0" y="129.5" text-anchor="start" fill="#191919" font-size="13" font-weight="400">No read-back</text>
 <polyline fill="none" stroke="#f47230" stroke-width="2" points="64.0,328.0 76.0,325.5 87.9,322.9 99.8,320.3 111.8,317.7 123.8,315.1 135.7,312.5 147.7,309.8 159.6,307.1 171.5,304.4 183.5,301.7 195.4,299.0 207.4,296.2 219.3,293.4 231.3,290.6 243.3,287.8 255.2,284.9 267.2,282.0 279.1,279.1 291.1,276.2 303.0,273.3 315.0,270.3 326.9,267.3 338.8,264.3 350.8,261.2 362.8,258.2 374.7,255.1 386.6,252.0 398.6,248.8 410.6,245.6 422.5,242.4 434.4,239.2 446.4,236.0 458.4,232.7 470.3,229.4 482.3,226.0 494.2,222.7 506.1,219.3 518.1,215.8 530.0,212.4 542.0,208.9"/>
-<circle cx="143.7" cy="312.0" r="5" fill="#f47230" stroke="#fff" stroke-width="2"/>
-<circle cx="223.3" cy="290.4" r="5" fill="#f47230" stroke="#fff" stroke-width="2"/>
-<circle cx="382.7" cy="251.5" r="5" fill="#f47230" stroke="#fff" stroke-width="2"/>
-<circle cx="542.0" cy="194.4" r="5" fill="#f47230" stroke="#fff" stroke-width="2"/>
+<circle cx="143.7" cy="315.5" r="5" fill="#f47230" stroke="#fff" stroke-width="2"/>
+<circle cx="223.3" cy="296.0" r="5" fill="#f47230" stroke="#fff" stroke-width="2"/>
+<circle cx="382.7" cy="252.1" r="5" fill="#f47230" stroke="#fff" stroke-width="2"/>
+<circle cx="542.0" cy="207.6" r="5" fill="#f47230" stroke="#fff" stroke-width="2"/>
 <text x="554.0" y="212.9" text-anchor="start" fill="#191919" font-size="13" font-weight="400">Half notice an error</text>
 <polyline fill="none" stroke="#00b894" stroke-width="2" points="64.0,328.0 76.0,327.5 87.9,327.0 99.8,326.4 111.8,325.9 123.8,325.4 135.7,324.8 147.7,324.3 159.6,323.7 171.5,323.1 183.5,322.6 195.4,322.0 207.4,321.4 219.3,320.8 231.3,320.2 243.3,319.6 255.2,318.9 267.2,318.3 279.1,317.6 291.1,317.0 303.0,316.3 315.0,315.6 326.9,314.9 338.8,314.2 350.8,313.5 362.8,312.8 374.7,312.0 386.6,311.3 398.6,310.5 410.6,309.7 422.5,309.0 434.4,308.2 446.4,307.3 458.4,306.5 470.3,305.7 482.3,304.8 494.2,303.9 506.1,303.0 518.1,302.1 530.0,301.2 542.0,300.3"/>
-<circle cx="143.7" cy="324.5" r="5" fill="#00b894" stroke="#fff" stroke-width="2"/>
+<circle cx="143.7" cy="323.8" r="5" fill="#00b894" stroke="#fff" stroke-width="2"/>
 <circle cx="223.3" cy="318.3" r="5" fill="#00b894" stroke="#fff" stroke-width="2"/>
-<circle cx="382.7" cy="309.2" r="5" fill="#00b894" stroke="#fff" stroke-width="2"/>
-<circle cx="542.0" cy="302.3" r="5" fill="#00b894" stroke="#fff" stroke-width="2"/>
+<circle cx="382.7" cy="314.1" r="5" fill="#00b894" stroke="#fff" stroke-width="2"/>
+<circle cx="542.0" cy="289.0" r="5" fill="#00b894" stroke="#fff" stroke-width="2"/>
 <text x="554.0" y="304.3" text-anchor="start" fill="#191919" font-size="13" font-weight="400">9 in 10 notice</text>
 </svg>

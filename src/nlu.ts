@@ -23,8 +23,8 @@ export const rx = (latin: string, hindi = '', tamil = '') =>
   new RegExp([latin && `${L}(?:${latin})${R}`, hindi && `${L}(?:${fold(hindi)})${R}`, tamil && `${L}(?:${fold(tamil).replace(/்(?=\||\)|$)/g, '')})`].filter(Boolean).join('|'), 'u');
 
 // ---------------------------------------------------------------- language
-const HINGLISH = rx(`haan|han|haa|ji|nahi|nahin|nai|hai|hain|tha|thi|kal|parso|parson|subah|shaam|sham|dopahar|raat|aaj|abhi|bhej|bhejo|bhejna|aao|aana|aa jao|ghar|pe|par|mein|mera|meri|mere|maine|main|mai|mujhe|hum|humko|tum|aap|kya|kyu|kyun|kyon|kab|kahan|kaun|kaise|kitna|kitne|karo|kardo|kar do|karna|karke|chahiye|chaiye|chahie|galat|sahi|theek|thik|bhai|bhaiya|yaar|paas|baad|pehle|wapas|dedo|do na|dunga|lunga|raha|rahe|rahi|bolo|batao|mat|aur|lekin|abhi|jaldi|paisa|paise|bakwas|bekaar|bekar|pagal|chutiya|chutiye|saale|kamine|baje|ka|ki|ke|ko|se|le lo|le jao|nahi|udya|sakali|dupari|sandhyakali|nako|pathva|ye|asli|tumko|karung[ai]|karenge|dungi|denge|lungi|hu|naye|gaye|gaya`);
-const TANGLISH = rx(`naalai\\w*|nalai\\w*|naalaikk?u|nalaikk?u|innaikk?u|inniki|kaalai\\w*|kalaila|maalai\\w*|saayangalam|sayangalam|sayanthiram|madhiyam|mathiyam|venum|vendum|vendam|venda|venaam|venam|aama|aamam|illa|illai|seri|sari|vaanga|vanga|anuppunga|panna|pannunga|enakku|naan|ippo|epdi|enna|mugavari|veetla|konjam|yaaru?|neenga|pann?(?:ren|ringa)|panam|kaasu|katt?iten|katt?itten|eppo|appuram|iruk\\w*|kud(?:unga|uthidunga)`);
+const HINGLISH = rx(`haan|han|haa|ji|nahi|nahin|nai|hai|hain|tha|thi|kal|parso|parson|subah|shaam|sham|dopahar|raat|aaj|abhi|bhej|bhejo|bhejna|aao|aana|aa jao|ghar|pe|par|mein|mera|meri|mere|maine|main|mai|mujhe|hum|humko|tum|aap|kya|kyu|kyun|kyon|kab|kahan|kaun|kaise|kitna|kitne|karo|kardo|kar do|karna|karke|chahiye|chaiye|chahie|galat|sahi|theek|thik|bhai|bhaiya|yaar|paas|baad|pehle|wapas|dedo|do na|dunga|lunga|raha|rahe|rahi|bolo|batao|mat|aur|lekin|abhi|jaldi|paisa|paise|bakwas|bekaar|bekar|pagal|chutiya|chutiye|saale|kamine|baje|ka|ki|ke|ko|se|le lo|le jao|nahi|udya|sakali|dupari|sandhyakali|nako|pathva|ye|asli|tumko|aapko|kisne|maang[ea]?|maange|rupaye|ladk[ea]|hafte|karung[ai]|karenge|dungi|denge|lungi|hu|naye|gaye|gaya`);
+const TANGLISH = rx(`naalai\\w*|nalai\\w*|naalaikk?u|nalaikk?u|innaikk?u|inniki|kaalai\\w*|kalaila|maalai\\w*|saayangalam|sayangalam|sayanthiram|madhiyam|mathiyam|venum|vendum|vendam|venda|venaam|venam|aama|aamam|illa|illai|seri|sari|vaanga|vanga|anuppunga|panna|pannunga|enakku|naan|ippo|epdi|enna|mugavari|veetla|konjam|yaaru|neenga|pann?(?:ren|ringa)|panam|kaasu|katt?iten|katt?itten|eppo|appuram|iruk\\w*|kud(?:unga|uthidunga)`);
 export function detectLang(text: string, current: Lang): Lang {
   const t = norm(text);
   if (/[\u0b80-\u0bff]/.test(t)) return 'ta';
@@ -71,8 +71,10 @@ const NO_ONLINE = rx(`(?:don'?t|do not|dont|not|no|can'?t|cannot|won'?t) (?:want
 const PREPAID = rx(
   `(?:pay|paying|payment|paid)(?: \\S+){0,2} (?:online|digitally|upi|card|gpay|now)|online(?: hi| se| me| mein)? (?:pay\\w*|payment|kar\\w*|dunga|dungi|de)|online|upi(?: \\S+)?|g ?pay|google pay|phone ?pe|paytm|bhim|net ?banking|(?:credit|debit) card|by card|card se|(?:payment|pay|qr|upi) ?(?:link|code)|link (?:bhej\\w*|send|do|de|dedo|anuppu\\w*)|send(?: me)?(?: the| a)? link|prepaid|pre-paid|scan(?:ner)?`,
   `ऑनलाइन|ऑनलाईन|यूपीआई|यूपीआइ|गूगल पे|जीपे|फोनपे|फोन पे|पेटीएम|लिंक|प्रीपेड|कार्ड से`, `ஆன்லைன்|யுபிஐ|யூபிஐ|ஜிபே|கூகுள் பே|போன்பே|பேடிஎம்|லிங்க்|ப்ரீபெய்ட்|கார்டில்`);
+/** "I thought it was prepaid" explains the refusal. It does not ask to pay online. */
+const WAS_PREPAID = rx(`(?:thought|think|assumed|was|laga|socha)(?: \\S+){0,3} (?:prepaid|pre-paid|paid online|paid)`, `(?:लगा|सोचा)(?: \\S+){0,3} (?:प्रीपेड|ऑनलाइन)`);
 const NO_CASH = rx(`(?:no|without|not have|don'?t have|didn'?t have|did not have|dont have|short of|out of)(?: \\S+){0,2} (?:cash|money|change)|cash (?:nahi|nahin|nhi|khatam|ready nahi)(?: \\S+)?|paise nahi(?: \\S+)?|cash illa\\w*|panam illa\\w*`, `(?:नकद|कैश|पैसे|पैसा) (?:तैयार |नहीं|खत्म)(?: \\S+)?`, `பணம் இல்லை|பணம் இல்ல|காசு இல்ல|கேஷ் இல்ல`);
-const HUMAN = rx(`(?:talk|speak|connect|chat)(?: \\S+){0,3} (?:human|person|agent|someone|executive|representative|support|manager|supervisor|team)|human|real person|customer (?:care|support|service)|call me(?: back)?|(?:give|call|phone) (?:me )?a call|(?:kisi|insaan|agent|manager)(?: \\S+)? se baat(?: \\S+)?|baat kar\\w*|call kar\\w*|phone kar\\w*|escalate|complaint|consumer court|legal notice|pesanum|call pannunga`, `(?:किसी|इंसान|एजेंट|मैनेजर)(?: \\S+)? से बात(?: \\S+)?|बात कर\\S+|कॉल कर\\S+|फोन कर\\S+|शिकायत`, `பேச வேண்டும்|பேசணும்|பேசவேண்டும்|கால் பண்ண|அழைக்கவும்|அழையுங்கள்|புகார்|மேலாளர்`);
+const HUMAN = rx(`(?:talk|speak|connect|chat)(?: \\S+){0,3} (?:human|person|agent|someone|executive|representative|support|manager|supervisor|team)|human|agent|real person|customer (?:care|support|service)|call me(?: back)?|(?:give|call|phone) (?:me )?a call|(?:kisi|insaan|agent|manager)(?: \\S+)? se baat(?: \\S+)?|baat kar\\w*|call kar\\w*|phone kar\\w*|escalate|complaint|consumer court|legal notice|pesanum|call pannunga`, `(?:किसी|इंसान|एजेंट|मैनेजर)(?: \\S+)? से बात(?: \\S+)?|बात कर\\S+|कॉल कर\\S+|फोन कर\\S+|शिकायत`, `பேச வேண்டும்|பேசணும்|பேசவேண்டும்|கால் பண்ண|அழைக்கவும்|அழையுங்கள்|புகார்|மேலாளர்`);
 const WRONG_PERSON = rx(`wrong (?:number|person|no)|(?:i am|i'm|im) not (?!(?:there|here|home|in|available|around|free|sure|ready|able|well|ok|okay|interested|happy|busy|satisfied|going|coming)$)\\[?\\w+\\]?$|galat number|kisi aur ka number|who is this order for|thappana number`, `गलत नंबर|रॉन्ग नंबर`, `தவறான எண்|ராங் நம்பர்|தப்பான நம்பர்`);
 const ALREADY = rx(`already (?:paid|received|got|delivered|picked)|(?:have|has been|was) (?:received|delivered)|i (?:have )?paid|(?:mil|aa) (?:gaya|chuka|gayi)(?: hai)?|payment (?:ho gaya|kar diya|done)|pay kar (?:diya|chuka)|kidaichiduchu|vandhuruchu`, `मिल (?:गया|चुका|गई)(?: है)?|भुगतान (?:हो गया|कर दिया)|पेमेंट (?:हो गया|कर दिया)`, `கிடைத்துவிட்டது|கிடைச்சிருச்சு|வந்துவிட்டது|பணம் கட்டிவிட்டேன்|செலுத்திவிட்டேன்`);
 const ASK_AMOUNT = rx(`how much|what(?:'s| is) the (?:amount|price|total|cost)|(?:kitna|kitne|kitni)(?! ba+[jr])(?: \\S+){0,3}|amount (?:kya|kitna)|evlo|evvalavu`, `कितना|कितने(?! बजे)|कितनी(?! बार)`, `எவ்வளவு|எத்தனை ரூபாய்`);
@@ -148,7 +150,8 @@ function findSlots(c: string, homeLate = false): Slot[] {
   const found = SLOT_RX.filter(([r]) => r.test(text)).map(([, s]) => s);
   if (found.length) return found;
   const t = text.match(new RegExp(`(?<![\\d/.-])(\\d{1,2})(?::(\\d{2})|\\.(\\d{2}))? ?(am|pm|a\\.m|p\\.m|baje|bje|o'?clock|mani|${norm('बजे')}|${norm('மணி')})`, 'u'))
-    ?? text.match(/(?:after|before|by|around|post|at|till|until) (\d{1,2})(?::(\d{2}))?()()(?![\d%/]| ?(?:days?|din|st|nd|rd|th|dec|jan))/);
+    ?? text.match(/(?:after|before|by|around|post|at|till|until) (\d{1,2})(?::(\d{2}))?()()(?![\d%/]| ?(?:days?|din|st|nd|rd|th|dec|jan))/)
+    ?? text.match(/(?<![\d/.-])(\d{1,2})(?::(\d{2}))?()() ?(?:ke baa?d|se pehle|के बाद|से पहले)/);
   if (!t) return [];
   let h = Number(t[1]);
   if (h > 23) return [];
@@ -203,7 +206,7 @@ export function parseWhen(text: string, now: Date): When {
 
 // ---------------------------------------------------------------- addresses
 const TIMEISH = new RegExp([...REL.map(([r]) => r), ...SLOT_RX.map(([r]) => r), ...WEEK].map((r) => r.source).join('|'), 'giu');
-const ADDRESS_LEAD = /^(?:[\s,:.-]+|(?:the|my|our|a)\s+(?=.*address)|(?:correct|new|full|complete|right|actual|proper|updated|sahi|naya|poora|pura|mera|meri)\s+(?=\S)|address\s*(?:is|hai|ye hai|yeh hai|to)?(?=[\s:,-]|$)|it'?s\b|it is\b|its\b|is\b|(?:please\s+)?(?:deliver|send|bring|come|ship|change|update|bhej\w*)\s+(?:it\s+)?(?:to|at|on)?\b|(?:to|at|on)\b(?=\s+\S*\d)|please\b|pls\b|sorry\b|actually\b|yes\b|yeah\b|no\b|ok\b|okay\b|haan\b|ji\b|hai\b|ye\b|yeh\b|i live (?:at|in)\b|i stay (?:at|in)\b|ghar ka\b|(?:सही|नया|पूरा|मेरा|हमारा)\s+|पता\s*(?:है|यह है|ये है)?(?=[\s:,-]|$)|हाँ|हां|जी\b|(?:சரியான|புதிய|முழு|என்|எங்கள்)\s+|முகவரி(?=[\s:,-]|$)|ஆம்|mugavari\b)/iu;
+const ADDRESS_LEAD = /^(?:[\s,:.-]+|(?:the|my|our|a)\s+(?=.*address)|(?:correct|new|full|complete|right|actual|proper|updated|sahi|naya|poora|pura|mera|meri)\s+(?=\S)|address\s*(?:is|hai|ye hai|yeh hai|to)?(?=[\s:,-]|$)|it'?s\b|it is\b|its\b|is\b|(?:please\s+)?(?:deliver|send|bring|come|ship|change|update|bhej\w*)\s+(?:it\s+)?(?:to|at|on)?\b|(?:to|at|on)\b(?=\s+\S*\d)|please\b|pls\b|sorry\b|actually\b|yes\b|yeah\b|no\b|ok\b|okay\b|haan\b|ji\b|hai\b|ye\b|yeh\b|(?:i|we) (?:are|am|live|stay) (?:in|at|on)\b(?: the lane\b)?|i live (?:at|in)\b|i stay (?:at|in)\b|ghar ka\b|(?:सही|नया|पूरा|मेरा|हमारा)\s+|पता\s*(?:है|यह है|ये है)?(?=[\s:,-]|$)|हाँ|हां|जी\b|(?:சரியான|புதிய|முழு|என்|எங்கள்)\s+|முகவரி(?=[\s:,-]|$)|ஆம்|mugavari\b)/iu;
 const ADDRESS_TAIL = /(?:[\s,:.-]+|\s(?:hai|है|please|pls|par|pe|mein|me|pe bhej\w*|par bhej\w*|bhej\w*(?: do| dena| dijiye)?|भेज\S*(?: दीजिए| दो)?|पर|में|and|aur|और|with|ka|deliver(?: it)?|send(?: it)?|come|है।|அனுப்ப\S*|on|in the|by|at))$/iu;
 const strip = (s: string) => { let out = s, prev; do { prev = out; out = out.replace(ADDRESS_LEAD, '').replace(ADDRESS_TAIL, ''); } while (out !== prev); return out.trim(); };
 const PIN_WORD = String.raw`(?:pin\s*-?\s*code|pin|zip(?:\s*code)?|postal code|पिन\s*कोड|पिनकोड|पिन|பின்\s*கோடு|பின்கோடு|பின்)`;
@@ -308,7 +311,7 @@ export function read(text: string, ctx: ReadContext): Reading {
   // "Not tomorrow, come on Friday" contains "don't want" words but is a reschedule.
   const cancel = (strong && !moneyBack) || (weak && !when.date && !when.slot);
   const noOnline = NO_ONLINE.test(t);
-  const prepaid = !noOnline && PREPAID.test(t) && !strong;
+  const prepaid = !noOnline && !WAS_PREPAID.test(t) && PREPAID.test(t) && !strong;
   const discount = DISCOUNT.test(t);
   const question = ASK_AMOUNT.test(t) ? 'amount' : ASK_ITEM.test(t) ? 'item' : ASK_WHO.test(t) ? 'who' : ASK_WHERE.test(t) ? 'where' : null;
   const human = HUMAN.test(t), wrongPerson = WRONG_PERSON.test(t), already = ALREADY.test(t) && !notOrdered;
