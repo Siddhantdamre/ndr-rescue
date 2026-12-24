@@ -43,9 +43,12 @@ export function createApp(svc: Service) {
   app.disable('x-powered-by');
   app.use(express.json({ limit: '32kb' }));
   // Only the desk, the world map and their map worker (which follows its own policy, not the page's) may load map tiles, and only from the tile hosts.
-  const TILES = 'https://tiles.openfreemap.org', HEIGHTS = 'https://s3.amazonaws.com/elevation-tiles-prod/ https://tiles.maps.eox.at', csp = (map: boolean) => `default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:${map ? ` blob: ${TILES} ${HEIGHTS}; connect-src 'self' ${TILES} ${HEIGHTS}; worker-src 'self' blob:` : ''}; frame-ancestors 'self'; base-uri 'none'`;
+  const TILES = 'https://tiles.openfreemap.org', WORLD = `${TILES} https://s3.amazonaws.com/elevation-tiles-prod/ https://tiles.maps.eox.at`;
+  // The desk may reach the street tiles only. Hills and satellite pictures are for the world map and the worker both maps share.
+  const hosts = (path: string) => (/^\/(earth(?:\.html)?|vendor\/maplibre-gl-worker\.mjs)$/.test(path) ? WORLD : /^\/ops\/?$/.test(path) ? TILES : null);
+  const csp = (maps: string | null) => `default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:${maps ? ` blob: ${maps}; connect-src 'self' ${maps}; worker-src 'self' blob:` : ''}; frame-ancestors 'self'; base-uri 'none'`;
   app.use((_req, res, next) => {
-    res.set({ 'content-security-policy': csp(/^\/(ops\/?|earth(?:\.html)?|vendor\/maplibre-gl-worker\.mjs)$/.test(_req.path)), 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'permissions-policy': 'camera=(), geolocation=(), microphone=(self)' });
+    res.set({ 'content-security-policy': csp(hosts(_req.path)), 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'permissions-policy': 'camera=(), geolocation=(), microphone=(self)' });
     if (_req.secure) res.set('strict-transport-security', 'max-age=15552000');
     next();
   });

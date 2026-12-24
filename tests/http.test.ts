@@ -84,8 +84,9 @@ test('the map gives counts by pincode and no personal data, and only its page an
   for (const p of d.places) assert.deepEqual(Object.keys(p).sort(), ['city', 'disputed', 'exact', 'key', 'label', 'lat', 'lon', 'queue', 'reasons', 'rescued', 'total', 'urgent']);
   const said = JSON.stringify(d); for (const s of rows) { assert.ok(!said.includes(s.awb)); assert.ok(!said.includes(s.customer.name)); assert.ok(!said.includes(s.address.line1)); }
   const csp = async (path: string) => (await fetch(base + path)).headers.get('content-security-policy')!;
-  for (const path of ['/ops', '/vendor/maplibre-gl-worker.mjs']) assert.match(await csp(path), /connect-src 'self' https:\/\/tiles\.openfreemap\.org;/, path);
-  for (const path of ['/', '/api/chat/x', '/vendor/three.module.js']) assert.doesNotMatch(await csp(path), /openfreemap/, path);
+  assert.match(await csp('/ops'), /connect-src 'self' https:\/\/tiles\.openfreemap\.org;/);
+  for (const path of ['/earth', '/vendor/maplibre-gl-worker.mjs']) assert.match(await csp(path), /connect-src 'self' https:\/\/tiles\.openfreemap\.org https:\/\/s3\.amazonaws\.com\/elevation-tiles-prod\/ https:\/\/tiles\.maps\.eox\.at;/, path);
+  for (const path of ['/', '/api/chat/x', '/vendor/three.module.js']) assert.doesNotMatch(await csp(path), /openfreemap|amazonaws|eox/, path);
 });
 test('an address is placed by pincode, then by city, and never guessed', () => {
   const at = (city: string, pincode: string) => locate({ city, pincode });
