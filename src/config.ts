@@ -32,7 +32,7 @@ export const config = {
   usdInr: num('USD_INR', 90),
 };
 
-export interface BrandConfig { tone: 'warm' | 'formal'; pilot: boolean; languages: Lang[]; allowedActions: string[] }
+export interface BrandConfig { tone: 'warm' | 'formal'; pilot: boolean; languages: Lang[]; allowedActions: string[]; /** The courier says a word to the customer before asking for money. */ doorWord: boolean }
 const brands = JSON.parse(readFileSync(new URL('../config/brands.json', import.meta.url), 'utf8')) as Record<string, Partial<BrandConfig>>;
 export function brandConfig(brand: string): BrandConfig {
   return { ...(brands.default as BrandConfig), ...(brands[brand] ?? {}) };

@@ -15,6 +15,8 @@ const STOPS = {
   town: { cam: [84, 21, 9.5], look: [6, 1, -3.5], hour: 16.2, act: 'round', reach: 70, free: true, title: 'One street, one failed delivery', text: 'Every parcel here is cash on delivery. When nobody answers the door, it usually goes back to the seller. Follow one that doesn’t.' },
   hub: { cam: [hub + 11.5, 3.2, -9.1], look: [hub - 3.5, 1.2, -13.6], hour: 10, act: 'round', reach: 34, title: 'The hub', text: 'Parcels are sorted and loaded here. A failed one comes back to these racks and waits, and each extra day makes a return more likely.' },
   ride: { ride: true, cam: [0, 0, 0], look: [0, 0, 0], hour: 15.5, act: 'round', reach: 34, title: 'Ride along', text: 'The van heads for the customer’s door. The courier has a few minutes at each door before the next drop.' },
+  // Not on the route bar: the second attempt, once it is booked.
+  visit: { cam: [home + 4.4, 2.3, -1.0], look: [home - 0.5, 1.2, -6.8], reach: 26 },
   door: { cam: [home + 3.6, 2.2, -1.9], look: [home - 0.3, 1.25, -7.4], hour: 16.8, act: 'fail', reach: 26, title: 'Nobody answers', text: 'The courier records a failed attempt with a reason code. That record in the transport system (TMS) is what wakes the agent.' },
   customer: { cam: [home + 7.4, 5.5, -2.1], look: [home + 4.1, 4.1, -7.3], hour: 17.3, act: 'chat', reach: 22, title: 'The customer gets a message', text: 'The agent writes in the customer’s own language, works out what went wrong, reads the plan back and waits for a clear yes.' },
   two: { cam: [home + 9.6, 4.3, 3.7], look: [home - 0.4, 2.0, -6.4], phone: { cam: [home + 8.5, 5.4, 3.9], look: [home + 1.6, 2.6, -7] }, hour: 17.0, act: 'twoStories', reach: 30, title: 'One visit, two stories', text: 'The record says the courier knocked. The customer says the van drove past. Today only the record counts, so the agent asks the customer too.' },
@@ -22,7 +24,7 @@ const STOPS = {
   desk: { cam: [desk + 5.6, 2.35, -8.3], look: [desk - 1.4, 1.05, -13.6], hour: 12, act: 'round', reach: 26, title: 'The NDR desk', text: 'Anything the agent shouldn’t decide comes here. A person can read the whole chat, take over, and book the slot themselves.' },
 };
 const NAMES = { area: 'Map', town: 'Street', hub: 'Hub', ride: 'Ride', door: 'Doorstep', customer: 'Customer', two: 'Two stories', pattern: 'Pattern', desk: 'NDR desk' };
-const ORDER = Object.keys(STOPS);
+const ORDER = Object.keys(STOPS).filter((id) => id !== 'visit');
 const REASONS = { CUSTOMER_NOT_REACHABLE: 'Nobody answered the door or the phone.', ADDRESS_ISSUE: 'The courier couldn’t find the address.', COD_NOT_READY: 'The customer didn’t have the cash ready.', CUSTOMER_REFUSED: 'The parcel was refused at the door.', FUTURE_DELIVERY_REQUESTED: 'The customer asked for another day.' };
 
 let current = 'area', live = null, world = null;
@@ -70,6 +72,7 @@ function createWorld(place) {
     { b: tag('said', 'Customer: “I was home. Nobody came.”'), at: new THREE.Vector3(home + 4.3, 5.6, -7.0), when: 'two' },
   ];
   for (const [cls, text, ...at] of [['claim', 'Ring: “nobody came”', 73, 24.5, -11], ['check', 'Check GPS and call logs here', 40, 1, -3]]) tags.push({ b: tag(cls, text), at: new THREE.Vector3(...at), when: 'pattern' });
+  const spoken = { b: tag('said', ''), at: new THREE.Vector3(home - 0.4, 2.5, -6.4), when: 'visit', shown: () => !!spoken.b.textContent && play.courier.group.visible && play.courier.group.position.distanceTo(spoken.at) < 2.9 }; tags.push(spoken);
   const pins = [['hub', hub, 17, -7], ['door', home, 14.4, -7.5], ['desk', desk, 11.4, -7.5]].map(([id, ...at]) => { const b = document.createElement('button'); b.className = 'pin'; b.type = 'button'; b.textContent = { hub: 'Hub', door: 'The customer', desk: 'NDR desk' }[id]; b.onclick = () => go(id); $('pins').append(b); return { b, at: new THREE.Vector3(...at), when: 'town' }; }).concat(tags);
   { const b = document.createElement('button'); b.className = 'pin here'; b.type = 'button'; b.textContent = 'The delivery is here'; b.onclick = () => go('town'); $('pins').append(b); pins.push({ b, at: new THREE.Vector3(home, 16, -10), when: 'area' }); }
   for (const [name, x, z] of place.names) pins.push({ b: tag('place', name), at: new THREE.Vector3(x, 14, z), when: 'area' });
@@ -99,12 +102,12 @@ function createWorld(place) {
     const near = Math.max(0.1, Math.min(6, camera.position.y * 0.02)); if (Math.abs(near - camera.near) > 0.02) { camera.near = near; camera.updateProjectionMatrix(); }
     // From high up nobody can see a shadow lag by a few frames, and skipping them saves a third of the work.
     renderer.shadowMap.needsUpdate = !stop.free || !!flight || ++drawn % 5 === 0;
-    for (const { b, at, when } of pins) { V.copy(at).project(camera); b.hidden = stop !== STOPS[when] || !!flight || Math.abs(V.x) > 0.95 || Math.abs(V.y) > 0.9 || ((1 - V.y) / 2) * innerHeight < ceiling + (when === 'two' ? 34 : 60); if (!b.hidden) b.style.transform = `translate(-50%,-100%) translate(${keep(((V.x + 1) / 2) * innerWidth, b.offsetWidth / 2 + 8)}px,${((1 - V.y) / 2) * innerHeight}px)`; }
+    for (const { b, at, when, shown } of pins) { V.copy(at).project(camera); b.hidden = stop !== STOPS[when] || (shown && !shown()) || !!flight || Math.abs(V.x) > 0.95 || Math.abs(V.y) > 0.9 || ((1 - V.y) / 2) * innerHeight < ceiling + (when === 'two' ? 34 : 60); if (!b.hidden) b.style.transform = `translate(-50%,-100%) translate(${keep(((V.x + 1) / 2) * innerWidth, b.offsetWidth / 2 + 8)}px,${((1 - V.y) / 2) * innerHeight}px)`; }
   }
   const run = () => { last = performance.now(); renderer.setAnimationLoop(document.hidden ? null : frame); };
   document.addEventListener('visibilitychange', run);
   goTo(STOPS.area, 0); sky.set(STOPS.area.hour); play.round(); run();
-  return { goTo, hourTo, play, renderer, step(seconds) { for (let t = 0; t < seconds; t += 0.04) { clock += 0.04; step(0.04); } renderer.render(scene, camera); } };
+  return { goTo, hourTo, play, renderer, courierSays(word) { spoken.b.textContent = word ? `Courier: “${word}”` : ''; }, step(seconds) { for (let t = 0; t < seconds; t += 0.04) { clock += 0.04; step(0.04); } renderer.render(scene, camera); } };
 }
 
 // ---------------------------------------------------------------- moving between stops
@@ -144,8 +147,8 @@ addEventListener('message', (e) => {
   if (s.disputed && !live.disputed) { live.disputed = true; if (!first) { go('two'); say('You contradicted the record', s.booking ? 'Your delivery is still booked. The desk now sees that the courier’s reason is in doubt.' : 'The agent has noted it for the desk, and is still fixing your delivery.'); return; } }
   if (s.booking && s.status === 'resolved') {
     world.play.deliver(); world.act = 'deliver'; mark(current = 'door');
-    world.goTo({ cam: [home + 4.4, 2.3, -1.0], look: [home - 0.5, 1.2, -6.8], reach: 26 }); world.hourTo(HOURS[s.booking.slot], 3.4);
-    say(`Booked for ${day(s.booking.date)}, ${s.booking.slot}`, 'The TMS has accepted the new attempt. The street shows how that visit should go.');
+    world.courierSays(s.doorWord); world.goTo(STOPS.visit); world.hourTo(HOURS[s.booking.slot], 3.4);
+    say(`Booked for ${day(s.booking.date)}, ${s.booking.slot}`, s.doorWord ? 'The TMS has accepted it, with a door word in the courier’s note. The courier says it first, so you know who is asking before you pay.' : 'The TMS has accepted the new attempt. The street shows how that visit should go.');
   } else if (s.outcome === 'rto' && s.status === 'closed') { world.play.goBack(); world.act = 'goBack'; mark(current = 'door'); world.goTo(STOPS.door); say('Going back to the seller', 'The customer confirmed they don’t want it, so the TMS has a return instead of another wasted trip.'); }
   else if (s.status === 'opted_out') say('The customer opted out', 'The agent has stopped, and nobody can message this customer again about it.');
   else if (s.status === 'needs_human') { go('desk'); say('Handed to a person', 'This one needs judgement. It is now at the top of the NDR desk’s queue.'); }

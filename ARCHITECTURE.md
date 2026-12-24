@@ -47,6 +47,14 @@ flowchart LR
 
 The error rates in `audit.ts` are assumptions until a pilot checks answers against call logs.
 
+## The door word
+
+At the door, the stranger usually asks the customer for a code, and cash-on-delivery fraud depends on that habit. Here it is the other way round: each booking has a word, such as "Mango 47", and the courier says it first. No app, no link, nothing to type, and it can be passed on to whoever is at home.
+
+- **One source:** `doorword.ts` derives it from a keyed hash of the shipment, date and slot. The customer gets it in the booking message and the courier in the note of the same TMS write. Nothing extra is stored, and a retry always sends the same word. A new booking gets a new one.
+- **If the word is missing:** the customer is told not to pay yet and to write to us. "He does not know the word" puts the chat at the top of the desk's queue. The parcel is not refused automatically, because an honest courier may not have read the note.
+- **Limits:** it shows that the visitor can read the booking, not that they are honest. It depends on couriers reading the TMS note, so it needs a line in their training. A brand can turn it off with `doorWord` in `config/brands.json`.
+
 ## The 3D street
 
 `public/world/` draws the front page with three.js. The place is real: Sector 17C Road, Gurugram, from OpenStreetMap. Everything drawn on it is made in code: no model files, no image files, no CDN and no build step. The server sends three.js and the fonts from `node_modules` through a fixed allow-list, compressed.

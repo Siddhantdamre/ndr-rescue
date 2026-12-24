@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { choices } from './choices.ts';
 import { brandConfig } from './config.ts';
 import { bookableSlots, checkDate, showBooking } from './dates.ts';
+import { aboutWord, doorWord, showWord } from './doorword.ts';
 import { assist, type LlmClient } from './llm.ts';
 import { cityFor, read, type Reading } from './nlu.ts';
 import { addEvent, type Outbox, type WriteResult } from './outbox.ts';
@@ -112,6 +113,12 @@ export class Agent {
     const l = c.lang, v = vars(s);
 
     if (r.optOut) return this.optOut(c, s);
+    const door = s.applied.booking && !c.pending && !r.date && !r.address && doorWord(s) ? aboutWord(text) : null;
+    if (door === 'lost') return [this.doorLine(c, s)];
+    if (door === 'failed') {
+      c.atDoor = true; addEvent(this.d.store, s, 'DOOR_WORD_FAILED', 'Customer says the visitor did not know the door word', 'customer');
+      return [say('door_failed', l), ...this.handoff(c, s, 'At the door now: the visitor did not know the door word')];
+    }
     if (c.visit?.asked && c.visit.answer === null && !c.pending && ['resolved', 'closed'].includes(c.status)) {
       const answer = visitAnswer(text, c.messages.at(-2)?.from === 'agent' && (['en', 'hinglish', 'hi', 'ta'] as Lang[]).some((x) => c.messages.at(-2)!.text.includes(say('ask_visit', x))));
       if (answer) {
@@ -152,6 +159,7 @@ export class Agent {
 
     if (x.serious === 'courier') notes.push(say('sorry_courier', l));
     if (x.noCalls) { c.noCalls = true; if (c.voice === 'ringing') c.voice = 'none'; notes.push(say('no_calls', l)); }
+    if (x.ask === 'trust' && s.applied.booking && doorWord(s)) notes.push(this.doorLine(c, s));
     if (x.ask) notes.push(x.ask === 'map' ? say('ask_typed', l) : say(`answer_${x.ask}`, l, v));
     else if (x.upset && !said.claims.length && !notes.length) notes.push(say('sorry_trouble', l));
     const asks = !!x.request && x.request !== c.request;
@@ -331,7 +339,8 @@ export class Agent {
     if (p.rto) steps.push({ run: () => write('rto', { reason: p.rto!.reason }), outcome: 'rto', done: () => say('done_rto', l, v), retry: {} });
     if (p.address) { const { line1, landmark, city, pincode } = p.address; steps.push({ run: () => write('address', { line1, landmark: landmark ?? '', city, pincode }), outcome: 'address_update', done: () => say('done_address', l), retry: { address: p.address } }); }
     if (p.prepaid) steps.push({ run: () => write('payment-mode', { mode: 'prepaid' }), outcome: 'prepaid', done: () => say('done_prepaid', l, { ...v, link: s.applied.prepaid ?? '' }), retry: {} });
-    if (p.booking) steps.push({ run: () => write('reattempt', { ...p.booking!, note: (actor === 'ops' ? 'NDR desk' : 'Customer confirmed on chat') + (c.account?.verdict === 'disputes' ? `. Customer disputes the last attempt: ${c.account.claims.join(', ').replaceAll('_', ' ')}` : '') + (c.request ? `. Request: ${COURIER_NOTE[c.request]}` : '') }), outcome: 'reattempt', done: () => say('done_booking', l, { when: showBooking(p.booking!, l) }), retry: { booking: p.booking } });
+    const word = p.booking ? doorWord(s, p.booking) : null;
+    if (p.booking) steps.push({ run: () => write('reattempt', { ...p.booking!, note: (actor === 'ops' ? 'NDR desk' : 'Customer confirmed on chat') + (c.account?.verdict === 'disputes' ? `. Customer disputes the last attempt: ${c.account.claims.join(', ').replaceAll('_', ' ')}` : '') + (c.request ? `. Request: ${COURIER_NOTE[c.request]}` : '') + (word ? `. Say this door word to the customer first: ${word.say.en.toUpperCase()}` : '') }), outcome: 'reattempt', done: () => [say('done_booking', l, { when: showBooking(p.booking!, l) }), this.doorLine(c, s)].filter(Boolean).join('\n\n'), retry: { booking: p.booking } });
 
     const hadBooking = !!s.applied.booking;
     let delayed = false;
@@ -355,6 +364,12 @@ export class Agent {
     c.status = 'awaiting_slot';
     if (draftSlot.date || draftSlot.slot) c.draft = draftSlot;
     return [...out, askWhen(this.now(), l, draftSlot.date, draftSlot.slot)];
+  }
+
+  /** Sent with the booking, never as a message of its own, so it costs nothing extra. */
+  private doorLine(c: Conversation, s: Shipment): string {
+    const w = doorWord(s); if (!w) return '';
+    return say('door_word', c.lang, { word: showWord(w, c.lang) }) + (c.request && c.request !== 'call_first' ? '\n' + say('door_share', c.lang) : '');
   }
 
   /** Only after the outcome is saved, only once, and in the same message, so it can neither delay a rescue nor add a charge. */
@@ -455,7 +470,7 @@ export class Agent {
     return this.exclusive(c.id, async () => {
       if (c.status !== 'human') return;
       const s = this.shipmentOf(c);
-      c.status = s.applied.rto ? 'closed' : s.applied.booking ? 'resolved' : s.applied.address || s.applied.prepaid ? 'awaiting_slot' : 'active'; c.takenBy = null; c.handoffReason = null;
+      c.status = s.applied.rto ? 'closed' : s.applied.booking ? 'resolved' : s.applied.address || s.applied.prepaid ? 'awaiting_slot' : 'active'; c.takenBy = null; c.handoffReason = null; c.atDoor = false;
       addEvent(this.d.store, s, 'RETURNED_TO_AGENT', '', 'ops');
       this.save(c);
     });
@@ -493,7 +508,7 @@ export class Agent {
       c.resolvedAt ??= this.now().toISOString();
       c.status = s.applied.rto ? 'closed' : s.applied.booking ? 'resolved' : 'awaiting_slot';
       const text = s.applied.rto ? say('done_rto', c.lang, vars(s)) : say('already_done', c.lang, { what: this.summary(s, c.lang) }) + (c.status === 'awaiting_slot' ? ' ' + askWhen(this.now(), c.lang) : '');
-      this.post(c, 'agent', text);
+      this.post(c, 'agent', [text, action === 'reattempt' && this.doorLine(c, s)].filter(Boolean).join('\n\n'));
       this.save(c);
     });
   }

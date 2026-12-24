@@ -26,15 +26,17 @@ function drawQuick() {
   $('log').scrollTop = $('log').scrollHeight;
 }
 function drawOrder() {
-  const o = state.order, box = $('order'), key = JSON.stringify([o, state.booking, state.lang]); if (box.dataset.key === key) return; box.dataset.key = key; box.hidden = false;
+  const o = state.order, box = $('order'), key = JSON.stringify([o, state.booking, state.doorWord, state.lang]); if (box.dataset.key === key) return; box.dataset.key = key; box.hidden = false;
   const what = el('div'); what.append(el('b', '', o.item), el('small', '', `${o.awb} · ₹${o.amount}${' ' + CARD[state.lang][o.cod ? 'cod' : 'paid']}`)); box.replaceChildren(what);
   if (state.booking) { const w = el('div', 'when'); w.append(el('small', '', CARD[state.lang].coming), el('b', '', new Date(state.booking.date).toLocaleDateString({ hi: 'hi-IN', ta: 'ta-IN' }[state.lang] ?? 'en-IN', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }) + ', ' + (CARD[state.lang][state.booking.slot] ?? state.booking.slot))); box.append(w); }
+  // The word the courier must say first. It stays in view, because it is needed at the door and not in the chat.
+  if (state.booking && state.doorWord) { const d = el('div', 'door'); d.append(el('small', '', CARD[state.lang].door), el('b', '', state.doorWord)); box.append(d); }
 }
 const CARD = {
-  en: { cod: 'cash on delivery', paid: 'online', coming: 'Coming', morning: 'morning', afternoon: 'afternoon', evening: 'evening' },
-  hinglish: { cod: 'cash on delivery', paid: 'online', coming: 'Delivery', morning: 'subah', afternoon: 'dopahar', evening: 'shaam' },
-  hi: { cod: 'कैश ऑन डिलीवरी', paid: 'ऑनलाइन', coming: 'डिलीवरी', morning: 'सुबह', afternoon: 'दोपहर', evening: 'शाम' },
-  ta: { cod: 'கேஷ் ஆன் டெலிவரி', paid: 'ஆன்லைன்', coming: 'டெலிவரி', morning: 'காலை', afternoon: 'மதியம்', evening: 'மாலை' },
+  en: { cod: 'cash on delivery', paid: 'online', door: 'The courier says this first', coming: 'Coming', morning: 'morning', afternoon: 'afternoon', evening: 'evening' },
+  hinglish: { cod: 'cash on delivery', paid: 'online', door: 'Courier pehle ye bolega', coming: 'Delivery', morning: 'subah', afternoon: 'dopahar', evening: 'shaam' },
+  hi: { cod: 'कैश ऑन डिलीवरी', paid: 'ऑनलाइन', door: 'कूरियर पहले यह बोलेगा', coming: 'डिलीवरी', morning: 'सुबह', afternoon: 'दोपहर', evening: 'शाम' },
+  ta: { cod: 'கேஷ் ஆன் டெலிவரி', paid: 'ஆன்லைன்', door: 'கூரியர் முதலில் இதைச் சொல்வார்', coming: 'டெலிவரி', morning: 'காலை', afternoon: 'மதியம்', evening: 'மாலை' },
 };
 const UI = { en: ['Type a message', 'Send'], hinglish: ['Message likhiye', 'Bhejiye'], hi: ['मैसेज लिखिए', 'भेजिए'], ta: ['செய்தியை எழுதுங்கள்', 'அனுப்பு'] };
 function words() { const [hint, go] = UI[state.lang]; if ($('t').placeholder === hint) return; $('t').placeholder = hint; $('t').setAttribute('aria-label', hint); $('f').querySelector('button').textContent = go; }
@@ -44,7 +46,7 @@ async function refresh() {
     const next = await req(); if (sending) return; state = next;
     $('brand').textContent = state.brand + ' × Dellivery'; $('state').textContent = state.withDesk ? 'Support team member' : 'Delivery assistant'; $('call').hidden = state.optedOut; draw(); drawOrder(); drawQuick(); words();
     // Inside the 3D page, tell the street what the server now holds.
-    if (parent !== window) parent.postMessage({ ndr: { status: state.status, outcome: state.outcome, booking: state.booking, disputed: state.disputed } }, location.origin);
+    if (parent !== window) parent.postMessage({ ndr: { status: state.status, outcome: state.outcome, booking: state.booking, doorWord: state.doorWord, disputed: state.disputed } }, location.origin);
     if (state.voice === 'ringing' && !$('ring').open) incoming();
     if (state.voice !== 'ringing' && !inCall && $('ring').open) $('ring').close();
   } catch (e) { if (!state) { $('err').textContent = e.message; $('f').hidden = true; } }

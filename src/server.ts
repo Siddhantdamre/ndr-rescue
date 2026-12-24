@@ -6,6 +6,7 @@ import { brotliCompress, constants as zlib } from 'node:zlib';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { config } from './config.ts';
 import { bookableSlots } from './dates.ts';
+import { doorWord, showWord } from './doorword.ts';
 import { locate } from './geo.ts';
 import { inr, metrics, RESCUED, viewOf } from './metrics.ts';
 import { cityFor } from './nlu.ts';
@@ -84,9 +85,10 @@ export function createApp(svc: Service) {
     const c = await svc.startDemo(reason, language, 'Demo Customer');
     res.json({ url: `/c/${c.token}` });
   });
+  const wordFor = (c: Conversation, lang: Conversation['lang']) => { const w = c.status === 'opted_out' ? null : doorWord(svc.agent.shipmentOf(c)); return w && showWord(w, lang); };
   app.get('/api/chat/:token', (req, res) => {
     const c = byToken(req);
-    res.json({ brand: c.brand, lang: c.lang, voice: c.voice, optedOut: c.status === 'opted_out', withDesk: c.status === 'human', status: c.status, outcome: c.outcome, booking: svc.agent.shipmentOf(c).applied.booking ?? null, disputed: c.account?.verdict === 'disputes' || c.visit?.answer === 'no', choices: svc.agent.choices(c), order: (({ awb, item, codAmount, paymentMode }) => ({ awb, item, amount: codAmount, cod: paymentMode === 'COD' }))(svc.agent.shipmentOf(c)), messages: c.messages });
+    res.json({ brand: c.brand, lang: c.lang, voice: c.voice, optedOut: c.status === 'opted_out', withDesk: c.status === 'human', status: c.status, outcome: c.outcome, booking: svc.agent.shipmentOf(c).applied.booking ?? null, doorWord: wordFor(c, c.lang), disputed: c.account?.verdict === 'disputes' || c.visit?.answer === 'no', choices: svc.agent.choices(c), order: (({ awb, item, codAmount, paymentMode }) => ({ awb, item, amount: codAmount, cod: paymentMode === 'COD' }))(svc.agent.shipmentOf(c)), messages: c.messages });
   });
   // Counted per chat, because thousands of customers on one mobile network can share an address.
   const perChat = (req: Request) => byToken(req).id;
@@ -132,8 +134,8 @@ export function createApp(svc: Service) {
     const views = { urgent: 0, silent: 0, active: 0, done: 0 };
     for (const r of rows) views[viewOf(r.c)]++;
     const shown = q.view && q.view in views ? rows.filter((r) => viewOf(r.c) === q.view) : rows;
-    // People who are waiting for a person: complaints first, then whoever has waited longest. Everything else: newest first.
-    shown.sort((a, b) => q.view === 'urgent' ? Number(!!b.c.complaint) - Number(!!a.c.complaint) || (a.c.lastCustomerAt ?? '').localeCompare(b.c.lastCustomerAt ?? '') : last(b.c).localeCompare(last(a.c)));
+    // People who are waiting for a person: someone with a stranger at the door first, then complaints, then whoever has waited longest. Everything else: newest first.
+    shown.sort((a, b) => q.view === 'urgent' ? Number(!!b.c.atDoor) - Number(!!a.c.atDoor) || Number(!!b.c.complaint) - Number(!!a.c.complaint) || (a.c.lastCustomerAt ?? '').localeCompare(b.c.lastCustomerAt ?? '') : last(b.c).localeCompare(last(a.c)));
     const words = (c: Conversation) => (q.view === 'urgent' ? c.messages.findLast((m) => m.from === 'customer') : c.messages.at(-1))?.text.replace(/\s+/g, ' ').slice(0, 110) ?? '';
     res.json({
       total: shown.length, views, brands: [...new Set(svc.store.all('conversation').map((c) => c.brand))].sort(),
@@ -143,7 +145,7 @@ export function createApp(svc: Service) {
   ops.get('/conversations/:id', (req, res) => {
     const c = conv(req), s = svc.agent.shipmentOf(c);
     const { token, ...rest } = c;
-    res.json({ ...rest, chatUrl: `/c/${token}`, costInr: inr(c), slots: bookableSlots(new Date()), pendingWrites: svc.store.all('outbox').filter((o) => o.shipmentKey === s.key && o.state === 'pending').length,
+    res.json({ ...rest, chatUrl: `/c/${token}`, costInr: inr(c), doorWord: wordFor(c, 'en'), slots: bookableSlots(new Date()), pendingWrites: svc.store.all('outbox').filter((o) => o.shipmentKey === s.key && o.state === 'pending').length,
       shipment: { awb: s.awb, name: s.customer.name, phone: '••••••' + s.customer.phoneLast4, item: s.item, amount: s.codAmount, paymentMode: s.paymentMode, address: s.address, remark: s.remark, attemptNo: s.attemptNo, attemptedAt: s.attemptedAt, applied: s.applied, timeline: s.timeline } });
   });
   /** What the TMS says right now, next to what we believe. The first thing to open when a reschedule is disputed. */

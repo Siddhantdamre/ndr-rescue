@@ -62,6 +62,8 @@ export interface Conversation {
   /** They were told how to ask for a day beyond the booking window; `wanted` is the day they named. */
   laterOffered?: boolean; wanted?: string;
   noCalls?: boolean; complaint?: boolean;
+  /** Someone is at the door and could not say the door word. */
+  atDoor?: boolean;
   handoffReason: string | null; takenBy: string | null;
   cost: { outbound: number; llmCalls: number; llmUsd: number };
 }

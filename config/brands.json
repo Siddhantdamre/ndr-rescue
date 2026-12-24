@@ -3,7 +3,8 @@
     "tone": "warm",
     "pilot": false,
     "languages": ["en", "hi", "hinglish", "ta"],
-    "allowedActions": ["reattempt", "address_update", "prepaid", "rto"]
+    "allowedActions": ["reattempt", "address_update", "prepaid", "rto"],
+    "doorWord": true
   },
   "Wakefit": { "pilot": true, "tone": "formal" },
   "Plum": { "pilot": true },
