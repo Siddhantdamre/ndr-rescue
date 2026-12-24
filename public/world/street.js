@@ -1,22 +1,23 @@
-// The static neighbourhood. One unit is one metre. The street runs along x; south is +z, so the sun
+// The street in front of the camera. One unit is one metre. The town around it is real and comes from city.js. The street runs along x; south is +z, so the sun
 // crosses the sky in front of the buildings on the north side, where the story happens.
 import * as THREE from '/vendor/three.module.js';
 import { Batch, canvas, pick, rnd, sign } from './kit.js';
 import { parcel, person } from './actors.js';
+import { buildCity } from './city.js';
 
-export const PLACES = { hub: -58, desk: -14, home: 34 };
+export const PLACES = { hub: -55.1, desk: -17.1, home: 34 };
 const WALLS = [0xe9c9a0, 0xd98f73, 0x9fc4bd, 0xf0dfb8, 0xc7d3b0, 0xe3b7ad, 0xa9bdd0, 0xe8e2d4, 0xd9ab5f];
 const TRIM = 0xf1ece0, CONCRETE = 0xb9b4a8, WOOD = 0x6d452c, DARK = 0x2a2d2e;
 
 /** One apartment block. `face` is +1 when the front looks south, -1 when it looks north. */
-function house(b, x, front, w, d, floors, wall, face, { shop, balconies = true, clear } = {}) {
+function house(b, x, front, w, d, floors, wall, face, { balconies = true, clear } = {}) {
   const H = 3.2, h = floors * H, cz = front - (face * d) / 2, at = (out) => front + face * out;
   b.box('plaster', wall, w, h, d, x, 0, cz);
   b.box('plaster', TRIM, w + 0.3, 0.16, d + 0.3, x, h, cz);
   for (const [pw, pd, px, pz] of [[w, 0.18, x, at(-0.09)], [w, 0.18, x, at(-d + 0.09)], [0.18, d, x - w / 2 + 0.09, cz], [0.18, d, x + w / 2 - 0.09, cz]]) b.box('plaster', wall, pw, 0.85, pd, px, h + 0.16, pz);
   b.box('plaster', TRIM, w + 0.06, 0.55, d + 0.06, x, 0, cz);
   const bays = Math.max(2, Math.round(w / 3.4)), step = w / bays;
-  for (let f = shop ? 1 : 0; f < floors; f++) {
+  for (let f = 0; f < floors; f++) {
     if (f) b.box('plaster', TRIM, w + 0.12, 0.14, 0.12, x, f * H - 0.07, at(0.04));
     for (let i = 0; i < bays; i++) {
       const wx = x - w / 2 + step * (i + 0.5); if (clear?.(f, wx)) continue;
@@ -26,7 +27,6 @@ function house(b, x, front, w, d, floors, wall, face, { shop, balconies = true, 
       if (rnd() < 0.22 && !balcony) { b.box('plain', 0xe7e5df, 0.85, 0.55, 0.32, wx, y - 0.72, at(0.2)); b.tube('plain', DARK, 0.2, 0.2, 0.02, wx - 0.15, y - 0.44, at(0.37), 16, Math.PI / 2); }
     }
   }
-  if (shop) shopFront(b, x, at(0), w, face);
   // Rooftop: the black water tank on every Indian terrace, a stair head, a dish.
   const tx = x + rnd(-w / 4, w / 4); b.box('plaster', wall, 2.6, 2.3, 2.6, tx, h, cz - face * d * 0.18);
   b.tube('plain', 0x222427, 0.75, 0.78, 1.3, tx, h + 3.1, cz - face * d * 0.18, 20); b.tube('plain', 0x222427, 0.28, 0.72, 0.28, tx, h + 3.88, cz - face * d * 0.18, 20);
@@ -55,18 +55,7 @@ function rail(b, x, y, z, w) {
 function pot(b, x, y, z, s = 1) {
   b.tube('plaster', 0xb5613f, 0.2 * s, 0.14 * s, 0.32 * s, x, y + 0.16 * s, z, 16); foliage(b, x, y + 0.6 * s, z, 0.42 * s, 14);
 }
-const SHOPS = [['Sri Ganesh Stores', '#a92a1f', '#ffe9b0'], ['चाय नाश्ता', '#1d4f91', '#fff'], ['Meena Tailors', '#f0c03a', '#4b1d12'], ['தமிழ் புத்தகம்', '#5b2a6e', '#fff'], ['New Bharat Medical', '#ffffff', '#0b7a4b'], ['Lakshmi Bakery', '#d9662b', '#fff']];
-let shopNo = 0; const signs = [];
-function shopFront(b, x, z, w, face) {
-  const [name, bg, ink] = SHOPS[shopNo++ % SHOPS.length], open = shopNo % 3 !== 0, iw = w * 0.82;
-  b.box('plain', DARK, iw, 2.5, 0.08, x, 0.1, z + face * 0.02);
-  if (open) {
-    for (let r = 0; r < 3; r++) for (let i = 0; i < iw / 0.42; i++) b.box('plain', pick([0xd8574a, 0xf2d06b, 0x3f7fae, 0x7f9c62, 0xf2efe6, 0xe08a3c]), 0.32, rnd(0.25, 0.42), 0.18, x - iw / 2 + 0.3 + i * 0.42, 1.05 + r * 0.55, z + face * 0.14);
-    b.box('plain', 0x8a5b38, iw, 0.85, 0.6, x, 0.12, z + face * 0.5); b.box('lamp', 0xffffff, iw * 0.7, 0.05, 0.08, x, 2.5, z + face * 0.2);
-  } else for (let i = 0; i < 16; i++) b.box('metal', 0x7f8b8f, iw, 0.13, 0.04, x, 0.12 + i * 0.152, z + face * (i % 2 ? 0.07 : 0.09));
-  b.add('plain', new THREE.BoxGeometry(w * 0.9, 0.05, 1.5), new THREE.Color(bg).lerp(new THREE.Color(0xffffff), 0.25), x, 2.62, z + face * 0.75, face * 0.16);
-  const s = sign(name, w * 0.84, 0.72, { bg, ink, glow: 0.05 }); s.position.set(x, 3.12, z + face * 0.22); s.rotation.y = face > 0 ? 0 : Math.PI; signs.push(s);
-}
+const signs = [];
 
 const V = new THREE.Vector3();
 /** Leaves are cards scattered on a shell. Their normals point outwards, so the crown shades like a soft volume. */
@@ -93,16 +82,17 @@ function palm(b, x, z, h) {
   for (let i = 0; i < 5; i++) b.add('plain', new THREE.SphereGeometry(0.15, 10, 8), 0x7d8b3c, x + 0.7 + Math.cos(i * 1.26) * 0.24, h - 0.15, z + Math.sin(i * 1.26) * 0.24);
 }
 
-function ground(b) {
-  const plane = (mat, color, w, d, x, y, z, tile) => { const g = new THREE.PlaneGeometry(w, d); g.rotateX(-Math.PI / 2); const uv = g.attributes.uv; for (let i = 0; i < 4; i++) uv.setXY(i, (uv.getX(i) * w) / tile, (uv.getY(i) * d) / tile); b.add(mat, g, color, x, y, z); };
-  plane('plaster', 0xc4b698, 700, 700, 0, -0.03, 0, 9);
-  plane('asphalt', 0x7b7a78, 330, 8.4, 0, 0, 0, 4); plane('asphalt', 0x7b7a78, 7, 240, 60, 0.004, 0, 4);
-  for (const s of [-1, 1]) for (const [x0, x1] of [[-130, 56], [64, 130]]) {
-    b.box('paver', 0xc9bda6, x1 - x0, 0.14, 3.4, (x0 + x1) / 2, 0, s * 5.9, 0, 1.6);
-    for (let x = x0; x < x1; x += 1.5) b.box('plain', Math.round(x / 1.5) % 2 ? 0xe9d25a : 0x2b2c2d, 1.48, 0.16, 0.16, x + 0.75, 0, s * 4.22);
+/** Kerb and footpath on both sides, open where a real side road joins. */
+function footpath(b, gaps) {
+  for (const side of [-1, 1]) {
+    let from = -150; const cuts = [...gaps[side]].sort((p, q) => p[0] - q[0]);
+    for (const [p, q] of [...cuts, [205, 205]]) {
+      if (p > from + 1) { b.box('paver', 0xc9bda6, p - from, 0.14, 1.75, (from + p) / 2, 0, side * 5.08, 0, 1.6); for (let x = from; x < p - 0.2; x += 1.5) b.box('plain', Math.round(x / 1.5) % 2 ? 0xe9d25a : 0x2b2c2d, Math.min(1.48, p - x), 0.16, 0.16, x + Math.min(1.48, p - x) / 2, 0, side * 4.22); }
+      from = Math.max(from, q);
+    }
   }
-  for (let x = -128; x < 128; x += 4.6) if (Math.abs(x - 60) > 5) b.box('plain', 0xe9e6dc, 2, 0.012, 0.13, x, 0, 0);
-  for (let i = 0; i < 8; i++) b.box('plain', 0xe9e6dc, 2.6, 0.012, 0.48, 52, 0, -3.6 + i * 1.02);
+  for (const [x, w] of [[PLACES.desk, 14], [PLACES.home, 15]]) b.box('paver', 0xc9bda6, w, 0.13, 2.3, x, 0, -7.0, 0, 1.6);
+  for (let x = -148; x < 200; x += 4.6) b.box('plain', 0xe9e6dc, 2, 0.012, 0.13, x, 0.004, 0);
 }
 function poles(b, wires) {
   for (let x = -122; x < 125; x += 21) {
@@ -142,27 +132,23 @@ function hub(b, moving) {
   return { belt, staff, start: x - 11, end: x + 9 };
 }
 
-export function buildStreet(scene, mats) {
+const inside = (x, z, p) => { let on = false; for (let i = 0, j = p.length - 1; i < p.length; j = i++) if (p[i][1] > z !== p[j][1] > z && x < ((p[j][0] - p[i][0]) * (z - p[i][1])) / (p[j][1] - p[i][1]) + p[i][0]) on = !on; return on; };
+
+export function buildStreet(scene, mats, place) {
   const b = new Batch(mats), moving = new THREE.Group(), wires = []; scene.add(moving);
-  ground(b); poles(b, wires);
+  poles(b, wires);
   const line = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(wires), new THREE.LineBasicMaterial({ color: 0x25282a })); scene.add(line);
   const belt = hub(b, moving), office = deskOffice(b, moving), home = homeBlock(b, moving);
-  // Neighbours on both sides of the street.
-  for (const [x, w, f, shop] of [[-122, 13, 3, 1], [-106, 14, 4, 0], [-88, 15, 3, 1], [-33.5, 13, 4, 1], [3, 14, 3, 1], [18, 12.5, 4, 0], [49.5, 10.5, 3, 1], [73, 14, 4, 1], [90, 14, 3, 0], [107, 15, 5, 1]]) house(b, x, -7.8, w, 10, f, pick(WALLS), 1, { shop: !!shop });
-  for (const [x, w, f, shop] of [[-120, 14, 3, 0], [-103, 15, 3, 1], [-86, 14, 4, 0], [-69, 15, 3, 1], [-52, 14, 3, 1], [-35, 14, 4, 0], [-18, 15, 3, 1], [-1, 14, 3, 1], [16, 14, 4, 0], [33, 14, 3, 1], [48, 11, 3, 0], [73, 14, 3, 1], [91, 15, 4, 0], [108, 14, 3, 1]]) house(b, x, 7.8, w, 10, f, pick(WALLS), -1, { shop: !!shop });
-  // The rest of the town: simple blocks with roof tanks, softened by haze.
-  for (let i = 0; i < 260; i++) {
-    const x = rnd(-230, 230), side = rnd() < 0.6 ? -1 : 1, z = side * rnd(34, 190), w = rnd(9, 16), h = Math.round(rnd(2, 6)) * 3.2, d = rnd(9, 14); if (Math.abs(x - 60) < 12) continue;
-    const wall = pick(WALLS); b.box('plaster', wall, w, h, d, x, 0, z); b.box('plaster', TRIM, w + 0.3, 0.3, d + 0.3, x, h, z); b.tube('plain', 0x222427, 0.8, 0.8, 1.5, x + w / 4, h + 1, z, 10);
-    if (Math.abs(z) < 110) for (let f = 0; f < h / 3.2; f++) for (let k = 0; k < 3; k++) for (const s of [-1, 1]) b.box(rnd() < 0.45 ? 'lit' : 'glass', 0xffffff, 1.5, 1.3, 0.05, x - w / 3 + (k * w) / 3, f * 3.2 + 1, z + (s * d) / 2);
-  }
-  for (const s of [-1, 1]) for (const [z, w, h] of [[-15, 15, 13], [1, 14, 16], [16, 14, 10]]) { b.box('plaster', pick(WALLS), 12, h, w, s * 158, 0, z); for (let f = 0; f < h / 3.2 - 1; f++) for (let k = -1; k < 2; k++) b.box(rnd() < 0.4 ? 'lit' : 'glass', 0xffffff, 0.06, 1.4, 1.6, s * 152, f * 3.2 + 1.1, z + k * 4); tree(b, s * 146, z + 7, 1.2); }
-  for (const [x, s] of [[-95, 1], [-39.6, 0.8], [-24.5, 0.8], [-4.8, 1], [10.2, 0.9], [25.2, 1], [81, 1.1], [98, 1]]) tree(b, x, -5.6, s);
-  for (const [x, s] of [[-111, 1], [-77, 1], [-43.5, 0.95], [-9.5, 0.9], [7.5, 1], [24.5, 0.95], [82, 1]]) tree(b, x, 5.9, s);
-  for (const [x, z, h] of [[-75.5, -9, 10], [-74, -14, 12], [-41, -13, 11], [66.6, -11, 11], [67.6, 10, 10], [55.8, 11, 12], [-60, 24, 12], [-26, 24, 11], [25, 25, 12], [41, 22, 11], [10, -23, 13]]) palm(b, x, z, h);
-  for (let i = 0; i < 90; i++) { const s = rnd() < 0.5 ? -1 : 1; tree(b, rnd(-190, 190), s * rnd(22, 90), rnd(0.9, 1.5)); }
-  b.build(scene); for (const s of signs) scene.add(s);
-  return { belt, office, home, signs };
+  const city = buildCity(scene, mats, place, { house, walls: WALLS, staged: [[PLACES.hub - 14, PLACES.hub + 14], [PLACES.desk - 7, PLACES.desk + 7], [PLACES.home - 7.5, PLACES.home + 7.5]] });
+  footpath(b, city.gaps);
+  // Street trees, poles and parked detail are set dressing. The trees in the park areas and the mapped ones follow the map.
+  const free = (x, side) => !city.gaps[side].some(([p, q]) => x > p - 1.5 && x < q + 1.5) && !(side < 0 && [[PLACES.hub, 15], [PLACES.home + 4, 10], [PLACES.desk, 5]].some(([c, r]) => Math.abs(x - c) < r));
+  for (let x = -140; x < 200; x += 15.5) for (const side of [-1, 1]) if (free(x + side * 4, side)) tree(b, x + side * 4, side * 5.0, rnd(0.62, 0.86));
+  for (let i = 0; i < place.trees.length; i += 2) if (Math.hypot(place.trees[i], place.trees[i + 1]) < 700) tree(b, place.trees[i], place.trees[i + 1], 1.3);
+  for (const d of place.green) { let x = 0, z = 0; const p = []; for (let i = 0; i < d.length; i += 2) p.push([(x += d[i]) / 10, (z += d[i + 1]) / 10]); const xs = p.map((q) => q[0]), zs = p.map((q) => q[1]), n = Math.min(26, ((Math.max(...xs) - Math.min(...xs)) * (Math.max(...zs) - Math.min(...zs))) / 700);
+    for (let i = 0; i < n; i++) { const tx = rnd(Math.min(...xs), Math.max(...xs)), tz = rnd(Math.min(...zs), Math.max(...zs)); if (Math.hypot(tx, tz) < 620 && inside(tx, tz, p)) tree(b, tx, tz, rnd(1.1, 1.7)); } }
+  b.build(scene, { cell: 80 }); for (const s of signs) scene.add(s);
+  return { belt, office, home, signs, rows: city.rows };
 }
 
 /** The desk where people take over from the agent: open glass front, three seats, a wall screen. */
@@ -212,7 +198,6 @@ function homeBlock(b, moving) {
   for (const [px, py] of [[0.3, 0.6], [0.82, 0.6], [0.3, 1.62], [0.82, 1.62]]) { const p = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.8, 0.03), new THREE.MeshStandardMaterial({ color: 0x693c21, roughness: 0.6 })); p.position.set(px, py, 0.03); door.add(p); }
   const knob = new THREE.Mesh(new THREE.SphereGeometry(0.045, 14, 10), new THREE.MeshStandardMaterial({ color: 0xd8b25a, metalness: 0.9, roughness: 0.25 })); knob.position.set(1.0, 1.08, 0.07); door.add(knob);
   door.position.set(x - 0.56, 0.27, front + 0.44); moving.add(door);
-  const no = sign('14', 0.42, 0.3, { bg: '#1d4f91' }); no.position.set(x + 1.05, 1.95, front + 0.36); signs.push(no);
   // First-floor balcony, wide enough for a person, a chair and a plant.
   const bx = x + 4.6; balconyAt(b, bx, 3.22, front, 1, 3.7, true);
   return { door, doorstep: new THREE.Vector3(x, 0.27, front + 1.35), balcony: new THREE.Vector3(bx - 0.35, 3.34, front + 0.95), van: new THREE.Vector3(x - 5.2, 0, -2.5) };

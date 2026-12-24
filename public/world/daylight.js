@@ -12,7 +12,7 @@ const KEYS = [
 
 export function daylight(scene, renderer, mats, mapSize) {
   const uniforms = { top: { value: new THREE.Color() }, low: { value: new THREE.Color() }, glow: { value: new THREE.Color() }, dir: { value: new THREE.Vector3() }, clock: { value: 0 }, grey: { value: 0 } };
-  const dome = new THREE.Mesh(new THREE.SphereGeometry(420, 32, 20), new THREE.ShaderMaterial({
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(2400, 32, 20), new THREE.ShaderMaterial({
     uniforms, side: THREE.BackSide, depthWrite: false, fog: false,
     vertexShader: 'varying vec3 v; void main(){ v = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: `uniform vec3 top, low, glow, dir; uniform float clock, grey; varying vec3 v;
@@ -21,14 +21,14 @@ export function daylight(scene, renderer, mats, mapSize) {
       float fbm(vec2 p){ float s = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { s += a * noise(p); p = p * 2.1 + 3.7; a *= 0.5; } return s; }
       void main(){
         vec3 d = normalize(v); float h = max(d.y, 0.0), near = max(dot(d, dir), 0.0);
-        vec3 c = mix(low, top, pow(smoothstep(0.0, 0.6, h), 0.5));
+        vec3 c = mix(low, top, pow(smoothstep(0.0, 0.6, h), 0.85));
         c += glow * (pow(near, 6.0) * 0.16 + pow(near, 60.0) * 0.4 + smoothstep(0.9994, 0.9998, near) * 6.0);
         if (d.y > 0.02) { float m = smoothstep(0.5, 0.82, fbm(d.xz / (d.y + 0.16) * 1.3 + clock * 0.004)); c = mix(c, mix(low, vec3(1.0), 0.45) + glow * near * 0.25, m * 0.6 * smoothstep(0.02, 0.25, d.y)); }
         gl_FragColor = vec4(mix(c, vec3(dot(c, vec3(0.3, 0.5, 0.2))) * vec3(1.04, 1.0, 0.95), grey), 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }` }));
-  dome.frustumCulled = false; scene.add(dome);
+  dome.frustumCulled = false; dome.renderOrder = -1; scene.add(dome);
 
   const sun = new THREE.DirectionalLight(0xffffff, 3), fill = new THREE.HemisphereLight(0xffffff, 0x9a8468, 0.5);
   sun.castShadow = true; sun.shadow.mapSize.set(mapSize, mapSize); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.05; sun.shadow.camera.far = 260; scene.add(sun, sun.target, fill);
@@ -47,15 +47,17 @@ export function daylight(scene, renderer, mats, mapSize) {
       uniforms.top.value.lerpColors(p.top, q.top, t); uniforms.low.value.lerpColors(p.low, q.low, t); sun.color.lerpColors(p.sun, q.sun, t); uniforms.glow.value.copy(sun.color);
       sun.intensity = mix('power'); fill.intensity = mix('fill') * 1.55; fill.color.copy(uniforms.low.value).lerp(new THREE.Color(0xffffff), 0.45); scene.fog.color.copy(uniforms.low.value);
       api.night = 1 - THREE.MathUtils.smoothstep(up, 0.02, 0.24);
-      mats.lit.emissiveIntensity = api.night * 1.3; mats.lamp.emissiveIntensity = 0.5 + api.night * 3;
-      if (Math.abs(hour - envHour) > 0.35) { envHour = hour; skyOnly.add(dome); uniforms.grey.value = 0.72; const next = pmrem.fromScene(skyOnly, 0, 1, 1000); uniforms.grey.value = 0; scene.add(dome); env?.dispose(); env = next; scene.environment = env.texture; }
+      mats.lit.emissiveIntensity = api.night * 1.3; mats.facade.emissiveIntensity = api.night * 1.1; mats.lamp.emissiveIntensity = 0.5 + api.night * 3;
+      if (Math.abs(hour - envHour) > 0.35) { envHour = hour; skyOnly.add(dome); uniforms.grey.value = 0.72; const next = pmrem.fromScene(skyOnly, 0, 1, 4000); uniforms.grey.value = 0; scene.add(dome); env?.dispose(); env = next; scene.environment = env.texture; }
       scene.environmentIntensity = 0.55 + 0.15 * (1 - api.night);
     },
+    /** How far you can see. From the air the whole neighbourhood should show. */
+    haze(near, far, eye) { scene.fog.near = near; scene.fog.far = far; dome.position.copy(eye); },
     /** Shadows are drawn only around what the camera is looking at. */
     follow(at, reach) {
-      const s = sun.shadow.camera; if (s.right !== reach) { s.left = s.bottom = -reach; s.right = s.top = reach; s.updateProjectionMatrix(); }
+      const s = sun.shadow.camera; if (s.right !== reach) { s.left = s.bottom = -reach; s.right = s.top = reach; s.far = 260 + reach * 2; s.updateProjectionMatrix(); }
       const snap = (reach * 2) / mapSize * 8; sun.target.position.set(Math.round(at.x / snap) * snap, 0, Math.round(at.z / snap) * snap);
-      sun.position.copy(sun.target.position).addScaledVector(uniforms.dir.value.y > 0.06 ? uniforms.dir.value : new THREE.Vector3(uniforms.dir.value.x, 0.12, uniforms.dir.value.z).normalize(), 120);
+      sun.position.copy(sun.target.position).addScaledVector(uniforms.dir.value.y > 0.06 ? uniforms.dir.value : new THREE.Vector3(uniforms.dir.value.x, 0.12, uniforms.dir.value.z).normalize(), 120 + (reach > 90 ? reach : 0));
     },
   };
   return api;

@@ -11,32 +11,33 @@ const { hub, desk, home } = PLACES, HOURS = { morning: 9, afternoon: 14, evening
 
 // Every stop: where the camera stands, what it looks at, the hour, and what is happening there.
 const STOPS = {
-  town: { cam: [84, 21, 9.5], look: [6, 1, -3.5], hour: 16.2, act: 'round', reach: 70, title: 'One street, one failed delivery', text: 'Every parcel here is cash on delivery. When nobody answers the door, it usually goes back to the seller. Follow one that doesn’t.' },
+  area: { cam: [265, 205, 285], look: [25, 0, -40], phone: { cam: [330, 330, 400], look: [40, 0, -60] }, hour: 15.6, act: 'round', reach: 230, haze: [700, 2100], free: true, title: 'Sector 17C Road, Gurugram', text: 'A real neighbourhood: building outlines, roads and parks come from OpenStreetMap. Floors are estimated. The hub, the desk and the delivery are staged on it.' },
+  town: { cam: [84, 21, 9.5], look: [6, 1, -3.5], hour: 16.2, act: 'round', reach: 70, free: true, title: 'One street, one failed delivery', text: 'Every parcel here is cash on delivery. When nobody answers the door, it usually goes back to the seller. Follow one that doesn’t.' },
   hub: { cam: [hub + 11.5, 3.2, -9.1], look: [hub - 3.5, 1.2, -13.6], hour: 10, act: 'round', reach: 34, title: 'The hub', text: 'Parcels are sorted and loaded here. A failed one comes back to these racks and waits, and each extra day makes a return more likely.' },
-  ride: { ride: true, cam: [0, 0, 0], look: [0, 0, 0], hour: 15.5, act: 'round', reach: 34, title: 'Ride along', text: 'The van heads for house 14. The courier has a few minutes at each door before the next drop.' },
+  ride: { ride: true, cam: [0, 0, 0], look: [0, 0, 0], hour: 15.5, act: 'round', reach: 34, title: 'Ride along', text: 'The van heads for the customer’s door. The courier has a few minutes at each door before the next drop.' },
   door: { cam: [home + 3.6, 2.2, -1.9], look: [home - 0.3, 1.25, -7.4], hour: 16.8, act: 'fail', reach: 26, title: 'Nobody answers', text: 'The courier records a failed attempt with a reason code. That record in the transport system (TMS) is what wakes the agent.' },
   customer: { cam: [home + 7.4, 5.5, -2.1], look: [home + 4.1, 4.1, -7.3], hour: 17.3, act: 'chat', reach: 22, title: 'The customer gets a message', text: 'The agent writes in the customer’s own language, works out what went wrong, reads the plan back and waits for a clear yes.' },
-  two: { cam: [home + 10.4, 4.3, 5.2], look: [home - 0.4, 2.0, -6.4], phone: { cam: [home + 9.5, 5.2, 7.5], look: [home + 1.6, 2.6, -7] }, hour: 17.0, act: 'twoStories', reach: 30, title: 'One visit, two stories', text: 'The record says the courier knocked. The customer says the van drove past. Today only the record counts, so the agent asks the customer too.' },
-  pattern: { cam: [118, 46, 44], look: [38, 6, -4], hour: 15.4, act: 'chat', reach: 90, wide: true, title: 'When a whole stretch agrees', text: 'One customer can be mistaken. When neighbours keep saying nobody came (rings), the desk is told to check GPS and call logs there. Example answers, not real homes.' },
+  two: { cam: [home + 9.6, 4.3, 3.7], look: [home - 0.4, 2.0, -6.4], phone: { cam: [home + 8.5, 5.4, 3.9], look: [home + 1.6, 2.6, -7] }, hour: 17.0, act: 'twoStories', reach: 30, title: 'One visit, two stories', text: 'The record says the courier knocked. The customer says the van drove past. Today only the record counts, so the agent asks the customer too.' },
+  pattern: { cam: [118, 46, 44], look: [38, 6, -4], hour: 15.4, act: 'chat', reach: 90, haze: [160, 900], wide: true, title: 'When a whole stretch agrees', text: 'One customer can be mistaken. When neighbours keep saying nobody came (rings), the desk is told to check GPS and call logs there. These answers are made up: nobody here was asked.' },
   desk: { cam: [desk + 5.6, 2.35, -8.3], look: [desk - 1.4, 1.05, -13.6], hour: 12, act: 'round', reach: 26, title: 'The NDR desk', text: 'Anything the agent shouldn’t decide comes here. A person can read the whole chat, take over, and book the slot themselves.' },
 };
-const NAMES = { town: 'Street', hub: 'Hub', ride: 'Ride', door: 'Doorstep', customer: 'Customer', two: 'Two stories', pattern: 'Pattern', desk: 'NDR desk' };
+const NAMES = { area: 'Map', town: 'Street', hub: 'Hub', ride: 'Ride', door: 'Doorstep', customer: 'Customer', two: 'Two stories', pattern: 'Pattern', desk: 'NDR desk' };
 const ORDER = Object.keys(STOPS);
 const REASONS = { CUSTOMER_NOT_REACHABLE: 'Nobody answered the door or the phone.', ADDRESS_ISSUE: 'The courier couldn’t find the address.', COD_NOT_READY: 'The customer didn’t have the cash ready.', CUSTOMER_REFUSED: 'The parcel was refused at the door.', FUTURE_DELIVERY_REQUESTED: 'The customer asked for another day.' };
 
-let current = 'town', live = null, world = null;
+let current = 'area', live = null, world = null;
 const say = (title, text) => { $('title').textContent = title; $('text').textContent = text; };
 
 // ---------------------------------------------------------------- the 3D world
-function createWorld() {
+function createWorld(place) {
   const renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: true, powerPreference: 'high-performance' });
   let ratio = Math.min(devicePixelRatio, small() ? 1.6 : 2); renderer.setPixelRatio(ratio);
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.92; renderer.shadowMap.enabled = true; renderer.shadowMap.autoUpdate = false; renderer.shadowMap.type = THREE.PCFShadowMap;
-  const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(42, 1, 0.1, 900), mats = materials(), street = buildStreet(scene, mats);
-  const sky = daylight(scene, renderer, mats, small() ? 1024 : 2048), play = story(scene, mats, street, still), said = answers(scene, still);
+  const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(42, 1, 0.1, 3600), mats = materials(), street = buildStreet(scene, mats, place);
+  const sky = daylight(scene, renderer, mats, small() ? 1024 : 2048), play = story(scene, mats, street, still), said = answers(scene, still, street.rows);
 
   const pos = new THREE.Vector3(), look = new THREE.Vector3(), turn = { yaw: 0, pitch: 0, zoom: 1 }, V = new THREE.Vector3(), S = new THREE.Spherical();
-  let ceiling = 0, drawn = 0, flight = null, hourMove = null, stop = STOPS.town;
+  let ceiling = 0, drawn = 0, flight = null, hourMove = null, stop = STOPS.area; const CLEAR = [110, 1000], haze = [...STOPS.area.haze];
   const ridePos = () => new THREE.Vector3(play.truck.group.position.x - 8.2, 3.1, 0.7), rideLook = () => new THREE.Vector3(play.truck.group.position.x + 5, 1.3, -3.2);
   const goalPos = () => (stop.ride ? ridePos() : V.fromArray((small() && stop.phone || stop).cam).clone()), goalLook = () => (stop.ride ? rideLook() : V.fromArray((small() && stop.phone || stop).look).clone());
   const move = (t) => t * t * t * (t * (t * 6 - 15) + 10);
@@ -44,8 +45,8 @@ function createWorld() {
   function goTo(next, seconds) {
     const far = pos.distanceTo(V.fromArray(next.ride ? [play.truck.group.position.x, 3, 0] : next.cam)); stop = next; said.show(!!next.wide); turn.yaw = turn.pitch = 0; turn.zoom = 1;
     const time = seconds ?? Math.min(4.2, 1.5 + far * 0.028);
-    flight = still || !time ? null : { t: 0, time, pos: pos.clone(), look: look.clone(), lift: Math.min(14, Math.max(0, far - 14) * 0.13) };
-    if (!flight) { pos.copy(goalPos()); look.copy(goalLook()); }
+    flight = still || !time ? null : { t: 0, time, pos: pos.clone(), look: look.clone(), lift: Math.min(14, Math.max(0, far - 14) * 0.13), haze: [...haze] };
+    if (!flight) { haze.splice(0, 2, ...(next.haze ?? CLEAR)); pos.copy(goalPos()); look.copy(goalLook()); }
     if (next.hour) hourTo(next.hour, time);
   }
 
@@ -54,13 +55,13 @@ function createWorld() {
   view.addEventListener('pointerdown', (e) => { fingers.set(e.pointerId, e); view.setPointerCapture(e.pointerId); spread = 0; });
   view.addEventListener('pointermove', (e) => {
     const was = fingers.get(e.pointerId); if (!was) return;
-    if (fingers.size === 1) { turn.yaw = clamp(turn.yaw - (e.clientX - was.clientX) * 0.0035, stop === STOPS.town ? 2.4 : 0.6); turn.pitch = clamp(turn.pitch - (e.clientY - was.clientY) * 0.0025, 0.32); }
+    if (fingers.size === 1) { turn.yaw = clamp(turn.yaw - (e.clientX - was.clientX) * 0.0035, stop.free ? 2.4 : 0.6); turn.pitch = clamp(turn.pitch - (e.clientY - was.clientY) * 0.0025, 0.32); }
     fingers.set(e.pointerId, e);
     if (fingers.size === 2) { const [a, b] = [...fingers.values()], d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY); if (spread) zoom(spread / d); spread = d; }
   });
   for (const t of ['pointerup', 'pointercancel']) view.addEventListener(t, (e) => { fingers.delete(e.pointerId); spread = 0; });
   view.addEventListener('wheel', (e) => { e.preventDefault(); zoom(Math.exp(e.deltaY * 0.0008)); }, { passive: false });
-  const clamp = (v, m) => Math.max(-m, Math.min(m, v)), zoom = (k) => { turn.zoom = Math.max(0.55, Math.min(1.35, turn.zoom * k)); };
+  const clamp = (v, m) => Math.max(-m, Math.min(m, v)), zoom = (k) => { turn.zoom = Math.max(stop.free ? 0.3 : 0.55, Math.min(1.35, turn.zoom * k)); };
 
   // Labels. In the town view they open each place; at the two stories they name each account.
   const tag = (cls, text) => { const b = document.createElement('span'); b.className = 'pin ' + cls; b.textContent = text; $('pins').append(b); return b; };
@@ -69,7 +70,9 @@ function createWorld() {
     { b: tag('said', 'Customer: “I was home. Nobody came.”'), at: new THREE.Vector3(home + 4.3, 5.6, -7.0), when: 'two' },
   ];
   for (const [cls, text, ...at] of [['claim', 'Ring: “nobody came”', 73, 24.5, -11], ['check', 'Check GPS and call logs here', 40, 1, -3]]) tags.push({ b: tag(cls, text), at: new THREE.Vector3(...at), when: 'pattern' });
-  const pins = [['hub', hub, 17, -7], ['door', home, 14.4, -7.5], ['desk', desk, 11.4, -7.5]].map(([id, ...at]) => { const b = document.createElement('button'); b.className = 'pin'; b.type = 'button'; b.textContent = { hub: 'Hub', door: 'House 14', desk: 'NDR desk' }[id]; b.onclick = () => go(id); $('pins').append(b); return { b, at: new THREE.Vector3(...at), when: 'town' }; }).concat(tags);
+  const pins = [['hub', hub, 17, -7], ['door', home, 14.4, -7.5], ['desk', desk, 11.4, -7.5]].map(([id, ...at]) => { const b = document.createElement('button'); b.className = 'pin'; b.type = 'button'; b.textContent = { hub: 'Hub', door: 'The customer', desk: 'NDR desk' }[id]; b.onclick = () => go(id); $('pins').append(b); return { b, at: new THREE.Vector3(...at), when: 'town' }; }).concat(tags);
+  { const b = document.createElement('button'); b.className = 'pin here'; b.type = 'button'; b.textContent = 'The delivery is here'; b.onclick = () => go('town'); $('pins').append(b); pins.push({ b, at: new THREE.Vector3(home, 16, -10), when: 'area' }); }
+  for (const [name, x, z] of place.names) pins.push({ b: tag('place', name), at: new THREE.Vector3(x, 14, z), when: 'area' });
 
   function size() {
     const w = innerWidth, h = innerHeight, panel = $('panel').getBoundingClientRect(); renderer.setSize(w, h, false); camera.aspect = w / h; camera.fov = w < h ? 58 : 42;
@@ -89,16 +92,18 @@ function createWorld() {
     play.update(dt, clock, sky.night); said.update(dt, clock); if (!still) sky.clock.value = clock;
     if (hourMove) { hourMove.t = Math.min(1, hourMove.t + dt / hourMove.seconds); sky.set(hourMove.from + (hourMove.to - hourMove.from) * move(hourMove.t)); if (hourMove.t === 1) hourMove = null; }
     const gp = goalPos(), gl = goalLook();
-    if (flight) { flight.t = Math.min(1, flight.t + dt / flight.time); const k = move(flight.t); pos.lerpVectors(flight.pos, gp, k); pos.y += Math.sin(k * Math.PI) * flight.lift; look.lerpVectors(flight.look, gl, k); if (flight.t === 1) flight = null; } else { pos.copy(gp); look.copy(gl); }
-    S.setFromVector3(V.copy(pos).sub(look)); S.theta += turn.yaw + (still || stop.ride ? 0 : Math.sin(clock * 0.12) * (stop === STOPS.town ? 0.05 : 0.03)); S.phi = Math.max(0.3, Math.min(1.56, S.phi + turn.pitch)); S.radius *= turn.zoom;
-    camera.position.setFromSpherical(S).add(look); camera.position.y = Math.max(0.6, camera.position.y); camera.lookAt(look); sky.follow(look, stop.reach);
+    if (flight) { flight.t = Math.min(1, flight.t + dt / flight.time); const k = move(flight.t), clear = stop.haze ?? CLEAR; haze[0] = flight.haze[0] + (clear[0] - flight.haze[0]) * k; haze[1] = flight.haze[1] + (clear[1] - flight.haze[1]) * k; pos.lerpVectors(flight.pos, gp, k); pos.y += Math.sin(k * Math.PI) * flight.lift; look.lerpVectors(flight.look, gl, k); if (flight.t === 1) flight = null; } else { pos.copy(gp); look.copy(gl); }
+    S.setFromVector3(V.copy(pos).sub(look)); S.theta += turn.yaw + (still || stop.ride ? 0 : Math.sin(clock * 0.12) * (stop.free ? 0.05 : 0.03)); S.phi = Math.max(0.3, Math.min(1.56, S.phi + turn.pitch)); S.radius *= turn.zoom;
+    camera.position.setFromSpherical(S).add(look); camera.position.y = Math.max(0.6, camera.position.y); camera.lookAt(look); sky.follow(look, stop.reach); sky.haze(haze[0], haze[1], camera.position);
+    // From high up the depth buffer needs a nearer limit further away, or distant roads flicker.
+    const near = Math.max(0.1, Math.min(6, camera.position.y * 0.02)); if (Math.abs(near - camera.near) > 0.02) { camera.near = near; camera.updateProjectionMatrix(); }
     // From high up nobody can see a shadow lag by a few frames, and skipping them saves a third of the work.
-    renderer.shadowMap.needsUpdate = stop !== STOPS.town || !!flight || ++drawn % 5 === 0;
+    renderer.shadowMap.needsUpdate = !stop.free || !!flight || ++drawn % 5 === 0;
     for (const { b, at, when } of pins) { V.copy(at).project(camera); b.hidden = stop !== STOPS[when] || !!flight || Math.abs(V.x) > 0.95 || Math.abs(V.y) > 0.9 || ((1 - V.y) / 2) * innerHeight < ceiling + (when === 'two' ? 34 : 60); if (!b.hidden) b.style.transform = `translate(-50%,-100%) translate(${keep(((V.x + 1) / 2) * innerWidth, b.offsetWidth / 2 + 8)}px,${((1 - V.y) / 2) * innerHeight}px)`; }
   }
   const run = () => { last = performance.now(); renderer.setAnimationLoop(document.hidden ? null : frame); };
   document.addEventListener('visibilitychange', run);
-  goTo(STOPS.town, 0); sky.set(STOPS.town.hour); play.round(); run();
+  goTo(STOPS.area, 0); sky.set(STOPS.area.hour); play.round(); run();
   return { goTo, hourTo, play, renderer, step(seconds) { for (let t = 0; t < seconds; t += 0.04) { clock += 0.04; step(0.04); } renderer.render(scene, camera); } };
 }
 
@@ -108,7 +113,7 @@ function go(id, { act = STOPS[id].act } = {}) {
   current = id; const s = STOPS[id]; say(s.title, s.text);
   mark(id);
   if (!world) return;
-  const same = act === world.act && ['town', 'hub', 'ride', 'desk'].includes(id); world.act = act; if (!same) world.play[act]();
+  const same = act === world.act && ['area', 'town', 'hub', 'ride', 'desk'].includes(id); world.act = act; if (!same) world.play[act]();
   world.goTo(s);
 }
 for (const id of ORDER) { const b = document.createElement('button'); b.type = 'button'; b.dataset.stop = id; b.textContent = NAMES[id]; b.onclick = () => go(id); $('route').append(b); }
@@ -150,6 +155,6 @@ addEventListener('message', (e) => {
   else if (s.status === 'syncing') say('Saving to the TMS', 'The TMS hasn’t confirmed yet. The write is retried with the same key, so it can’t book twice.');
 });
 
-try { await document.fonts.load('700 40px "Anek Latin"').catch(() => {}); await Promise.all(['चाय', 'தமிழ்'].map((t, i) => document.fonts.load(`700 40px "Anek ${i ? 'Tamil' : 'Devanagari'}"`, t))).catch(() => {}); world = createWorld(); window.ndrWorld = world; document.body.classList.add('ready'); }
+try { await document.fonts.load('700 40px "Anek Latin"').catch(() => {}); await Promise.all(['चाय', 'தமிழ்'].map((t, i) => document.fonts.load(`700 40px "Anek ${i ? 'Tamil' : 'Devanagari'}"`, t))).catch(() => {}); const place = await (await fetch('/world/place.json')).json(); world = createWorld(place); window.ndrWorld = world; document.body.classList.add('ready'); }
 catch (e) { console.warn('3D view unavailable:', e.message); document.body.classList.add('flat'); }
-go('town');
+go('area');

@@ -12,7 +12,7 @@ export function story(scene, mats, street, still) {
   scene.add(truck.group, courier.group, customer.group); customer.arms[1].el.add(handset); handset.position.set(0, -0.32, 0.06); handset.rotation.x = -0.9;
   const porch = new THREE.PointLight(0xffc27a, 0, 11, 1.6); porch.position.set(home.doorstep.x, 2.5, home.doorstep.z + 0.25); scene.add(porch);
   const traffic = [auto(mats), auto(mats), van(mats)].map((v, i) => { v.group.rotation.y = Math.PI; v.group.position.set(-40 + i * 58, 0, 2); v.speed = 6 + i * 0.7; scene.add(v.group); return v; });
-  const crowd = [[0xe8e2d4, 0x55606e], [0x4f7f6a, 0x2d3440], [0xc98a2f, 0x3c3a36], [0x7a4a86, 0x7a4a86, 0xe9b949]].map(([shirt, trouser, saree], i) => { const p = person({ shirt, trouser, saree, skin: [0x8d5c3f, 0xa87350, 0x7c4f35, 0x9a6847][i] }); p.dir = i % 2 ? 1 : -1; p.group.position.set(-30 + i * 27, 0.14, i < 2 ? 5.4 : -5.0 - (i % 2) * 0.5); p.group.rotation.y = (p.dir * Math.PI) / 2; p.phase = i; scene.add(p.group); return p; });
+  const crowd = [[0xe8e2d4, 0x55606e], [0x4f7f6a, 0x2d3440], [0xc98a2f, 0x3c3a36], [0x7a4a86, 0x7a4a86, 0xe9b949]].map(([shirt, trouser, saree], i) => { const p = person({ shirt, trouser, saree, skin: [0x8d5c3f, 0xa87350, 0x7c4f35, 0x9a6847][i] }); p.dir = i % 2 ? 1 : -1; p.group.position.set(-30 + i * 27, 0.14, i < 2 ? 5.2 : -4.75 - (i % 2) * 0.3); p.group.rotation.y = (p.dir * Math.PI) / 2; p.phase = i; scene.add(p.group); return p; });
 
   // The visit as the courier recorded it: the same courier at the same door, drawn as a claim and not as a fact.
   const claim = person({ shirt: 0x0b7a4b, trouser: 0x29313c, skin: 0x8d5c3f, cap: 0x0b7a4b, bag: 0x1c2321 }), claimed = ghost(claim.group); claim.group.visible = false; scene.add(claim.group); claim.carry();

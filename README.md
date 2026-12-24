@@ -16,12 +16,13 @@ Built for India AI Open, Round 2, Forward Deployed Engineer.
 
 **Live:** https://ndr-rescue-oapc.onrender.com (free hosting: if nobody has visited for 15 minutes, the first page takes about a minute)
 
-1. Open `/` for the 3D street. Drag to look around, scroll to move closer, and use the route bar or arrow keys to visit the hub, the van, the doorstep, the customer and the desk. **Two stories** shows one failed visit as the courier recorded it and as the customer tells it. **Pattern** shows a stretch where neighbours agree that nobody came; its answers are made up.
+1. Open `/` for the 3D street. It is a real one: Sector 17C Road, Gurugram, with 2,037 building outlines, the roads, parks and water from OpenStreetMap. Building heights are estimated, and the hub, the desk and the delivery are staged. Drag to look around, scroll to move closer, and use the route bar or arrow keys to visit the hub, the van, the doorstep, the customer and the desk. **Two stories** shows one failed visit as the courier recorded it and as the customer tells it. **Pattern** shows a stretch where neighbours agree that nobody came; its answers are made up.
    Then pick a failure reason and a language, press **Fail a delivery**, and chat as the customer. This creates a real NDR in the TMS sandbox. If you say that nobody came, the street shows both accounts. When the TMS accepts a slot, the street plays that visit at the booked time of day. A browser without WebGL gets the same form and opens the plain chat.
 2. Open `/ops` to work the desk. **Test login:** `ops@dellivery.test` / `rescue-demo-2026`
 3. Press **Simulate customers** to play eight scripted customers against sandbox shipments. They are labelled "Simulated".
 4. Open a conversation, press **Take over**, reply, book a slot or correct the address, then press **Compare with TMS**.
-5. Press **Dispute the courier** in the top row to see where customers contradict the failure reason.
+5. Open **Map** to see every failed delivery by pincode over real streets and 3D buildings. Filter by who is waiting, disputed or rescued, and open a pincode's conversations from it.
+6. Press **Dispute the courier** in the top row to see where customers contradict the failure reason.
 
 ## Run it
 
@@ -101,11 +102,16 @@ Cost counts every outbound message at ₹0.145, a rate published by a WhatsApp r
 | G1 | Eval harness and cost per rescue | Done |
 | G2 | Brand settings in `config/brands.json`: tone, allowed actions, languages | Done |
 | Beyond the brief | Customer's side of the failed visit: disputes, one question after the rescue, areas to check | Done; error rates are assumed until a pilot measures them |
+| Beyond the brief | Map of failed deliveries on real streets and 3D buildings | Done; needs openfreemap.org, and the lists work without it |
 | Bonus | Pincode serviceability check; replies in Hindi and Tamil script | Done |
 | Bonus | Voice call to customers who do not reply | In the web page (Chrome and a microphone), not over the phone network |
 | Optional | Model reader for messages the rules miss | Built and tested with a stub; needs `ANTHROPIC_API_KEY` |
 
-Known limits: one server instance; quiet hours exist but are off until Dellivery picks them (`QUIET_HOURS`); customer data is never deleted automatically; hand-written rules miss new phrasings, which is what the optional model reader is for; it has only been tested with a stub.
+Known limits: one server instance; many sandbox pincodes do not exist on the open map, so the desk shows those at their city's centre and says how many; quiet hours exist but are off until Dellivery picks them (`QUIET_HOURS`); customer data is never deleted automatically; hand-written rules miss new phrasings, which is what the optional model reader is for; it has only been tested with a stub.
+
+## Map data
+
+Map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, under the Open Database License (ODbL). `public/world/place.json` and `config/pincodes.json` are derived from it and stay under that licence. `npm run map:build` makes both again. The desk's map tiles come from [OpenFreeMap](https://openfreemap.org).
 
 ## AI usage log
 

@@ -48,6 +48,19 @@ export function materials() {
     g.strokeStyle = 'rgba(40,36,30,.5)'; g.lineWidth = 3;
     for (let r = 0; r < 4; r++) for (let c = 0; c < 2; c++) g.strokeRect((c * z) / 2 + (r % 2 ? z / 4 : 0), (r * z) / 4, z / 2, z / 4);
   } });
+  // Two bays by two floors of an ordinary wall, for buildings too far away to model. The second canvas says which windows light up.
+  const facade = (night) => { const t = canvas(512, 512, (g, z) => {
+    g.fillStyle = night ? '#000' : '#f4f1ea'; g.fillRect(0, 0, z, z); const c = z / 2;
+    for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) {
+      const x = i * c, y = j * c, on = (i + j) % 2 === 0, door = i === 1 && j === 0;
+      if (night) { if (on) { g.fillStyle = '#ffc46b'; g.fillRect(x + 72, y + 62, 112, 104); } continue; }
+      g.fillStyle = '#dcd7cb'; g.fillRect(x, y + c - 14, c, 14); g.fillStyle = '#fff'; g.fillRect(x + 62, y + 52, 132, door ? 172 : 124);
+      const s = g.createLinearGradient(0, y + 60, 0, y + 190); s.addColorStop(0, '#5d7480'); s.addColorStop(1, '#2f3d45'); g.fillStyle = s; g.fillRect(x + 72, y + 62, 112, door ? 158 : 104);
+      g.fillStyle = '#57483b'; g.fillRect(x + 125, y + 62, 6, door ? 158 : 104); g.fillRect(x + 72, y + 100, 112, 5);
+      g.fillStyle = 'rgba(60,50,40,.35)'; g.fillRect(x + 56, y + 44, 148, 10); g.fillStyle = '#e9e4d8'; g.fillRect(x + 52, y + 34, 156, 11);
+      if (door) { g.fillStyle = '#4a4f52'; for (let k = 0; k < 15; k++) g.fillRect(x + 34 + k * 13, y + 158, 3, 70); g.fillRect(x + 30, y + 154, 194, 6); }
+    }
+  }); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; };
   const leaf = canvas(256, 256, (g) => {
     for (let i = 0; i < 90; i++) {
       const a = rnd(0, 6.28), r = Math.sqrt(rnd()) * 100, l = rnd(16, 30);
@@ -66,6 +79,7 @@ export function materials() {
   return {
     plaster: matte({ map: plaster }),
     asphalt: matte({ map: asphalt }),
+    facade: matte({ map: facade(false), emissive: 0xffffff, emissiveMap: facade(true), emissiveIntensity: 0 }),
     paver: matte({ map: paver }),
     plain: matte({}),
     metal: std({ roughness: 0.36, metalness: 0.75 }),
@@ -98,10 +112,10 @@ export class Batch {
     return this.add(mat, g, color, x, y + h / 2, z, 0, ry, 0);
   }
   tube(mat, color, r1, r2, h, x, y, z, sides = 12, rx = 0, rz = 0) { return this.add(mat, new THREE.CylinderGeometry(r1, r2, h, sides), color, x, y, z, rx, 0, rz); }
-  build(parent, { shadow = true, whole = false } = {}) {
+  build(parent, { shadow = true, whole = false, cell } = {}) {
     const cells = new Map();
     for (const [mat, list] of Object.entries(this.parts)) for (const p of list) {
-      const a = p.g.attributes.position.array, key = whole ? mat : [mat, Math.round(a[0] / 36), Math.round(a[2] / 50)].join(); if (!cells.has(key)) cells.set(key, { mat, list: [] }); cells.get(key).list.push(p);
+      const a = p.g.attributes.position.array, key = whole ? mat : [mat, Math.round(a[0] / (cell ?? 36)), Math.round(a[2] / (cell ?? 50))].join(); if (!cells.has(key)) cells.set(key, { mat, list: [] }); cells.get(key).list.push(p);
     }
     for (const { mat, list } of cells.values()) {
       const n = list.reduce((s, p) => s + p.g.attributes.position.count, 0), geo = new THREE.BufferGeometry(), col = new Float32Array(n * 3);

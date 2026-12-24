@@ -4,8 +4,9 @@
 <link rel="icon" href="/icon.svg"><link rel="stylesheet" href="/base.css"><link rel="stylesheet" href="/world/world.css"><link rel="modulepreload" href="/vendor/three.module.js"><link rel="modulepreload" href="/vendor/three.core.js"></head>
 <body><canvas id="view" aria-label="3D street. Drag to look around, scroll to move closer."></canvas><div id="pins"></div>
 <header><a class="brand" href="/"><img src="/icon.svg" width="30" height="30" alt="">NDR Rescue</a><a class="desk" href="/ops">Open the NDR desk</a></header>
-<main><section id="caption" aria-live="polite"><h1 id="title">One street, one failed delivery</h1><p id="text">When a cash-on-delivery parcel fails, this agent messages the customer in their language, fixes the problem, and books the next attempt.</p></section>
+<main><section id="caption" aria-live="polite"><h1 id="title">Sector 17C Road, Gurugram</h1><p id="text">When a cash-on-delivery parcel fails, this agent messages the customer in their language, fixes the problem, and books the next attempt.</p></section>
 <nav id="route" aria-label="Places on the street"></nav></main>
+<a id="credit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">Map data © OpenStreetMap contributors</a>
 <aside id="panel"><form id="start"><h2>Be the customer</h2><p>Creates a real failed delivery in the TMS sandbox, then opens your chat with the agent.</p>
 <label for="reason">What went wrong at the door</label><select id="reason"><option value="CUSTOMER_NOT_REACHABLE">Customer not reachable</option><option value="ADDRESS_ISSUE">Wrong or incomplete address</option><option value="COD_NOT_READY">Cash not ready</option><option value="CUSTOMER_REFUSED">Refused at the door</option><option value="FUTURE_DELIVERY_REQUESTED">Asked for a later date</option></select>
 <label for="language">Customer’s language</label><select id="language"><option value="en">English</option><option value="hinglish">Hinglish</option><option value="hi">हिन्दी</option><option value="ta">தமிழ்</option></select>

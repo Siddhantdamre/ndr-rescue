@@ -6,16 +6,19 @@ import { brotliCompress, constants as zlib } from 'node:zlib';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { config } from './config.ts';
 import { bookableSlots } from './dates.ts';
-import { inr, metrics, viewOf } from './metrics.ts';
+import { locate } from './geo.ts';
+import { inr, metrics, RESCUED, viewOf } from './metrics.ts';
 import { cityFor } from './nlu.ts';
 import { hmac, log } from './privacy.ts';
 import { Service } from './service.ts';
 import { StoreError } from './store.ts';
 import { TmsError } from './tms.ts';
-import type { Conversation, Message, Pending } from './types.ts';
+import type { Conversation, Message, Pending, Shipment } from './types.ts';
 
 const SESSION_HOURS = 12;
 const same = (a: string, b: string) => timingSafeEqual(Buffer.from(hmac(a)), Buffer.from(hmac(b)));
+/** Search by AWB, name, pincode or city, the four things a desk has in hand. */
+const finds = (s: Shipment, needle: string) => s.awb.toLowerCase().includes(needle) || s.customer.name.toLowerCase().includes(needle) || s.address.pincode === needle || s.address.city.toLowerCase() === needle;
 class HttpError extends Error { status: number; constructor(status: number, message: string) { super(message); this.status = status; } }
 
 /** Fixed-window counter per caller (or per `who`), enough to stop a script from burning the shared TMS quota. */
@@ -36,8 +39,10 @@ export function createApp(svc: Service) {
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
   app.use(express.json({ limit: '32kb' }));
+  // Only the desk page and its map worker (which follows its own policy, not the page's) may load map tiles, and only from the tile host.
+  const TILES = 'https://tiles.openfreemap.org', csp = (map: boolean) => `default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:${map ? ` blob: ${TILES}; connect-src 'self' ${TILES}; worker-src 'self' blob:` : ''}; frame-ancestors 'self'; base-uri 'none'`;
   app.use((_req, res, next) => {
-    res.set({ 'content-security-policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'self'; base-uri 'none'", 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'permissions-policy': 'camera=(), geolocation=(), microphone=(self)' });
+    res.set({ 'content-security-policy': csp(/^\/(ops\/?|vendor\/maplibre-gl-worker\.mjs)$/.test(_req.path)), 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'permissions-policy': 'camera=(), geolocation=(), microphone=(self)' });
     if (_req.secure) res.set('strict-transport-security', 'max-age=15552000');
     next();
   });
@@ -122,7 +127,7 @@ export function createApp(svc: Service) {
     const needle = (q.q ?? '').trim().toLowerCase();
     const rows = svc.store.all('conversation').map((c) => ({ c, s: svc.agent.shipmentOf(c) })).filter(({ c, s }) =>
       (!q.source || q.source === 'all' || (q.source === 'pilot' ? c.source !== 'eval' : c.source === q.source)) && (!q.status || c.status === q.status) && (!q.reason || c.reason === q.reason) &&
-      (!q.lang || c.lang === q.lang) && (!q.brand || c.brand === q.brand) && (!q.outcome || c.outcome === q.outcome) && (!q.account || c.account?.verdict === q.account) && (!needle || s.awb.toLowerCase().includes(needle) || s.customer.name.toLowerCase().includes(needle)));
+      (!q.lang || c.lang === q.lang) && (!q.brand || c.brand === q.brand) && (!q.outcome || c.outcome === q.outcome) && (!q.account || c.account?.verdict === q.account) && (!needle || finds(s, needle)));
     const last = (c: Conversation) => c.messages.at(-1)?.at ?? c.createdAt;
     const views = { urgent: 0, silent: 0, active: 0, done: 0 };
     for (const r of rows) views[viewOf(r.c)]++;
@@ -169,9 +174,22 @@ export function createApp(svc: Service) {
     else throw new HttpError(400, 'Unknown outcome');
     return svc.agent.humanCommit(c, p);
   });
+  /** Failed deliveries by pincode, for the map. Counts only: no names, no street addresses. */
+  ops.get('/map', (req, res) => {
+    const source = String(req.query.source ?? 'pilot'), places = new Map<string, NonNullable<ReturnType<typeof locate>> & { total: number; queue: number; urgent: number; rescued: number; disputed: number; reasons: Record<string, number> }>();
+    let unplaced = 0;
+    const add = (s: Shipment, c?: Conversation) => {
+      const at = locate(s.address); if (!at) { unplaced++; return; }
+      const p = places.get(at.key) ?? { ...at, total: 0, queue: 0, urgent: 0, rescued: 0, disputed: 0, reasons: {} }; places.set(at.key, p);
+      p.total++; p.reasons[s.reason] = (p.reasons[s.reason] ?? 0) + 1; if (!c) p.queue++; else { if (viewOf(c) === 'urgent') p.urgent++; if (c.outcome && RESCUED.includes(c.outcome)) p.rescued++; if (c.account?.verdict === 'disputes') p.disputed++; }
+    };
+    for (const c of svc.store.all('conversation')) if (source === 'all' || (source === 'pilot' ? c.source !== 'eval' : c.source === source)) add(svc.agent.shipmentOf(c), c);
+    for (const s of svc.store.all('shipment')) if (s.tenant === svc.liveTenant && s.open && !s.conversationId) add(s);
+    res.json({ unplaced, places: [...places.values()].sort((a, b) => a.key.localeCompare(b.key)) });
+  });
   ops.get('/queue', (req, res) => {
     const needle = String(req.query.q ?? '').toLowerCase();
-    const open = svc.store.all('shipment').filter((s) => s.tenant === svc.liveTenant && s.open && !s.conversationId && (!req.query.reason || s.reason === req.query.reason) && (!req.query.brand || s.brand === req.query.brand) && (!needle || s.awb.toLowerCase().includes(needle) || s.customer.name.toLowerCase().includes(needle)))
+    const open = svc.store.all('shipment').filter((s) => s.tenant === svc.liveTenant && s.open && !s.conversationId && (!req.query.reason || s.reason === req.query.reason) && (!req.query.brand || s.brand === req.query.brand) && (!needle || finds(s, needle)))
       .sort((a, b) => b.attemptedAt.localeCompare(a.attemptedAt));
     res.json({ total: open.length, rows: open.slice(0, 200).map((s) => ({ key: s.key, awb: s.awb, name: s.customer.name, brand: s.brand, reason: s.reason, remark: s.remark, attemptedAt: s.attemptedAt, attemptNo: s.attemptNo })) });
   });
@@ -193,6 +211,7 @@ export function createApp(svc: Service) {
 
   // ---- browser libraries, served from node_modules so the page needs no CDN and no build step
   const VENDOR: Record<string, string> = {
+    ...Object.fromEntries(['maplibre-gl.mjs', 'maplibre-gl-shared.mjs', 'maplibre-gl-worker.mjs', 'maplibre-gl.css'].map((f) => [f, `maplibre-gl/dist/${f}`])),
     'three.module.js': 'three/build/three.module.js', 'three.core.js': 'three/build/three.core.js',
     ...Object.fromEntries(['latin', 'devanagari', 'tamil'].map((s) => [`anek-${s}.woff2`, `@fontsource-variable/anek-${s}/files/anek-${s}-${s}-wght-normal.woff2`])),
   };
@@ -204,8 +223,8 @@ export function createApp(svc: Service) {
   };
   app.get('/vendor/:name', async (req, res) => {
     const name = req.params.name; if (!Object.hasOwn(VENDOR, name)) throw new HttpError(404, 'Not found');
-    const js = name.endsWith('.js'), br = js && !!req.acceptsEncodings('br'), body = await load(name, br);
-    res.set({ 'content-type': js ? 'text/javascript; charset=utf-8' : 'font/woff2', 'cache-control': 'public, max-age=604800', vary: 'accept-encoding', ...(br ? { 'content-encoding': 'br' } : {}) }).end(body);
+    const js = /\.m?js$/.test(name), css = name.endsWith('.css'), br = (js || css) && !!req.acceptsEncodings('br'), body = await load(name, br);
+    res.set({ 'content-type': js ? 'text/javascript; charset=utf-8' : css ? 'text/css; charset=utf-8' : 'font/woff2', 'cache-control': 'public, max-age=604800', vary: 'accept-encoding', ...(br ? { 'content-encoding': 'br' } : {}) }).end(body);
   });
 
   // ---- pages

@@ -90,9 +90,19 @@ async function metrics() {
   h.textContent = t.lastError ? 'TMS: ' + t.lastError : t.lastPollAt ? `TMS synced ${ago(t.lastPollAt)}${t.lastPollAt && ago(t.lastPollAt) !== 'now' ? ' ago' : ''}${t.pendingWrites ? ` · ${t.pendingWrites} writes pending` : ''}` : 'Connecting to TMS…';
   h.title = `${t.requests} requests, ${t.retries} retries, ${t.serverErrors} server errors, ${t.rateLimited} rate limits, ${t.networkErrors} lost responses`;
 }
+let map = null, mapping = null;
+/** The map library is large, so it loads the first time someone opens the map. */
+async function drawMap() {
+  if (tab !== 'map') return;
+  const d = await api('ops/map?source=' + ($('source').value || 'pilot'));
+  if (!mapping) { $('map').textContent = 'Loading the map…'; mapping = import('/map.js').then((m) => m.createMap($('map'), { reasons: NAMES.reason, open: (p, to) => { view = ''; setTab(to); $('q').value = p.exact ? p.label : p.city; home(); list().catch(fail); } })).then((m) => (map = m)); }
+  try { await mapping; } catch (e) { mapping = null; const again = btn('Try again', drawMap); $('map').replaceChildren(el('div', 'mapfail', el('p', '', 'The map could not load. The lists still work.'), again)); console.warn(e); return; }
+  if (tab === 'map') { map.resize(); map.set(d); }
+}
 async function list() {
+  if (tab === 'map') return drawMap();
   const q = params(), d = await api(`ops/${tab === 'chats' ? 'conversations' : 'queue'}?${q}`);
-  $('count').textContent = d.total > d.rows.length ? `Showing ${d.rows.length} of ${d.total}` : `${d.total} ${tab === 'chats' ? 'conversations' : 'failed deliveries'}`;
+  $('count').textContent = d.total > d.rows.length ? `Showing ${d.rows.length} of ${d.total}` : `${d.total} ${tab === 'chats' ? 'conversation' + (d.total === 1 ? '' : 's') : 'failed deliver' + (d.total === 1 ? 'y' : 'ies')}`;
   if (d.brands) { const b = $('brand'), v = b.value; if (b.options.length !== d.brands.length + 1) { b.replaceChildren(new Option('All brands', ''), ...d.brands.map((x) => new Option(x, x))); b.value = v; } }
   if (d.views) $('views').replaceChildren(...Object.entries(VIEWS).map(([v, label]) => { const n = v ? d.views[v] : Object.values(d.views).reduce((a, b) => a + b, 0), b = el('button', '', label, el('span', '', String(n))); b.type = 'button'; b.setAttribute('aria-pressed', String(v === view)); b.onclick = () => { view = v; $('rows').scrollTop = 0; list().catch(fail); }; return b; }));
   $('views').hidden = tab !== 'chats';
@@ -145,7 +155,7 @@ async function detail() {
   $('detail').replaceChildren(...[head, why, thread, side, compose].filter(Boolean)); if (open && compose.querySelector('details')) compose.querySelector('details').open = true; $('detail').dataset.id = c.id; thread.scrollTop = thread.scrollHeight; if (!same && matchMedia('(max-width:760px)').matches) thread.lastChild?.scrollIntoView({ block: 'end' });
   const box = compose.querySelector('input'); if (box && draft && c.messages.at(-1)?.text !== draft) box.value = draft;
 }
-function setTab(t) { tab = t; document.querySelectorAll('nav button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.tab === t))); for (const k of ['status', 'lang', 'outcome', 'account', 'source']) $(k).hidden = t !== 'chats'; }
+function setTab(t) { tab = t; document.body.classList.toggle('mapping', t === 'map'); $('map').hidden = t !== 'map'; document.querySelectorAll('nav button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.tab === t))); for (const k of ['status', 'lang', 'outcome', 'account', 'source']) $(k).hidden = t !== 'chats'; }
 document.querySelectorAll('nav button').forEach((b) => { b.onclick = () => { setTab(b.dataset.tab); home(); list().catch(fail); }; });
 for (const [k, label] of [['status', 'Any status'], ['reason', 'Any reason'], ['lang', 'Any language'], ['outcome', 'Any outcome'], ['account', 'Any account']]) $(k).append(new Option(label, ''), ...Object.entries(NAMES[k]).map(([v, t]) => new Option(t, v)));
 $('brand').append(new Option('All brands', '')); $('source').append(...Object.entries(NAMES.source).map(([v, t]) => new Option(t, v)));

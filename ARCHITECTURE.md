@@ -49,10 +49,12 @@ The error rates in `audit.ts` are assumptions until a pilot checks answers again
 
 ## The 3D street
 
-`public/world/` draws the front page with three.js. Everything in it is made in code: no model files, no image files, no CDN and no build step. The server sends three.js and the fonts from `node_modules` through a fixed allow-list, compressed.
+`public/world/` draws the front page with three.js. The place is real: Sector 17C Road, Gurugram, from OpenStreetMap. Everything drawn on it is made in code: no model files, no image files, no CDN and no build step. The server sends three.js and the fonts from `node_modules` through a fixed allow-list, compressed.
 
-- `kit.js` paints textures and merges static parts into one mesh per material and 36 m block, so blocks out of view cost nothing.
-- `street.js` is the static town, `actors.js` the vehicles and people, `daylight.js` the sun and sky for any hour, `story.js` what the van, courier and customer do, `witness.js` the example answers over the rooftops.
+- `kit.js` paints textures and merges static parts into one mesh per material and block of ground, so blocks out of view cost nothing.
+- `scripts/build-map.ts` fetches the neighbourhood once and writes `place.json` (outlines, roads, parks, water; 115 KB), so the page never calls a map service. Only 3 of the 2,037 buildings have a mapped height; the rest are estimated.
+- `city.js` raises the outlines into buildings. Plots facing the street get full detail and the rest get painted walls. The hub, the desk and the customer's house stand in for real plots and are staged.
+- `street.js` is the road itself, `actors.js` the vehicles and people, `daylight.js` the sun and sky for any hour, `story.js` what the van, courier and customer do, `witness.js` the example answers over the rooftops.
 - `main.js` moves the camera and listens to the chat. The chat is the same `/c/{token}` page in a frame. It reports the status, outcome, booking and whether the customer disputed the visit, as the server returned them, and the street plays a delivery only when the TMS holds that booking.
 
 The street is an illustration of the next visit, not tracking. The courier's version of a disputed visit is drawn as a see-through figure because it is a claim, and so is the customer's: neither is shown as proven. Trade-off: it costs about 360 KB of script on first load. It lowers its own resolution on slow machines, stops when the tab is hidden, and stays still for people who ask for reduced motion.
@@ -91,6 +93,12 @@ Documents are held in memory and written through to one table, `docs(kind, id, d
 - **Webhook:** it has no signature, so its body is treated as a hint and the NDR is read back from the TMS.
 
 Sandbox behaviour found by testing, not in its docs: page size is capped at 50; an address or payment change leaves the NDR open, so a slot is still needed; every write fails after opt-out; a re-attempt overrides a confirmed return.
+
+## The desk map
+
+`GET /api/ops/map` groups failed deliveries by pincode and returns counts only: no names, AWBs or street addresses. `geo.ts` places a pincode at the median of its mapped addresses (`config/pincodes.json`, 1,269 pincodes in 13 cities). A pincode that is not mapped goes to its city's centre, and the page says how many did. It never guesses.
+
+`public/map.js` draws them with MapLibre, served from this server. The streets and 3D buildings are tiles from OpenFreeMap, the only outside service the browser calls. That host learns which area the desk is looking at, and nothing about customers. The content policy allows it for the desk page and the map's worker and nowhere else. If it is down, the map offers to try again and the lists keep working.
 
 ## Safety
 

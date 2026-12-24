@@ -8,6 +8,7 @@ const { Service } = await import('../src/service.ts');
 const { Store } = await import('../src/store.ts');
 const { MockTms } = await import('./mock-tms.ts');
 const { config } = await import('../src/config.ts');
+const { locate } = await import('../src/geo.ts');
 console.log = () => {};
 let server: Server, base = '', cookie = '';
 const tms = await new MockTms({ loseResponse: 0.3, error500: 0.1 }).start();
@@ -69,7 +70,24 @@ test('the 3D street hears of a booking only once the TMS holds it', async () => 
   assert.equal(tms.writes.filter((w) => w.awb === awb).length, 1);
 });
 test('browser libraries come from an allow-list, and the pages load nothing from other sites', async () => {
-  for (const n of ['three.module.js', 'three.core.js', 'anek-latin.woff2', 'anek-devanagari.woff2', 'anek-tamil.woff2']) assert.equal((await fetch(base + '/vendor/' + n)).status, 200, n);
+  for (const n of ['three.module.js', 'three.core.js', 'maplibre-gl.mjs', 'maplibre-gl-worker.mjs', 'maplibre-gl.css', 'anek-latin.woff2', 'anek-devanagari.woff2', 'anek-tamil.woff2']) assert.equal((await fetch(base + '/vendor/' + n)).status, 200, n);
   for (const n of ['..%2f..%2f.env', 'package.json', '__proto__', 'constructor']) assert.equal((await fetch(base + '/vendor/' + n)).status, 404, n);
-  const page = await fetch(base + '/'); assert.match(page.headers.get('content-security-policy')!, /default-src 'self'/); assert.doesNotMatch(await page.text(), /(src|href)="https?:/);
+  const page = await fetch(base + '/'); assert.match(page.headers.get('content-security-policy')!, /default-src 'self'/); assert.doesNotMatch(await page.text(), /<(?!a )[^>]*(src|href)="https?:/); // links to click are fine, things that load are not
+});
+test('the map gives counts by pincode and no personal data, and only its page and worker may reach the tile host', async () => {
+  const signedIn = cookie; cookie = ''; assert.equal((await call('GET', '/api/ops/map')).status, 401); cookie = signedIn;
+  const rows = svc.store.all('conversation').map((c) => svc.agent.shipmentOf(c)), d = (await call('GET', '/api/ops/map?source=all')).body;
+  const total = d.places.reduce((n: number, p: { total: number }) => n + p.total, 0);
+  assert.equal(total + d.unplaced, rows.length); assert.ok(total > 0);
+  for (const p of d.places) assert.deepEqual(Object.keys(p).sort(), ['city', 'disputed', 'exact', 'key', 'label', 'lat', 'lon', 'queue', 'reasons', 'rescued', 'total', 'urgent']);
+  const said = JSON.stringify(d); for (const s of rows) { assert.ok(!said.includes(s.awb)); assert.ok(!said.includes(s.customer.name)); assert.ok(!said.includes(s.address.line1)); }
+  const csp = async (path: string) => (await fetch(base + path)).headers.get('content-security-policy')!;
+  for (const path of ['/ops', '/vendor/maplibre-gl-worker.mjs']) assert.match(await csp(path), /connect-src 'self' https:\/\/tiles\.openfreemap\.org;/, path);
+  for (const path of ['/', '/api/chat/x', '/vendor/three.module.js']) assert.doesNotMatch(await csp(path), /openfreemap/, path);
+});
+test('an address is placed by pincode, then by city, and never guessed', () => {
+  const at = (city: string, pincode: string) => locate({ city, pincode });
+  assert.deepEqual([at('Delhi', '110001')!.exact, at('Delhi', '110001')!.key], [true, '110001']);
+  assert.deepEqual([at(' patna ', '800047')!.exact, at(' patna ', '800047')!.key], [false, 'Patna']);
+  assert.equal(at('Atlantis', '999999'), null); assert.equal(at('Atlantis', 'constructor'), null);
 });
