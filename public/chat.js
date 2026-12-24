@@ -5,7 +5,7 @@ let state = null, shown = '', sending = false, inCall = false;
 
 async function req(path = '', body) {
   const r = await fetch(api + path, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {});
-  const d = await r.json().catch(() => ({ error: 'We are back in a minute. Your message was not sent.' })); if (!r.ok) throw new Error(d.error); return d;
+  const d = await r.json().catch(() => ({ error: body ? 'We are back in a minute. Your message was not sent.' : 'Opening your chat. This can take a minute.' })); if (!r.ok) throw Object.assign(new Error(d.error), { status: r.status }); return d;
 }
 function draw(extra) {
   const key = JSON.stringify([state.messages.length, state.optedOut, extra]); if (key === shown) return; shown = key;
@@ -16,7 +16,7 @@ function draw(extra) {
     b.append(m.text, el('time', '', (m.via === 'voice' ? 'voice · ' : '') + new Date(m.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))); log.append(b);
   }
   if (extra) { log.append(el('div', 'm me', extra), el('div', 'm typing', 'typing…')); }
-  if (state.optedOut) log.append(el('div', 'note', 'You opted out. No more messages will be sent.'));
+  if (state.optedOut) log.append(el('div', 'note', OUT[state.lang]));
   log.scrollTop = log.scrollHeight;
 }
 /** One-tap replies for the open question. The server decides which ones make sense and reads a tap like typed text. */
@@ -38,18 +38,20 @@ const CARD = {
   hi: { cod: 'कैश ऑन डिलीवरी', paid: 'ऑनलाइन', door: 'कूरियर पहले यह बोलेगा', coming: 'डिलीवरी', morning: 'सुबह', afternoon: 'दोपहर', evening: 'शाम' },
   ta: { cod: 'கேஷ் ஆன் டெலிவரி', paid: 'ஆன்லைன்', door: 'கூரியர் முதலில் இதைச் சொல்வார்', coming: 'டெலிவரி', morning: 'காலை', afternoon: 'மதியம்', evening: 'மாலை' },
 };
+const OUT = { en: 'You opted out. No more messages will be sent.', hinglish: 'Aapne messages band kar diye hain. Ab koi message nahi aayega.', hi: 'आपने मैसेज बंद कर दिए हैं। अब कोई मैसेज नहीं आएगा।', ta: 'நீங்கள் செய்திகளை நிறுத்திவிட்டீர்கள். இனி செய்திகள் வராது.' };
+const ROLE = { en: ['Delivery assistant', 'Support team member', 'Voice call'], hinglish: ['Delivery assistant', 'Support team', 'Voice call'], hi: ['डिलीवरी सहायक', 'सपोर्ट टीम', 'वॉइस कॉल'], ta: ['டெலிவரி உதவியாளர்', 'உதவிக் குழு', 'குரல் அழைப்பு'] };
 const UI = { en: ['Type a message', 'Send'], hinglish: ['Message likhiye', 'Bhejiye'], hi: ['मैसेज लिखिए', 'भेजिए'], ta: ['செய்தியை எழுதுங்கள்', 'அனுப்பு'] };
 function words() { const [hint, go] = UI[state.lang]; if ($('t').placeholder === hint) return; $('t').placeholder = hint; $('t').setAttribute('aria-label', hint); $('f').querySelector('button').textContent = go; }
 async function refresh() {
   if (sending) return;
   try {
-    const next = await req(); if (sending) return; state = next;
-    $('brand').textContent = state.brand + ' × Dellivery'; $('state').textContent = state.withDesk ? 'Support team member' : 'Delivery assistant'; $('call').hidden = state.optedOut; draw(); drawOrder(); drawQuick(); words();
+    const next = await req(); if (sending) return; if (!state) { $('err').textContent = ''; $('f').hidden = false; } state = next;
+    $('brand').textContent = state.brand + ' × Dellivery'; $('state').textContent = ROLE[state.lang][state.withDesk ? 1 : 0]; $('call').textContent = ROLE[state.lang][2]; $('call').hidden = state.optedOut; draw(); drawOrder(); drawQuick(); words();
     // Inside the 3D page, tell the street what the server now holds.
     if (parent !== window) parent.postMessage({ ndr: { status: state.status, outcome: state.outcome, booking: state.booking, doorWord: state.doorWord, disputed: state.disputed } }, location.origin);
     if (state.voice === 'ringing' && !$('ring').open) incoming();
     if (state.voice !== 'ringing' && !inCall && $('ring').open) $('ring').close();
-  } catch (e) { if (!state) { $('err').textContent = e.message; $('f').hidden = true; } }
+  } catch (e) { if (!state) { $('err').textContent = e instanceof TypeError ? 'No connection. Trying again…' : e.message; $('f').hidden = true; if (e.status === 404) clearInterval(polling); } }
 }
 async function send(text, voice) {
   sending = true; $('err').textContent = ''; draw(text); drawQuick();
@@ -86,4 +88,5 @@ function hang() { const answered = inCall || state.voice !== 'ringing'; inCall =
 $('answer').onclick = async () => { state.voice = 'answered'; inCall = true; await req('/voice', { status: 'answered' }).catch(() => {}); talk(); };
 $('hang').onclick = hang; $('ring').addEventListener('cancel', (e) => { e.preventDefault(); hang(); });
 $('call').onclick = () => { $('ring').showModal(); talk(); };
-refresh(); setInterval(() => { if (!document.hidden) refresh(); }, 2000);
+const polling = setInterval(() => { if (!document.hidden) refresh(); }, 2000);
+refresh();
