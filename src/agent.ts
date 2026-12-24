@@ -3,6 +3,7 @@ import { choices } from './choices.ts';
 import { cash, changeFor, mayNeedChange, tender, withoutMoney } from './change.ts';
 import { brandConfig } from './config.ts';
 import { bookableSlots, checkDate, showBooking } from './dates.ts';
+import { answerTo, courierNotes, MAX_NOTES, noteLines, pinFits, pinLink, takeNotes, takePin, whichQuestion } from './doorstep.ts';
 import { aboutWord, doorWord, showWord } from './doorword.ts';
 import { assist, type LlmClient } from './llm.ts';
 import { cityFor, read, type Reading } from './nlu.ts';
@@ -92,6 +93,11 @@ export class Agent {
     if (c.status === 'human') { // the desk is talking; only a legal STOP is still acted on
       return r.optOut ? this.optOut(c, s) : [];
     }
+    if (r.optOut) { if (brandConfig(s.brand).languages.includes(r.lang)) c.lang = r.lang; return this.optOut(c, s); }
+    // Wishes for the courier, a pin and our own questions are taken out first; everything below reads only what is left.
+    const spot = takePin(text, s), wish = takeNotes(spot.rest, this.wantsAddress(c, s) || !!r.address?.pincode), q = wish.ids.length || spot.pin ? null : whichQuestion(text), took = !!(wish.ids.length || spot.pin || spot.far || q?.exact);
+    if (took) { const lang = q?.lang ?? wish.lang ?? r.lang; // our own words say which language they are in
+      text = q?.exact ? '' : wish.rest; r = read(text, { now, lang, addressMode: !!text && this.wantsAddress(c, s), expecting: text ? expecting : undefined }); r.lang = lang; r.understood = true; r.offTopic = false; }
     // Mid-confirmation "that's wrong" is about our summary, so the visit is only discussed while nothing is pending.
     const said = c.pending ? { claims: [], admits: false } : statement(text, s.reason);
     if (said.claims.length) r.understood = true;
@@ -109,6 +115,9 @@ export class Agent {
       if (x.request || x.noCalls) r.human = false;
       if (x.serious === 'courier') { r.abuse = false; r.discount = false; }
     }
+    const asked = q && (q.exact || !(x.ask || x.serious || x.request || r.question || r.date || r.slot || r.address || r.prepaid || r.cancel || r.notOrdered || r.human || r.discount || said.claims.length)) ? q.id : null;
+    if (asked) { r.understood = true; r.offTopic = false; r.negate = r.affirm = r.agrees = false; }
+    if (spot.pin && x.ask === 'map') x.ask = null;
     const pays = cash(s, c) && !r.discount ? tender(text, s.codAmount) : null;
     // Read the rest without the money words: the "change" in "yes, I have exact change" is coins, not a change of plan.
     if (pays) { const rest = read(withoutMoney(text), { now, lang: c.lang, addressMode: false }); r.affirm = rest.affirm; r.agrees = rest.agrees; r.negate = rest.negate; r.doubt = rest.doubt; r.understood = true; r.noCash = false; if (r.question === 'amount') r.question = null; if (r.address && !r.address.pincode) r.address = null; }
@@ -167,7 +176,12 @@ export class Agent {
     if (x.ask) notes.push(x.ask === 'map' ? say('ask_typed', l) : say(`answer_${x.ask}`, l, v));
     else if (x.upset && !said.claims.length && !notes.length) notes.push(say('sorry_trouble', l));
     const paysNew = !!pays && pays !== c.tender && !(pays === s.codAmount && !c.tender); if (pays) c.tender = pays;
-    const asks = (!!x.request && x.request !== c.request) || paysNew;
+    const fresh = wish.ids.filter((k) => !c.notes?.includes(k)), pinNew = !!spot.pin && spot.pin.code !== c.pin?.code;
+    if (fresh.length) { const all = [...(c.notes ?? []), ...fresh]; c.notes = all.slice(0, MAX_NOTES); if (all.length > MAX_NOTES) notes.push(say('notes_full', l, { n: String(MAX_NOTES) })); }
+    if (spot.pin) c.pin = spot.pin;
+    if (spot.far) notes.push(say('pin_far', l, { km: String(spot.far) }));
+    if (asked) notes.push(answerTo(asked, s, c, now));
+    const asks = (!!x.request && x.request !== c.request) || paysNew || fresh.length > 0 || pinNew;
     if (x.request) c.request = x.request;
     if (x.moved && !r.address?.line1 && !s.applied.address) c.draft.newAddress = true;
 
@@ -179,7 +193,7 @@ export class Agent {
     // --- a yes or no to the summary we read back
     if (c.pending) {
       const p = c.pending;
-      const changes = !!(r.address || (r.date && r.date !== p.booking?.date) || (r.slot && r.slot !== p.booking?.slot) || (r.prepaid && !p.prepaid) || r.noOnline || (asks && p.booking && !(paysNew && !x.request && r.agrees && !r.negate)) || (x.moved && !p.address));
+      const changes = !!(r.address || (r.date && r.date !== p.booking?.date) || (r.slot && r.slot !== p.booking?.slot) || (r.prepaid && !p.prepaid) || r.noOnline || (asks && p.booking && (x.request || !r.agrees || r.negate)) || (x.moved && !p.address));
       if (p.rto) {
         if (r.date || r.slot || r.prepaid || r.keep) { c.pending = null; }
         else if (((r.cancel || r.notOrdered) && !r.doubt) || (r.agrees && !r.negate)) return [...notes, ...(await this.commit(c, s, p, 'agent'))];
@@ -197,9 +211,9 @@ export class Agent {
         c.pending = null;
       } else if (x.later) c.pending = null;
       else {
-        const lead = this.answer(r, s, l) ?? (notes.length ? null : r.offTopic ? say('redirect', l, v) : say('not_understood', l));
-        if (!r.question && !r.offTopic && !notes.length && ++c.confused >= MAX_CONFUSED) return this.handoff(c, s, 'Could not understand the customer');
-        return [...notes, ...(lead ? [lead] : []), readBack(p, s, l, c.request, this.money(c, s))];
+        const lead = this.answer(r, s, l) ?? (notes.length || asks ? null : r.offTopic ? say('redirect', l, v) : say('not_understood', l));
+        if (!r.question && !r.offTopic && !notes.length && !asks && ++c.confused >= MAX_CONFUSED) return this.handoff(c, s, 'Could not understand the customer');
+        return [...notes, ...(lead ? [lead] : []), readBack(p, s, l, c.request, this.money(c, s), noteLines(c))];
       }
       if (!c.pending) c.status = 'active';
     }
@@ -218,7 +232,7 @@ export class Agent {
       return [...notes, askWhen(now, l) + ' ' + say('or_later', l)];
     }
     // The slot is already in the TMS, so a request that comes afterwards can only reach the courier through the desk.
-    if (asks && s.applied.booking && !r.date && !r.slot && !Object.keys(c.draft).length) return [...notes, ...this.handoff(c, s, `After booking, asks the courier to: ${[x.request && COURIER_NOTE[x.request], paysNew && `bring ₹${changeFor(s, c)?.back ?? 0} change for ₹${c.tender}`].filter(Boolean).join('; ')}`)];
+    if (asks && s.applied.booking && !r.date && !r.slot && !Object.keys(c.draft).length) return [...notes, ...this.handoff(c, s, `After booking, asks the courier to: ${[x.request && COURIER_NOTE[x.request], paysNew && `bring ₹${changeFor(s, c)?.back ?? 0} change for ₹${c.tender}`, ...courierNotes({ ...c, notes: fresh }), pinNew && `find the door at ${pinLink(c.pin!)}`].filter(Boolean).join('; ')}`)];
     if (r.addressOk) { c.draft.addressOk = true; c.draft.newAddress = false; }
     if (r.prepaid && !s.applied.prepaid) c.draft.prepaid = true;
     if (r.noOnline) c.draft.prepaid = false;
@@ -332,9 +346,10 @@ export class Agent {
   }
 
   private propose(c: Conversation, s: Shipment, p: Pending, notes: string[]): string[] {
+    if (p.address && c.pin && !pinFits(c.pin, p.address)) c.pin = undefined; // the parcel moved, so the old pin would mislead
     c.pending = p; c.status = 'confirming';
     addEvent(this.d.store, s, 'READ_BACK', p.rto ? 'Return to origin' : [p.address && 'address', p.prepaid && 'online payment', p.booking && `${p.booking.date} ${p.booking.slot}`].filter(Boolean).join(', '), 'agent');
-    return [...notes, readBack(p, s, c.lang, c.request, this.money(c, s))];
+    return [...notes, readBack(p, s, c.lang, c.request, this.money(c, s), noteLines(c))];
   }
 
   // ------------------------------------------------------------ writing
@@ -352,7 +367,7 @@ export class Agent {
     if (p.address) { const { line1, landmark, city, pincode } = p.address; steps.push({ run: () => write('address', { line1, landmark: landmark ?? '', city, pincode }), outcome: 'address_update', done: () => say('done_address', l), retry: { address: p.address } }); }
     if (p.prepaid) steps.push({ run: () => write('payment-mode', { mode: 'prepaid' }), outcome: 'prepaid', done: () => say('done_prepaid', l, { ...v, link: s.applied.prepaid ?? '' }), retry: {} });
     const word = p.booking ? doorWord(s, p.booking) : null, back = p.prepaid ? null : changeFor(s, c);
-    if (p.booking) steps.push({ run: () => write('reattempt', { ...p.booking!, note: (actor === 'ops' ? 'NDR desk' : 'Customer confirmed on chat') + (c.account?.verdict === 'disputes' ? `. Customer disputes the last attempt: ${c.account.claims.join(', ').replaceAll('_', ' ')}` : '') + (c.request ? `. Request: ${COURIER_NOTE[c.request]}` : '') + (back ? `. Bring Rs ${back.back} change: customer pays Rs ${s.codAmount} with Rs ${back.pay}` : '') + (word ? `. Say this door word to the customer first: ${word.say.en.toUpperCase()}` : '') }), outcome: 'reattempt', done: () => [say('done_booking', l, { when: showBooking(p.booking!, l) }), back ? say('change_done', l, { pay: String(back.pay), back: String(back.back) }) : '', this.doorLine(c, s)].filter(Boolean).join('\n\n'), retry: { booking: p.booking } });
+    if (p.booking) steps.push({ run: () => write('reattempt', { ...p.booking!, note: (actor === 'ops' ? 'NDR desk' : 'Customer confirmed on chat') + (c.account?.verdict === 'disputes' ? `. Customer disputes the last attempt: ${c.account.claims.join(', ').replaceAll('_', ' ')}` : '') + (c.request ? `. Request: ${COURIER_NOTE[c.request]}` : '') + (c.notes?.length ? `. Customer asks: ${courierNotes(c).join('; ')}` : '') + (c.pin ? `. Door pin: ${pinLink(c.pin)} (Plus Code ${c.pin.code})` : '') + (back ? `. Bring Rs ${back.back} change: customer pays Rs ${s.codAmount} with Rs ${back.pay}` : '') + (word ? `. Say this door word to the customer first: ${word.say.en.toUpperCase()}` : '') }), outcome: 'reattempt', done: () => [say('done_booking', l, { when: showBooking(p.booking!, l) }), back ? say('change_done', l, { pay: String(back.pay), back: String(back.back) }) : '', this.doorLine(c, s)].filter(Boolean).join('\n\n'), retry: { booking: p.booking } });
 
     const hadBooking = !!s.applied.booking;
     let delayed = false;

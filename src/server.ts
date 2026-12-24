@@ -6,8 +6,11 @@ import { brotliCompress, constants as zlib } from 'node:zlib';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { changeFor } from './change.ts';
 import { findPlaces } from './places.ts';
+import { findRoute, readPoint } from './routes.ts';
+import { metresApart } from '../public/pluscode.js';
 import { config } from './config.ts';
 import { bookableSlots } from './dates.ts';
+import { courierNotes, LANGS, NOTE_GROUPS, NOTES, noteLines, pinLink, QUESTION_GROUPS, QUESTIONS } from './doorstep.ts';
 import { doorWord, showWord } from './doorword.ts';
 import { locate } from './geo.ts';
 import { inr, metrics, RESCUED, viewOf } from './metrics.ts';
@@ -43,12 +46,12 @@ export function createApp(svc: Service) {
   app.disable('x-powered-by');
   app.use(express.json({ limit: '32kb' }));
   // Only the desk, the world map and their map worker (which follows its own policy, not the page's) may load map tiles, and only from the tile hosts.
-  const TILES = 'https://tiles.openfreemap.org', WORLD = `${TILES} https://s3.amazonaws.com/elevation-tiles-prod/ https://tiles.maps.eox.at`;
+  const TILES = 'https://tiles.openfreemap.org', WORLD = `${TILES} https://s3.amazonaws.com/elevation-tiles-prod/ https://tiles.maps.eox.at`, HOMES = 'https://overturemaps-extras-us-west-2.s3.us-west-2.amazonaws.com';
   // The desk may reach the street tiles only. Hills and satellite pictures are for the world map and the worker both maps share.
-  const hosts = (path: string) => (/^\/(earth(?:\.html)?|vendor\/maplibre-gl-worker\.mjs)$/.test(path) ? WORLD : /^\/ops\/?$/.test(path) ? TILES : null);
+  const hosts = (path: string) => (path === '/earth-tiles.js' ? HOMES : /^\/(earth(?:\.html)?|vendor\/maplibre-gl-worker\.mjs)$/.test(path) ? WORLD : /^\/ops\/?$/.test(path) ? TILES : null);
   const csp = (maps: string | null) => `default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:${maps ? ` blob: ${maps}; connect-src 'self' ${maps}; worker-src 'self' blob:` : ''}; frame-ancestors 'self'; base-uri 'none'`;
   app.use((_req, res, next) => {
-    res.set({ 'content-security-policy': csp(hosts(_req.path)), 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'permissions-policy': 'camera=(), geolocation=(), microphone=(self)' });
+    res.set({ 'content-security-policy': csp(hosts(_req.path)), 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'permissions-policy': 'camera=(), geolocation=(self), microphone=(self)' });
     if (_req.secure) res.set('strict-transport-security', 'max-age=15552000');
     next();
   });
@@ -93,9 +96,16 @@ export function createApp(svc: Service) {
     res.json({ url: `/c/${c.token}` });
   });
   const wordFor = (c: Conversation, lang: Conversation['lang']) => { const w = c.status === 'opted_out' ? null : doorWord(svc.agent.shipmentOf(c)); return w && showWord(w, lang); };
+  /** Where the map opens when a customer shows their door: the area of the pincode, never the address. */
+  const near = (s: Shipment) => { const at = locate((s.applied.address as Shipment['address']) ?? s.address); return at && { lat: at.lat, lon: at.lon, zoom: at.exact ? 15.2 : 12.5 }; };
+  // Everything a customer can tell the courier or ask, in one language. It holds no personal data, so it may be cached.
+  app.get('/api/words', (req, res) => {
+    const l = LANGS.find((x) => x === req.query.lang) ?? 'en', list = (groups: typeof NOTE_GROUPS, items: { group: string; text: string }[]) => groups.map((g) => ({ name: g.name[l], items: items.filter((x) => x.group === g.id).map((x) => x.text) }));
+    res.set('cache-control', 'public, max-age=3600').json({ tell: list(NOTE_GROUPS, NOTES.map((n) => ({ group: n.group, text: n.label[l] }))), ask: list(QUESTION_GROUPS, QUESTIONS.map((q) => ({ group: q.group, text: q.ask[l] }))) });
+  });
   app.get('/api/chat/:token', (req, res) => {
     const c = byToken(req);
-    res.json({ brand: c.brand, lang: c.lang, voice: c.voice, optedOut: c.status === 'opted_out', withDesk: c.status === 'human', status: c.status, outcome: c.outcome, booking: svc.agent.shipmentOf(c).applied.booking ?? null, doorWord: wordFor(c, c.lang), change: changeFor(svc.agent.shipmentOf(c), c), disputed: c.account?.verdict === 'disputes' || c.visit?.answer === 'no', choices: svc.agent.choices(c), order: (({ awb, item, codAmount, paymentMode }) => ({ awb, item, amount: codAmount, cod: paymentMode === 'COD' }))(svc.agent.shipmentOf(c)), messages: c.messages });
+    res.json({ brand: c.brand, lang: c.lang, voice: c.voice, optedOut: c.status === 'opted_out', withDesk: c.status === 'human', status: c.status, outcome: c.outcome, booking: svc.agent.shipmentOf(c).applied.booking ?? null, doorWord: wordFor(c, c.lang), change: changeFor(svc.agent.shipmentOf(c), c), notes: noteLines(c), near: near(svc.agent.shipmentOf(c)), disputed: c.account?.verdict === 'disputes' || c.visit?.answer === 'no', choices: svc.agent.choices(c), order: (({ awb, item, codAmount, paymentMode }) => ({ awb, item, amount: codAmount, cod: paymentMode === 'COD' }))(svc.agent.shipmentOf(c)), messages: c.messages });
   });
   // Counted per chat, because thousands of customers on one mobile network can share an address.
   const perChat = (req: Request) => byToken(req).id;
@@ -156,7 +166,7 @@ export function createApp(svc: Service) {
   ops.get('/conversations/:id', (req, res) => {
     const c = conv(req), s = svc.agent.shipmentOf(c);
     const { token, ...rest } = c;
-    res.json({ ...rest, chatUrl: `/c/${token}`, costInr: inr(c), doorWord: wordFor(c, 'en'), change: changeFor(s, c), slots: bookableSlots(new Date()), pendingWrites: svc.store.all('outbox').filter((o) => o.shipmentKey === s.key && o.state === 'pending').length,
+    res.json({ ...rest, chatUrl: `/c/${token}`, costInr: inr(c), doorWord: wordFor(c, 'en'), change: changeFor(s, c), courierNotes: courierNotes(c), pinLink: c.pin ? pinLink(c.pin) : null, slots: bookableSlots(new Date()), pendingWrites: svc.store.all('outbox').filter((o) => o.shipmentKey === s.key && o.state === 'pending').length,
       shipment: { awb: s.awb, name: s.customer.name, phone: '••••••' + s.customer.phoneLast4, item: s.item, amount: s.codAmount, paymentMode: s.paymentMode, address: s.address, remark: s.remark, attemptNo: s.attemptNo, attemptedAt: s.attemptedAt, applied: s.applied, timeline: s.timeline } });
   });
   /** What the TMS says right now, next to what we believe. The first thing to open when a reschedule is disputed. */
@@ -226,11 +236,19 @@ export function createApp(svc: Service) {
     try { res.set('cache-control', 'public, max-age=86400').json({ places: await findPlaces(q) }); } catch (e) { log('places.failed', { message: (e as Error).message }); res.set('cache-control', 'no-store').status(502).json({ error: 'Search isn’t answering. You can still type coordinates, like 28.61, 77.21.' }); }
   });
 
+  app.get('/api/route', throttle(20, 60), async (req, res) => {
+    const from = readPoint(str(req.query.from, 'from', 40)), to = readPoint(str(req.query.to, 'to', 40)); if (!from || !to) throw new HttpError(400, 'Choose two places on the map.');
+    if (metresApart(from, to) > 500_000) throw new HttpError(422, 'That start is more than 500 km away. Choose one closer to the door.');
+    let found; try { found = await findRoute(from, to); } catch (e) { log('route.failed', { message: (e as Error).message }); res.set('cache-control', 'no-store').status(502).json({ error: 'The route service isn’t answering. Please try again in a minute.' }); return; }
+    if (!found) throw new HttpError(404, 'No road joins these two places.');
+    res.set('cache-control', 'public, max-age=3600').json(found);
+  });
+
   app.use('/api', () => { throw new HttpError(404, 'Not found'); });
 
   // ---- browser libraries, served from node_modules so the page needs no CDN and no build step
   const VENDOR: Record<string, string> = {
-    ...Object.fromEntries(['maplibre-gl.mjs', 'maplibre-gl-shared.mjs', 'maplibre-gl-worker.mjs', 'maplibre-gl.css'].map((f) => [f, `maplibre-gl/dist/${f}`])),
+    ...Object.fromEntries(['maplibre-gl.mjs', 'maplibre-gl-shared.mjs', 'maplibre-gl-worker.mjs', 'maplibre-gl.css'].map((f) => [f, `maplibre-gl/dist/${f}`])), 'pmtiles.js': 'pmtiles/dist/pmtiles.js',
     'three.module.js': 'three/build/three.module.js', 'three.core.js': 'three/build/three.core.js',
     ...Object.fromEntries(['latin', 'devanagari', 'tamil'].map((s) => [`anek-${s}.woff2`, `@fontsource-variable/anek-${s}/files/anek-${s}-${s}-wght-normal.woff2`])),
   };

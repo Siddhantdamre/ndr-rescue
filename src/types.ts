@@ -61,6 +61,8 @@ export interface Conversation {
   request?: Request;
   /** What a cash customer will hand over, so the courier can bring the change. */
   tender?: number;
+  /** Small wishes for the courier (ids from words/courier.ts), and the exact spot of the door. Both travel in the same note. */
+  notes?: string[]; pin?: { lat: number; lon: number; code: string };
   /** They were told how to ask for a day beyond the booking window; `wanted` is the day they named. */
   laterOffered?: boolean; wanted?: string;
   noCalls?: boolean; complaint?: boolean;

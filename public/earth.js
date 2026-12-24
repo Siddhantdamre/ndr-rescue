@@ -1,6 +1,8 @@
 // The world map: real streets, buildings and hills for any place on Earth, and a van that finds its own way along the real roads.
 // MapLibre comes from this server. Tiles come from OpenFreeMap (OpenStreetMap data) and heights from the open Terrain Tiles set.
+// Homes come from Overture's open world file: OpenStreetMap, Google Open Buildings and Microsoft outlines in one.
 import * as maplibre from '/vendor/maplibre-gl.mjs';
+import { metresApart, plusCode } from '/pluscode.js';
 
 const $ = (id) => document.getElementById(id), still = matchMedia('(prefers-reduced-motion: reduce)').matches, small = () => innerWidth < 820;
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
@@ -13,10 +15,27 @@ const LIGHTS = {
   night: { label: 'Night', land: '#141d2e', built: '#182336', green: '#1a2f30', wood: '#17292b', water: '#0b1a33', road: '#40506c', main: '#e6a34a', edge: '#0f1726', text: '#e8edf6', halo: '#0c1423', roof: ['#2b344c', '#333c55', '#262f46', '#3a4159'], shade: '#02050c', sun: '#ffffff', angle: [1.4, 215, 40], power: 0.25, sky: '#070d1c', horizon: '#26355a', fog: '#18233c' },
 };
 LIGHTS.photo = { ...LIGHTS.day, label: 'Satellite', photo: 1, text: '#ffffff', halo: '#14241dcc' };
-const WAIT = 15000;
+const WAIT = 15000, PICK = new URLSearchParams(location.search).has('pick') && parent !== window;
 
+// Inside a chat the map speaks the customer's language, and only asks for one thing.
+const ASK = { en: ['Where is your door?', 'Move the map and tap your building. Drag the pin to the exact door.', 'I’m at my door', 'Use this door', 'My door'], hinglish: ['Aapka darwaza kahan hai?', 'Map ko khiskaiye aur apni building dabaiye. Pin ko darwaze tak le jaiye.', 'Main ghar par hoon', 'Yahi darwaza hai', 'Mera darwaza'], hi: ['आपका दरवाज़ा कहाँ है?', 'मैप को खिसकाइए और अपनी बिल्डिंग दबाइए। पिन को दरवाज़े तक ले जाइए।', 'मैं घर पर हूँ', 'यही दरवाज़ा है', 'मेरा दरवाज़ा'], ta: ['உங்கள் கதவு எங்கே?', 'வரைபடத்தை நகர்த்தி உங்கள் கட்டிடத்தைத் தட்டுங்கள். பின்னைச் சரியான கதவுக்கு இழுங்கள்.', 'நான் வீட்டில் இருக்கிறேன்', 'இதுதான் என் கதவு', 'என் கதவு'] }[new URLSearchParams(location.search).get('lang')] ?? null;
+// ---------------------------------------------------------------- homes, one tile at a time, prepared beside the page
+const jobs = new Map(); let worker = null, job = 0, homes = false;
+function tile(theme, z, x, y) {
+  if (!worker) { worker = new Worker('/earth-tiles.js'); worker.onmessage = ({ data }) => { const j = jobs.get(data.id); jobs.delete(data.id); if (data.error) j?.no(new Error(data.error)); else j?.ok(data.data); }; worker.onerror = () => { for (const j of jobs.values()) j.no(new Error('Homes could not be read')); jobs.clear(); }; }
+  return new Promise((ok, no) => { const id = ++job; jobs.set(id, { ok, no }); setTimeout(() => { if (jobs.delete(id)) no(new Error('Homes took too long')); }, 40000); worker.postMessage({ id, theme, z, x, y }); });
+}
+maplibre.addProtocol('homes', async ({ url }) => {
+  const [, theme, z, x, y] = /^homes:\/\/(\w+)\/(\d+)\/(\d+)\/(\d+)/.exec(url), one = () => tile(theme, +z, +x, +y);
+  const data = await one().catch(() => new Promise((ok) => setTimeout(ok, 1500)).then(one));
+  if (theme === 'buildings') swapHomes(true); return { data };
+});
+/** The full set of homes takes over once it has really arrived. Until then, or if it never does, the simpler buildings stay. */
+function swapHomes(on) { if (homes === on || !map?.getLayer('building-3d')) return; homes = on; for (const id of ['building-3d', 'roofs']) map.setLayerZoomRange(id, 13.5, on ? 14.4 : 24); for (const id of ['shadow', 'shade']) map.setLayerZoomRange(id, 14.5, on ? 14.6 : 24); }
+
+const M = 111320, empty = { type: 'FeatureCollection', features: [] };
 let light = 'day', place = null, map = null, marker = null, trip = 0, visit = 0;
-const tell = (name, about) => { if (name) $('name').textContent = name; if (about) $('about').textContent = about; };
+const tell = (name, about) => { if (PICK && ASK) { $('name').textContent = ASK[0]; $('about').textContent = ASK[1]; return; } if (name) $('name').textContent = name; if (about) $('about').textContent = about; };
 
 /** The open style, with borders left out (lines on open maps are not the official ones everywhere) and our own colours. */
 async function makeStyle() {
@@ -33,14 +52,22 @@ async function makeStyle() {
   const b = style.layers.find((l) => l.id === 'building-3d'); b.minzoom = 13.5; b.paint = {};
   // Roofs are a thin plain cap, because a wall texture would otherwise paint windows on them too.
   const roof = { ...b, id: 'roofs', paint: {} }, foot = { type: 'fill', source: 'openmaptiles', 'source-layer': 'building', minzoom: 14.5, filter: ['!', ['has', 'hide_3d']] };
+  const both = (l) => ['building', 'part'].map((k) => ({ ...l, id: `${l.id}-${k}`, source: 'homes', 'source-layer': k, minzoom: 14.4, paint: {} }));
+  const from = (theme) => ({ type: 'vector', tiles: [`homes://${theme}/{z}/{x}/{y}`], minzoom: 14, maxzoom: 14, attribution: theme === 'buildings' ? '<a href="https://docs.overturemaps.org/attribution" target="_blank" rel="noopener">Overture Maps</a> (Google Open Buildings, Microsoft)' : '' });
+  style.sources.homes = from('buildings'); style.sources.numbers = from('addresses');
   style.layers = style.layers.filter((l) => l !== b);
   const first = style.layers.findIndex((l) => l.type === 'symbol'), names = style.layers.findLastIndex((l) => l['source-layer'] === 'transportation_name');
   // Street names lie on the road, so buildings may hide them. Names of places stay on top.
-  style.layers.splice(names + 1, 0, b, roof); style.layers.splice(first, 0, { ...foot, id: 'shadow' }, { ...foot, id: 'shade', type: 'line' });
+  style.layers.splice(names + 1, 0, b, roof, ...both({ id: 'home', type: 'fill-extrusion' }), ...both({ id: 'top', type: 'fill-extrusion' }), { id: 'chosen', type: 'fill-extrusion', source: 'chosen', paint: {} });
+  style.layers.splice(first, 0, { ...foot, id: 'shadow' }, { ...foot, id: 'shade', type: 'line' }, ...both({ id: 'shadow', type: 'fill' }), ...both({ id: 'shade', type: 'line' }));
   const labels = style.layers.findIndex((l) => l.id === 'shadow');
   style.layers.splice(labels, 0, { id: 'path-glow', type: 'line', source: 'trip', filter: ['==', ['get', 'k'], 'road'], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#0b7a4b', 'line-width': ['interpolate', ['exponential', 1.6], ['zoom'], 13, 3, 18, 13], 'line-opacity': 0.85 } });
+  style.layers.splice(labels, 0, { id: 'path-walk', type: 'line', source: 'trip', filter: ['==', ['get', 'k'], 'walk'], layout: { 'line-cap': 'round' }, paint: { 'line-color': '#1457c0', 'line-width': 5, 'line-dasharray': [0.1, 2] } });
+  // House numbers where a city publishes them, and named shops and landmarks, because that is how people find a door.
+  const label = (id, source, layer, field, minzoom, size) => ({ id, type: 'symbol', source, 'source-layer': layer, minzoom, layout: { 'text-field': field, 'text-size': size, 'text-font': ['Noto Sans Regular'], 'text-max-width': 8, 'text-padding': 3 } });
+  style.layers.push({ ...label('landmark', 'openmaptiles', 'poi', ['coalesce', ['get', 'name:latin'], ['get', 'name']], 16, 12), filter: ['<', ['coalesce', ['get', 'rank'], 99], 26] }, label('number', 'numbers', 'number', ['get', 'n'], 17, 11.5), label('number-osm', 'openmaptiles', 'housenumber', ['get', 'housenumber'], 17, 11.5));
   style.layers.push({ id: 'van', type: 'fill-extrusion', source: 'van', paint: { 'fill-extrusion-color': ['get', 'c'], 'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-base': ['get', 'b'], 'fill-extrusion-vertical-gradient': false } });
-  for (const id of ['trip', 'van']) style.sources[id] = { type: 'geojson', data: { type: 'FeatureCollection', features: [] } };
+  for (const id of ['trip', 'van', 'chosen']) style.sources[id] = { type: 'geojson', data: { type: 'FeatureCollection', features: [] } };
   style.projection = { type: 'globe' };
   for (const l of style.layers) l.paint = { ...l.paint, ...paint(l) };
   Object.assign(style, { light: lamp(), sky: air() });
@@ -50,10 +77,13 @@ const lamp = () => { const c = LIGHTS[light]; return { anchor: 'map', color: c.s
 const air = () => { const c = LIGHTS[light]; return { 'sky-color': c.sky, 'horizon-color': c.horizon, 'fog-color': c.fog, 'sky-horizon-blend': 0.7, 'horizon-fog-blend': 0.7, 'fog-ground-blend': 0.82, 'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 1, 6, 0.7, 11, 0] }; };
 /** Our colours for one layer of the open style. */
 function paint(l) {
-  const c = LIGHTS[light], id = l.id, from = l['source-layer'];
+  const c = LIGHTS[light], id = l.id.replace(/-(building|part)$/, ''), from = l['source-layer'];
   if (id === 'background') return { 'background-color': c.land };
   if (id === 'photo') return { 'raster-opacity': ['interpolate', ['linear'], ['zoom'], 10.5, 1, 13.5, c.photo ?? 0], 'raster-brightness-max': light === 'night' ? 0.3 : 1, 'raster-saturation': light === 'night' ? -0.5 : -0.12, 'raster-contrast': -0.05 };
   if (id === 'relief') return { 'hillshade-shadow-color': light === 'night' ? '#02060f' : '#6d5a45', 'hillshade-highlight-color': light === 'night' ? '#3b4c74' : '#fffaf0' };
+  if (id === 'home') { const v = ['get', 'v'], h = ['get', 'h'], kind = (k, n) => ['concat', `${light}-${k}-`, ['to-string', ['%', v, n]]]; return { 'fill-extrusion-pattern': ['step', h, kind('low', 6), 28, kind('mid', 3), 75, kind('high', 3)], 'fill-extrusion-height': h, 'fill-extrusion-base': ['get', 'b'], 'fill-extrusion-opacity': 1, 'fill-extrusion-vertical-gradient': true }; }
+  if (id === 'top') return { 'fill-extrusion-color': ['match', ['%', ['get', 'v'], 5], 0, c.roof[0], 1, c.roof[1], 2, c.roof[2], c.roof[3]], 'fill-extrusion-height': ['+', ['get', 'h'], 0.5], 'fill-extrusion-base': ['get', 'h'], 'fill-extrusion-opacity': 1 };
+  if (id === 'chosen') return { 'fill-extrusion-color': '#12a066', 'fill-extrusion-height': ['+', ['get', 'h'], 0.9], 'fill-extrusion-base': ['get', 'b'], 'fill-extrusion-opacity': 0.92 };
   const tall = ['coalesce', ['get', 'render_height'], 5], any = (n) => ['%', ['floor', ['/', ['to-number', ['coalesce', ['id'], 0]], 10]], n], grow = (v) => ['interpolate', ['linear'], ['zoom'], 13.5, 0, 14.6, v];
   if (id === 'building-3d') return { 'fill-extrusion-pattern': ['step', tall, ['concat', light + '-low-', ['to-string', any(6)]], 28, ['concat', light + '-mid-', ['to-string', any(3)]], 75, ['concat', light + '-high-', ['to-string', any(3)]]], 'fill-extrusion-height': grow(tall), 'fill-extrusion-base': grow(['coalesce', ['get', 'render_min_height'], 0]), 'fill-extrusion-opacity': 1, 'fill-extrusion-vertical-gradient': true };
   if (id === 'roofs') return { 'fill-extrusion-color': ['match', any(5), 0, c.roof[0], 1, c.roof[1], 2, c.roof[2], c.roof[3]], 'fill-extrusion-height': grow(['+', tall, 0.7]), 'fill-extrusion-base': grow(tall), 'fill-extrusion-opacity': 1 };
@@ -94,24 +124,90 @@ function setLight(next) {
 for (const [k, v] of Object.entries(LIGHTS)) { const b = el('button', '', v.label); b.type = 'button'; b.dataset.k = k; b.setAttribute('aria-pressed', String(k === light)); b.onclick = () => setLight(k); $('light').append(b); }
 
 // ---------------------------------------------------------------- going somewhere
-const room = () => (small() ? { left: 0, right: 0, top: 170, bottom: 170 } : { left: 400, right: 0, top: 0, bottom: 0 });
-const settled = (ms = 9000) => new Promise((ok) => { const t = setTimeout(done, ms); function done() { clearTimeout(t); map.off('idle', done); ok(); } map.on('idle', done); });
+const room = () => (PICK ? { left: 0, right: 0, top: 40, bottom: 190 } : small() ? { left: 0, right: 0, top: 170, bottom: 170 } : { left: 400, right: 0, top: 0, bottom: 0 });
+const settled = (ms = 14000) => new Promise((ok) => { const t = setTimeout(done, ms); function done() { clearTimeout(t); map.off('idle', done); ok(); } map.on('idle', done); });
 async function goTo(p, { fast = false } = {}) {
-  place = p; const mine = ++visit; stopTrip(); $('run').disabled = true; closeHits(); $('q').value = '';
-  history.replaceState(null, '', `#${p.lat.toFixed(5)},${p.lon.toFixed(5)},${p.zoom.toFixed(1)}`);
+  place = p; const mine = ++visit; stopTrip(); $('run').disabled = true; whereTo.close(); $('q').value = '';
+  history.replaceState(null, '', `${location.search}#${p.lat.toFixed(5)},${p.lon.toFixed(5)},${p.zoom.toFixed(1)}`);
   tell(p.name, `${p.detail ? p.detail + '. ' : ''}Loading the streets…`); document.title = `${p.name} · World map · NDR Rescue`;
-  const close = p.zoom >= 13, view = { center: [p.lon, p.lat], zoom: p.zoom - (small() ? 0.5 : 0), pitch: close ? 62 : 25, bearing: close ? -28 : 0, padding: room() };
-  marker?.remove(); marker = close ? new maplibre.Marker({ element: el('div', 'door', 'The door'), anchor: 'bottom', offset: [0, -20] }).setLngLat([p.lon, p.lat]).addTo(map) : null;
+  const close = p.zoom >= 13, view = { center: [p.lon, p.lat], zoom: p.zoom - (small() && !PICK ? 0.5 : 0), pitch: PICK ? 35 : close ? 62 : 25, bearing: close && !PICK ? -28 : 0, padding: room() };
+  setDoor(close ? p : null);
   if (still || fast) map.jumpTo(view); else map.flyTo({ ...view, duration: Math.min(9000, 2600 + 700 * Math.log2(1 + new maplibre.LngLat(p.lon, p.lat).distanceTo(map.getCenter()) / 20000)), curve: 1.5, essential: false });
   if (!still && !fast) await new Promise((ok) => { map.once('moveend', ok); setTimeout(ok, 10000); });
   await settled(); if (mine !== visit) return;
-  const n = close ? map.querySourceFeatures('openmaptiles', { sourceLayer: 'building' }).length : 0, roads = close && graph().size > 4;
-  tell(null, !close ? 'Zoom in, or search for a street or landmark, to see its buildings in 3D.' : `${p.detail ? p.detail + '. ' : ''}${n ? 'Buildings, roads and hills are real. Some heights are estimated.' : roads ? 'Nobody has mapped the buildings here yet, so only the roads and hills show.' : 'No roads are mapped here.'}`);
+  const n = close ? count(p) : null, roads = close && graph().size > 4;
+  tell(null, !close ? 'Zoom in, or search for a street or landmark, to see its buildings in 3D.' : (p.detail ? p.detail + '. ' : '') + (n.all ? `${n.all.toLocaleString('en-IN')} mapped buildings within 500 m. ${n.known === n.all ? 'All heights are recorded.' : n.known ? `${n.known.toLocaleString('en-IN')} ${n.known === 1 ? 'height is' : 'heights are'} recorded; the rest are estimated.` : 'Shapes are real; heights are estimated.'} Tap one to choose its door.` : roads ? 'Nobody has mapped the buildings here yet, so only the roads and hills show.' : 'No roads or buildings are mapped within 500 m of here.'));
   $('run').disabled = !roads;
 }
 
+/** Buildings around the door, each counted once although tiles repeat the ones on their edges. */
+function count(p) {
+  const seen = new Set(); let known = 0; if (!homes) return { all: map.querySourceFeatures('openmaptiles', { sourceLayer: 'building' }).length, known: 0 };
+  for (const k of ['building', 'part']) for (const f of map.querySourceFeatures('homes', { sourceLayer: k })) { const [lon, lat] = first(f.geometry), id = `${lon.toFixed(5)},${lat.toFixed(5)}`; if (seen.has(id) || metresApart(p, { lat, lon }) > 500) continue; seen.add(id); if (!f.properties.e) known++; }
+  return { all: seen.size, known };
+}
+const first = (g) => { let c = g.coordinates; while (Array.isArray(c[0])) c = c[0]; return c; };
+
+// ---------------------------------------------------------------- the door
+let door = null;
+function setDoor(p, shape) {
+  // The map opens on the middle of a pincode. That is not anybody's door, so it cannot be sent until they choose one.
+  if (PICK) { const chosen = !!(p && (shape || p.mine)); $('use').disabled = !chosen; if (!chosen) p = null; }
+  door = p ? { lat: p.lat, lon: p.lon } : null; marker?.remove(); marker = null; $('spot').hidden = $('start').hidden = !p; clearRoute();
+  if (p && begin && metresApart(p, begin) > 500000) { begin = null; $('from').value = ''; startPin?.remove(); }
+  map.getSource('chosen')?.setData(shape ?? empty); if (!p) return;
+  marker = new maplibre.Marker({ element: el('div', 'door', PICK && ASK ? ASK[4] : 'The door'), anchor: 'bottom', offset: [0, -20], draggable: true }).setLngLat([p.lon, p.lat]).addTo(map);
+  marker.on('dragend', () => { const at = marker.getLngLat(); door = { lat: at.lat, lon: at.lng }; showSpot(); if (begin) findWay(); }); showSpot(); if (begin) findWay();
+}
+function showSpot() {
+  const { lat, lon } = door, at = `${lat.toFixed(6)},${lon.toFixed(6)}`; $('code').textContent = plusCode(lat, lon); $('copy').textContent = 'Copy';
+  $('gmaps').href = `https://www.google.com/maps/search/?api=1&query=${at}`; $('gstreet').href = `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${at}`; $('gearth').href = `https://earth.google.com/web/@${at},0a,350d,35y,0h,60t,0r`;
+}
+$('copy').onclick = async () => { try { await navigator.clipboard.writeText($('code').textContent); $('copy').textContent = 'Copied'; } catch { getSelection().selectAllChildren($('code')); $('copy').textContent = 'Selected'; } };
+/** Tapping a building puts the door on the wall that faces the nearest road, which is where most doors are. It can be dragged. */
+function choose(e) {
+  const hit = map.queryRenderedFeatures(e.point, { layers: ['home-building', 'home-part', 'top-building', 'top-part'].filter((x) => map.getLayer(x)) })[0];
+  if (PICK && !hit) { // from far away a tap comes closer; close up, open ground can be a door too
+    if (map.getZoom() < 15.6) { map.easeTo({ center: e.lngLat, zoom: 16.8, duration: still ? 0 : 1200, padding: room() }); return true; }
+    place = { name: '', detail: '', lat: e.lngLat.lat, lon: e.lngLat.lng, zoom: map.getZoom(), mine: true }; setDoor(place); return true;
+  }
+  if (!hit) return false;
+  place = { ...(place ?? {}), lat: e.lngLat.lat, lon: e.lngLat.lng };
+  const rings = hit.geometry.type === 'Polygon' ? [hit.geometry.coordinates[0]] : hit.geometry.coordinates.map((x) => x[0]), k = Math.cos((place.lat * Math.PI) / 180) * M, xy = ([lon, lat]) => [(lon - place.lon) * k, (lat - place.lat) * M], nodes = [...graph().values()]; let best = null;
+  const near = (p, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1))), q = [a[0] + dx * t, a[1] + dy * t]; return { q, d: Math.hypot(p[0] - q[0], p[1] - q[1]) }; };
+  for (const ring of rings) for (let i = 1; i < ring.length; i++) { const a = xy(ring[i - 1]), b = xy(ring[i]), mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; for (const n of nodes) { if (Math.hypot(n.x - mid[0], n.y - mid[1]) > 260) continue; for (const o of n.to.keys()) { const w = near(mid, [n.x, n.y], [o.x, o.y]); if (!best || w.d < best.d) best = { d: w.d, at: mid }; } } }
+  const [lon, lat] = best ? world(best.at) : first(hit.geometry), shape = { type: 'Feature', properties: { h: hit.properties.h, b: hit.properties.b }, geometry: hit.geometry };
+  place = { name: hit.properties.n || 'This building', detail: '', lat, lon, zoom: map.getZoom() }; stopTrip(); setDoor(place, shape);
+  tell(place.name, `${hit.properties.e ? 'About' : ''} ${Math.round(hit.properties.h)} m tall${hit.properties.e ? ' (estimated)' : ''}. The door is set on the side facing the road. Drag it if the real one is elsewhere.`.trim());
+  history.replaceState(null, '', `${location.search}#${lat.toFixed(5)},${lon.toFixed(5)},${map.getZoom().toFixed(1)}`); $('run').disabled = !nodes.length; return true;
+}
+
+// ---------------------------------------------------------------- hub to door, along real roads
+let begin = null, way = null, startPin = null, wanted = 0;
+const km = (m) => (m < 950 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(m < 20000 ? 1 : 0)} km`), mins = (s) => (s < 5400 ? `${Math.max(1, Math.round(s / 60))} min` : `${(s / 3600).toFixed(1)} hours`);
+function clearRoute() { way = null; wanted++; $('turns').hidden = true; if (map?.getSource('trip')) map.getSource('trip').setData(empty); }
+const line = (k, c) => ({ type: 'Feature', properties: { k }, geometry: { type: 'LineString', coordinates: c } });
+const drawWay = () => map.getSource('trip').setData({ type: 'FeatureCollection', features: [line('road', way.line), line('walk', [way.line.at(-1), [door.lon, door.lat]])] });
+async function findWay() {
+  stopTrip(); clearRoute(); const mine = ++wanted, to = door; tell(null, `Finding the road from ${begin.name}…`);
+  try {
+    const r = await fetch(`/api/route?from=${begin.lat.toFixed(5)},${begin.lon.toFixed(5)}&to=${to.lat.toFixed(5)},${to.lon.toFixed(5)}`, { signal: AbortSignal.timeout(20000) }), d = await r.json(); if (mine !== wanted) return; if (!r.ok) throw new Error(d.error);
+    way = d; drawWay(); startPin?.remove(); startPin = new maplibre.Marker({ element: el('div', 'start', begin.name), anchor: 'bottom' }).setLngLat(way.line[0]).addTo(map);
+    const on = Math.round(metresApart({ lat: way.line.at(-1)[1], lon: way.line.at(-1)[0] }, to));
+    tell(null, `${km(way.metres)} from ${begin.name}, about ${mins(way.seconds)} without traffic${on > 8 ? `, then ${km(Math.max(10, on))} on foot` : ''}.`);
+    $('turns').hidden = false; $('turns').querySelector('ol').replaceChildren(...way.steps.map((x) => { const li = el('li', '', x.text); if (x.metres) li.append(el('span', '', km(Math.max(10, x.metres)))); return li; }));
+    const box = new maplibre.LngLatBounds(); for (const c of way.line) box.extend(c); map.fitBounds(box, { padding: { left: (small() ? 40 : 440), right: 60, top: small() ? 230 : 70, bottom: small() ? 270 : 70 }, pitch: 35, bearing: 0, duration: still ? 0 : 1800, maxZoom: 16 }); $('run').disabled = false;
+  } catch (e) { if (mine === wanted) tell(null, e.name === 'TimeoutError' || e instanceof TypeError ? 'The route didn’t load. Check the connection and try again.' : e.message); }
+}
+/** The last stretch before the door, in the same form the local search gives. */
+function lastStretch() {
+  const k = Math.cos((place.lat * Math.PI) / 180) * M, pts = way.line.map(([lon, lat]) => [(lon - place.lon) * k, (lat - place.lat) * M]).reverse(), out = [pts[0]]; let length = 0;
+  for (let i = 1; i < pts.length && length < 900; i++) { const d = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); if (d < 0.5) continue; const t = Math.min(1, (900 - length) / d); out.push([pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * t, pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * t]); length += d * t; }
+  return length > 20 ? { length, points: out.reverse() } : null;
+}
+
 // ---------------------------------------------------------------- the van
-const M = 111320, key = (x, y) => `${Math.round(x / 1.5)},${Math.round(y / 1.5)}`;
+const key = (x, y) => `${Math.round(x / 1.5)},${Math.round(y / 1.5)}`;
 /** Roads near the door as a graph in metres, read from the tiles that are already on screen. */
 function graph() {
   const [lon0, lat0] = [place.lon, place.lat], k = Math.cos((lat0 * Math.PI) / 180) * M, nodes = new Map(), R = 1100;
@@ -142,15 +238,15 @@ function van([x, y], a) {
   const box = (from, to, half, b, h, c) => ({ type: 'Feature', properties: { b, h, c }, geometry: { type: 'Polygon', coordinates: [[[from, -half], [to, -half], [to, half], [from, half], [from, -half]].map(([u, v]) => world([x + Math.cos(a) * u - Math.sin(a) * v, y + Math.sin(a) * u + Math.cos(a) * v]))] } });
   return { type: 'FeatureCollection', features: [box(-4.6, 4.4, 1.9, 0, 0.7, '#20262a'), box(-4.6, 1.9, 1.8, 0.7, 5.0, '#ffffff'), box(-4.61, 1.91, 1.83, 1.9, 2.8, '#0b7a4b'), box(1.9, 4.4, 1.7, 0.7, 2.3, '#ffffff'), box(1.9, 3.7, 1.6, 2.3, 3.8, '#24343d')] };
 }
-const empty = { type: 'FeatureCollection', features: [] };
-function stopTrip() { trip++; $('run').textContent = 'Drive there'; if (map?.getSource('van')) { map.getSource('van').setData(empty); map.getSource('trip').setData(empty); } }
+function stopTrip() { trip++; $('run').textContent = 'Drive there'; if (map?.getSource('van')) { map.getSource('van').setData(empty); if (way) drawWay(); else map.getSource('trip').setData(empty); } }
 function drive() {
-  const r = route(); if (!r) { tell(null, 'The roads mapped here don’t join up, so the van can’t find a way. Try a spot nearby.'); return; }
+  if (door) place = { ...place, ...door };
+  const r = way ? lastStretch() : route(); if (!r) { tell(null, 'The roads mapped here don’t join up, so the van can’t find a way. Try a spot nearby.'); return; }
   stopTrip(); const mine = trip, p = r.points, at = [0]; for (let i = 1; i < p.length; i++) at.push(at[i - 1] + Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]));
   const total = at.at(-1), where = (s) => { let i = 1; while (i < at.length - 1 && at[i] < s) i++; const t = Math.max(0, Math.min(1, (s - at[i - 1]) / (at[i] - at[i - 1] || 1))); return [p[i - 1][0] + (p[i][0] - p[i - 1][0]) * t, p[i - 1][1] + (p[i][1] - p[i - 1][1]) * t]; };
-  map.getSource('trip').setData({ type: 'FeatureCollection', features: [{ type: 'Feature', properties: { k: 'road' }, geometry: { type: 'LineString', coordinates: p.map(world) } }] });
-  tell(null, `${Math.round(total / 10) * 10} m along the real streets. One failed attempt means driving all of it again.`);
-  const end = () => { $('run').textContent = 'Drive again'; tell(null, `${Math.round(total / 10) * 10} m, and nobody answers. On the delivery street you can see how the agent saves this parcel.`); };
+  if (!way) map.getSource('trip').setData({ type: 'FeatureCollection', features: [line('road', p.map(world)), line('walk', [world(p.at(-1)), [door.lon, door.lat]])] });
+  const said = way ? `${km(way.metres)} from ${begin.name}` : `${Math.round(total / 10) * 10} m`; tell(null, way && way.metres > 950 ? `${said}. Showing the last ${km(total)}.` : `${said} along the real streets. One failed attempt means driving all of it again.`);
+  const end = () => { $('run').textContent = 'Drive again'; tell(null, `${said}, and nobody answers. On the delivery street you can see how the agent saves this parcel.`); };
   const show = (s) => { const [x, y] = where(s), [u, v] = where(Math.min(total, s + 6)), [q, w] = where(Math.max(0, s - 6)); const a = Math.atan2(v - w, u - q); map.getSource('van').setData(van([x, y], a)); return { x, y, a }; };
   if (still) { show(total); end(); return; }
   $('run').textContent = 'Driving…'; const speed = Math.max(28, total / 20); let began = null, turn = null;
@@ -165,35 +261,47 @@ function drive() {
 $('run').onclick = drive;
 
 // ---------------------------------------------------------------- search
-let hits = [], at = -1, asked = 0, timer = 0;
-const closeHits = () => { asked++; clearTimeout(timer); hits = []; at = -1; $('hits').hidden = true; $('q').setAttribute('aria-expanded', 'false'); $('q').removeAttribute('aria-activedescendant'); };
 const coords = (t) => { const m = /^\s*(-?\d{1,2}(?:\.\d+)?)\s*[, ]\s*(-?\d{1,3}(?:\.\d+)?)(?:\s*,\s*(\d{1,2}(?:\.\d+)?))?\s*$/.exec(t); return m && Math.abs(m[1]) <= 85 && Math.abs(m[2]) <= 180 ? { name: `${m[1]}, ${m[2]}`, detail: '', lat: +m[1], lon: +m[2], zoom: m[3] ? Math.max(2, Math.min(19, +m[3])) : 16 } : null; };
-function showHits(note) {
-  $('hits').replaceChildren(...(note ? [el('li', 'none', note)] : hits.map((h, i) => { const li = el('li'); li.id = 'hit' + i; li.setAttribute('role', 'option'); li.setAttribute('aria-selected', String(i === at)); li.append(el('b', '', h.name), el('span', '', h.detail)); li.onclick = () => goTo(h); return li; })));
-  $('hits').hidden = false; $('q').setAttribute('aria-expanded', 'true'); if (at >= 0) $('q').setAttribute('aria-activedescendant', 'hit' + at); else $('q').removeAttribute('aria-activedescendant');
+/** One search box with its own list of suggestions. The page has two: where the door is, and where the van starts. */
+function searchBox(form, box, list, pick) {
+  let hits = [], at = -1, asked = 0, timer = 0;
+  const close = () => { asked++; clearTimeout(timer); hits = []; at = -1; list.hidden = true; box.setAttribute('aria-expanded', 'false'); box.removeAttribute('aria-activedescendant'); };
+  const take = (h) => { close(); pick(h); };
+  function show(note) {
+    list.replaceChildren(...(note ? [el('li', 'none', note)] : hits.map((h, i) => { const li = el('li'); li.id = list.id + i; li.setAttribute('role', 'option'); li.setAttribute('aria-selected', String(i === at)); li.append(el('b', '', h.name), el('span', '', h.detail)); li.onclick = () => take(h); return li; })));
+    list.hidden = false; box.setAttribute('aria-expanded', 'true'); if (at >= 0) box.setAttribute('aria-activedescendant', list.id + at); else box.removeAttribute('aria-activedescendant');
+  }
+  async function look(text) {
+    const mine = ++asked;
+    try { const r = await fetch('/api/places?' + new URLSearchParams({ q: text }), { signal: AbortSignal.timeout(9000) }), d = await r.json(); if (mine !== asked) return []; if (!r.ok) throw new Error(d.error); hits = d.places; at = -1; show(hits.length ? '' : 'No place found. Check the spelling, or add the city or country.'); return hits; }
+    catch (e) { if (mine === asked) { hits = []; show(e.name === 'TimeoutError' || e instanceof TypeError ? 'Search isn’t answering. You can still type coordinates, like 28.61, 77.21.' : e.message); } return []; }
+  }
+  box.addEventListener('input', () => { clearTimeout(timer); const t = box.value.trim(); if (t.length < 3 || coords(t)) { close(); return; } timer = setTimeout(() => look(t), 350); });
+  box.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); if (!hits.length || !['ArrowDown', 'ArrowUp'].includes(e.key)) return; e.preventDefault(); at = (at + (e.key === 'ArrowDown' ? 1 : hits.length + (at < 0 ? 0 : -1))) % hits.length; show(); $(list.id + at).scrollIntoView({ block: 'nearest' }); });
+  form.addEventListener('submit', async (e) => { e.preventDefault(); const t = box.value.trim(); if (!t || !map) return; clearTimeout(timer); const h = coords(t) ?? hits[Math.max(0, at)] ?? (await look(t))[0]; if (h) take(h); });
+  return { close, look };
 }
-async function look(text) {
-  const mine = ++asked;
-  try { const r = await fetch('/api/places?' + new URLSearchParams({ q: text }), { signal: AbortSignal.timeout(9000) }), d = await r.json(); if (mine !== asked) return []; if (!r.ok) throw new Error(d.error); hits = d.places; at = -1; showHits(hits.length ? '' : 'No place found. Check the spelling, or add the city or country.'); return hits; }
-  catch (e) { if (mine === asked) { hits = []; showHits(e.name === 'TimeoutError' || e instanceof TypeError ? 'Search isn’t answering. You can still type coordinates, like 28.61, 77.21.' : e.message); } return []; }
-}
-$('q').addEventListener('input', () => { clearTimeout(timer); const t = $('q').value.trim(); if (t.length < 3 || coords(t)) { closeHits(); return; } timer = setTimeout(() => look(t), 350); });
-$('q').addEventListener('keydown', (e) => { if (e.key === 'Escape') closeHits(); if (!hits.length || !['ArrowDown', 'ArrowUp'].includes(e.key)) return; e.preventDefault(); at = (at + (e.key === 'ArrowDown' ? 1 : hits.length + (at < 0 ? 0 : -1))) % hits.length; showHits(); $('hit' + at).scrollIntoView({ block: 'nearest' }); });
-$('search').addEventListener('submit', async (e) => { e.preventDefault(); const t = $('q').value.trim(); if (!t || !map) return; clearTimeout(timer); const c = coords(t), h = c ?? hits[Math.max(0, at)] ?? (await look(t))[0]; if (h) goTo(h); });
+const whereTo = searchBox($('search'), $('q'), $('hits'), (h) => goTo(h));
+searchBox($('start'), $('from'), $('starts'), (h) => { begin = h; $('from').value = h.name; findWay(); });
 for (const [name, lat, lon, zoom] of PICKS) { const b = el('button', '', name); b.type = 'button'; b.onclick = () => map && goTo({ name, detail: '', lat, lon, zoom }); $('picks').append(b); }
 
 // ---------------------------------------------------------------- start
 const linked = () => { const h = decodeURIComponent(location.hash.slice(1)); return h.startsWith('q=') ? { q: h.slice(2) } : { at: coords(h) }; };
-async function open(first) { const l = linked(); if (l.q) { $('q').value = l.q; const [h] = await look(l.q); if (h) return goTo(h); } else if (l.at) return goTo(l.at, { fast: first }); if (first) goTo({ name: 'Gurugram', detail: 'Haryana, India', lat: PICKS[0][1], lon: PICKS[0][2], zoom: PICKS[0][3] }); }
+async function open(first) { const l = linked(); if (l.q) { $('q').value = l.q; const [h] = await whereTo.look(l.q); if (h) return goTo(h); } else if (l.at) return goTo(l.at, { fast: first }); if (first) goTo({ name: 'Gurugram', detail: 'Haryana, India', lat: PICKS[0][1], lon: PICKS[0][2], zoom: PICKS[0][3] }); }
+let tap = 0;
 try {
   map = new maplibre.Map({ container: 'map', style: await makeStyle(), center: [77, 22], zoom: small() ? 1.2 : 2.2, maxPitch: 78, maxZoom: 19, attributionControl: { compact: false } });
   map.addControl(new maplibre.NavigationControl({ visualizePitch: true }), 'top-right');
   if (!map.isStyleLoaded()) await new Promise((ok) => map.once('style.load', ok));
   paintWalls(); map.setTerrain({ source: 'heights', exaggeration: 1 });
-  // A click moves the door, so any spot on the map can be tried.
-  map.on('dblclick', (e) => { e.preventDefault(); goTo({ name: 'This spot', detail: `${e.lngLat.lat.toFixed(4)}, ${e.lngLat.lng.toFixed(4)}`, lat: e.lngLat.lat, lon: e.lngLat.lng, zoom: Math.max(15.5, map.getZoom()) }); });
+  map.on('click', (e) => { clearTimeout(tap); tap = setTimeout(() => choose(e), 260); });
+  map.on('error', (e) => { if (e.sourceId === 'homes') { console.warn('Homes:', e.error?.message); swapHomes(false); } });
+  if (PICK) { document.body.classList.add('pick'); $('use').hidden = $('here').hidden = false; if (ASK) { $('here').textContent = ASK[2]; $('use').textContent = ASK[3]; $('spot').querySelector('.code span').textContent = 'Plus Code'; } $('use').onclick = () => door && parent.postMessage({ door }, location.origin); }
+  $('here').onclick = () => { tell(null, 'Asking your phone where it is…'); navigator.geolocation.getCurrentPosition(({ coords: c }) => { goTo({ name: 'Where you are', detail: `Your phone is sure to about ${km(Math.max(10, c.accuracy))}. Drag the pin to the door`, lat: c.latitude, lon: c.longitude, zoom: 17.5, mine: true }); }, () => tell(null, 'Your phone didn’t share its location. Move the map and tap your building instead.'), { enableHighAccuracy: true, timeout: 15000 }); };
+  // A double click moves the door, so any spot on the map can be tried.
+  map.on('dblclick', (e) => { e.preventDefault(); clearTimeout(tap); goTo({ name: 'This spot', detail: `${e.lngLat.lat.toFixed(4)}, ${e.lngLat.lng.toFixed(4)}`, lat: e.lngLat.lat, lon: e.lngLat.lng, zoom: Math.max(15.5, map.getZoom()), mine: true }); });
   map.on('zoom', () => { if (marker) marker.getElement().hidden = map.getZoom() < 11; });
   map.on('dragstart', () => { if ($('run').textContent === 'Driving…') { trip++; $('run').textContent = 'Drive again'; } });
-  addEventListener('hashchange', () => open(false)); window.ndrEarth = { map, route: () => route(), goTo };
+  addEventListener('hashchange', () => open(false)); window.ndrEarth = { map, route: () => route(), goTo, choose, count: () => count(place), homes: () => homes, way: () => way, door: () => door };
   open(true);
 } catch (e) { console.warn('World map unavailable:', e.message); map = null; tell('The map didn’t load', 'Check the connection and reload the page. The delivery street and the desk still work without it.'); }

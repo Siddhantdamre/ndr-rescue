@@ -113,6 +113,10 @@ Cost counts every outbound message at ₹0.145, a rate published by a WhatsApp r
 | G2 | Brand settings in `config/brands.json`: tone, allowed actions, languages | Done |
 | Beyond the brief | Customer's side of the failed visit: disputes, one question after the rescue, areas to check | Done; error rates are assumed until a pilot measures them |
 | Beyond the brief | **Door word:** the courier says a word to the customer before asking for money | Done; needs couriers to read the TMS note |
+| Beyond the brief | **Change ready:** the customer says "500 note", and the courier's note says how much change to bring | Done; needs couriers to read the TMS note |
+| Beyond the brief | **Show my door:** the customer taps their building on a 3D map (or sends coordinates, a Plus Code or a full Google Maps link), and the exact spot goes into the courier's note. A pin too far from the address is refused | Done. Short `maps.app.goo.gl` links are not opened |
+| Beyond the brief | **130 wishes for the courier** ("don't ring the bell", "lift is broken") and **51 questions** about the order, in four languages, by tap or typed. Lists: `src/words/` | Done; every one is tested in every language. Hindi and Tamil wording not yet checked by a native speaker |
+| Beyond the brief | World map at `/earth`: buildings anywhere they are mapped, road routes from any start to a door, turn by turn, and a drive to it | Done; needs the open services listed below |
 | Beyond the brief | Map of failed deliveries on real streets and 3D buildings | Done; needs openfreemap.org, and the lists work without it |
 | Bonus | Pincode serviceability check; replies in Hindi and Tamil script | Done |
 | Bonus | Voice call to customers who do not reply | In the web page (Chrome and a microphone), not over the phone network |
@@ -123,6 +127,15 @@ Known limits: one server instance; many sandbox pincodes do not exist on the ope
 ## Map data
 
 Map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, under the Open Database License (ODbL). `public/world/place.json` and `config/pincodes.json` are derived from it and stay under that licence. `npm run map:build` makes both again. The desk's map tiles come from [OpenFreeMap](https://openfreemap.org).
+
+The world map also uses:
+
+- Buildings and house numbers: [Overture Maps](https://docs.overturemaps.org/attribution), which joins OpenStreetMap, Google Open Buildings and Microsoft outlines. Shapes and places are real. Where nobody recorded a height, the map estimates one from the size of the building and says so. Places nobody has mapped stay empty.
+- Hills: [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/). Satellite pictures from far away: [EOxCloudless](https://cloudless.eox.at) by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2016 & 2017).
+- Search: [Photon](https://photon.komoot.io). Routes: OSRM at [routing.openstreetmap.de](https://routing.openstreetmap.de). Both are free shared services, so our server asks for each visitor, keeps the answers and limits the pace. A busy pilot should run its own.
+- Google's photorealistic 3D is not built in: it covers selected cities only and needs a billed key. Links open the same spot in Google Maps, Street View and Google Earth instead.
+
+A customer's address is never sent to any of these services. When customers open "Show my door", the map loads the area of their pincode, and the tile hosts can see which area that is.
 
 ## AI usage log
 

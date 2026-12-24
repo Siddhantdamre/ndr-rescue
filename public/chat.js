@@ -7,7 +7,7 @@ async function req(path = '', body) {
   const r = await fetch(api + path, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {});
   const d = await r.json().catch(() => ({ error: body ? 'We are back in a minute. Your message was not sent.' : 'Opening your chat. This can take a minute.' })); if (!r.ok) throw Object.assign(new Error(d.error), { status: r.status }); return d;
 }
-let seen = 0;
+let seen = 0; // messages already on screen
 const LOCALE = { en: 'en-IN', hinglish: 'en-IN', hi: 'hi-IN', ta: 'ta-IN' }, FACT = /^(\p{Extended_Pictographic}\ufe0f?)\s*(.+)$/u;
 /** The same words WhatsApp would show, laid out: lines that start with a picture become rows of facts, and links can be tapped. */
 function body(m) {
@@ -43,7 +43,7 @@ function drawQuick() {
   $('log').scrollTop = $('log').scrollHeight;
 }
 function drawOrder() {
-  const o = state.order, box = $('order'), key = JSON.stringify([o, state.booking, state.doorWord, state.change, state.lang]); if (box.dataset.key === key) return; box.dataset.key = key; box.hidden = false;
+  const o = state.order, box = $('order'), key = JSON.stringify([o, state.booking, state.doorWord, state.change, state.notes, state.lang]); if (box.dataset.key === key) return; box.dataset.key = key; box.hidden = false;
   const w = CARD[state.lang], what = el('div', 'what'), left = el('div'), sum = el('div', 'sum'), line = (cls, k, v) => { const d = el('div', cls); d.append(el('small', '', k), el('b', '', v)); return d; };
   left.append(el('b', '', o.item), el('small', '', o.awb)); sum.append(el('b', '', '₹' + o.amount), el('small', '', w[o.cod ? 'cod' : 'paid'])); what.append(left, sum); box.replaceChildren(what);
   if (!state.booking) return;
@@ -52,7 +52,7 @@ function drawOrder() {
   cal.append(el('small', '', part({ weekday: 'short' })), el('b', '', String(d.getUTCDate())), el('small', '', part({ month: 'short' }))); lines.append(line('', w.coming, w[state.booking.slot] ?? state.booking.slot));
   if (state.doorWord) lines.append(line('word', w.door, state.doorWord));
   if (state.change) lines.append(line('', w.pay, `₹${state.change.pay} → ₹${state.change.back}`));
-  t.append(cal, lines); box.append(t);
+  t.append(cal, lines); box.append(t); if (state.notes) box.append(el('div', 'wishes', state.notes.split('\n').map((x) => x.replace('📝 ', '')).join(' · ')));
 }
 const CARD = {
   en: { cod: 'cash on delivery', paid: 'online', pay: 'You give, you get back', door: 'The courier says first', coming: 'Coming', morning: 'morning', afternoon: 'afternoon', evening: 'evening' },
@@ -63,12 +63,12 @@ const CARD = {
 const OUT = { en: 'You opted out. No more messages will be sent.', hinglish: 'Aapne messages band kar diye hain. Ab koi message nahi aayega.', hi: 'आपने मैसेज बंद कर दिए हैं। अब कोई मैसेज नहीं आएगा।', ta: 'நீங்கள் செய்திகளை நிறுத்திவிட்டீர்கள். இனி செய்திகள் வராது.' };
 const ROLE = { en: ['Delivery assistant', 'Support team member', 'Voice call'], hinglish: ['Delivery assistant', 'Support team', 'Voice call'], hi: ['डिलीवरी सहायक', 'सपोर्ट टीम', 'वॉइस कॉल'], ta: ['டெலிவரி உதவியாளர்', 'உதவிக் குழு', 'குரல் அழைப்பு'] };
 const UI = { en: ['Type a message', 'Send'], hinglish: ['Message likhiye', 'Bhejiye'], hi: ['मैसेज लिखिए', 'भेजिए'], ta: ['செய்தியை எழுதுங்கள்', 'அனுப்பு'] };
-function words() { const [hint, go] = UI[state.lang]; if ($('t').placeholder === hint) return; $('t').placeholder = hint; $('t').setAttribute('aria-label', hint); $('f').querySelector('button').textContent = go; }
+function words() { const [hint, go] = UI[state.lang]; if ($('t').placeholder === hint) return; $('t').placeholder = hint; $('t').setAttribute('aria-label', hint); $('f').querySelector('.primary').textContent = go; }
 async function refresh() {
   if (sending) return;
   try {
     const next = await req(); if (sending) return; if (!state) { $('err').textContent = ''; $('f').hidden = false; } state = next;
-    $('brand').textContent = state.brand + ' × Dellivery'; $('state').textContent = ROLE[state.lang][state.withDesk ? 1 : 0]; $('call').textContent = ROLE[state.lang][2]; $('call').hidden = state.optedOut; draw(); drawOrder(); drawQuick(); words();
+    $('brand').textContent = state.brand + ' × Dellivery'; $('state').textContent = ROLE[state.lang][state.withDesk ? 1 : 0]; $('call').textContent = ROLE[state.lang][2]; $('call').hidden = $('more').hidden = state.optedOut; draw(); drawOrder(); drawQuick(); words();
     // Inside the 3D page, tell the street what the server now holds.
     if (parent !== window) parent.postMessage({ ndr: { status: state.status, outcome: state.outcome, booking: state.booking, doorWord: state.doorWord, disputed: state.disputed } }, location.origin);
     if (state.voice === 'ringing' && !$('ring').open) incoming();
@@ -83,6 +83,34 @@ async function send(text, voice) {
 }
 $('f').addEventListener('submit', (e) => { e.preventDefault(); const t = $('t').value.trim(); if (!t || sending) return; $('t').value = ''; send(t); });
 $('t').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('f').requestSubmit(); } });
+
+// Everything a customer can tell the courier or ask. A tap sends the same words they could have typed.
+const SHEET = {
+  en: { title: 'What would you like to do?', tell: 'Tell the courier', ask: 'Ask a question', find: 'Search', door: '📌 Show my door on the map', none: 'Nothing matches. You can also type it in the chat.', here: 'My door is at' },
+  hinglish: { title: 'Aap kya karna chahte hain?', tell: 'Courier ko bataiye', ask: 'Sawaal poochiye', find: 'Dhoondhiye', door: '📌 Map par mera darwaza', none: 'Kuch nahi mila. Aap chat mein bhi likh sakte hain.', here: 'Mera darwaza yahan hai:' },
+  hi: { title: 'आप क्या करना चाहते हैं?', tell: 'कूरियर को बताइए', ask: 'सवाल पूछिए', find: 'खोजिए', door: '📌 मैप पर मेरा दरवाज़ा', none: 'कुछ नहीं मिला। आप चैट में भी लिख सकते हैं।', here: 'मेरा दरवाज़ा यहाँ है:' },
+  ta: { title: 'என்ன செய்ய வேண்டும்?', tell: 'கூரியரிடம் சொல்ல', ask: 'கேள்வி கேட்க', find: 'தேடுங்கள்', door: '📌 வரைபடத்தில் என் கதவு', none: 'எதுவும் கிடைக்கவில்லை. சாட்டிலும் எழுதலாம்.', here: 'என் கதவு இங்கே:' },
+};
+const lists = {}; let tab = 'tell';
+async function openSheet() {
+  if (!state || state.optedOut) return; const l = state.lang, w = SHEET[l]; $('sheetTitle').textContent = w.title; $('find').placeholder = w.find; $('find').setAttribute('aria-label', w.find); $('find').value = '';
+  $('tabs').replaceChildren(...['tell', 'ask'].map((k) => { const b = el('button', '', w[k]); b.type = 'button'; b.setAttribute('aria-pressed', String(k === tab)); b.onclick = () => { tab = k; for (const x of $('tabs').children) x.setAttribute('aria-pressed', String(x === b)); fill(); }; return b; }));
+  $('list').replaceChildren(el('p', '', '…')); if (!$('sheet').open) $('sheet').showModal();
+  try { lists[l] ??= await fetch('/api/words?lang=' + l).then((r) => { if (!r.ok) throw new Error(); return r.json(); }); fill(); } catch { $('list').replaceChildren(el('p', '', w.none)); }
+}
+function fill() {
+  const l = state.lang, w = SHEET[l], q = $('find').value.trim().toLowerCase(), out = [];
+  if (tab === 'tell' && state.near && !q) { const b = el('button', 'door', w.door); b.type = 'button'; b.onclick = openMap; out.push(b); }
+  for (const g of lists[l]?.[tab] ?? []) { const hits = g.items.filter((x) => !q || (x + ' ' + g.name).toLowerCase().includes(q)); if (!hits.length) continue; out.push(el('h3', '', g.name), ...hits.map((x) => { const b = el('button', '', x); b.type = 'button'; b.onclick = () => { if (sending) return; $('sheet').close(); send(x); }; return b; })); }
+  $('list').replaceChildren(...(out.length ? out : [el('p', '', w.none)])); $('list').scrollTop = 0;
+}
+$('more').onclick = openSheet; $('shut').onclick = () => $('sheet').close(); $('find').oninput = fill;
+$('sheet').addEventListener('click', (e) => { if (e.target === $('sheet')) $('sheet').close(); });
+/** The map opens on the area of the pincode. The address itself is never sent to a map service; only the spot they choose comes back. */
+function openMap() { const n = state.near, f = el('iframe'); f.title = SHEET[state.lang].door.slice(3); f.allow = 'geolocation'; f.src = `/earth?pick&lang=${state.lang}#${n.lat},${n.lon},${n.zoom}`; $('sheet').close(); $('map').append(f); $('map').showModal(); }
+const shutMap = () => { $('map').querySelector('iframe')?.remove(); if ($('map').open) $('map').close(); };
+$('mapShut').onclick = shutMap; $('map').addEventListener('close', shutMap);
+addEventListener('message', (e) => { const d = e.origin === location.origin && e.source === $('map').querySelector('iframe')?.contentWindow && e.data?.door; if (!d || !Number.isFinite(d.lat) || !Number.isFinite(d.lon)) return; shutMap(); send(`${SHEET[state.lang].here} ${d.lat.toFixed(6)}, ${d.lon.toFixed(6)}`); });
 
 // Voice call in the page: the browser speaks and listens, the same agent decides.
 const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;

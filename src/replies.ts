@@ -100,6 +100,26 @@ export const TEXT = {
   answer_change_item: { en: 'I cannot change the item in this order. Please ask {brand} for a different size, colour or product.', hinglish: 'Main is order ka item nahi badal sakta. Doosre size, colour ya product ke liye please {brand} se baat kijiye.', hi: 'मैं इस ऑर्डर का सामान नहीं बदल सकता। दूसरे साइज़, रंग या प्रोडक्ट के लिए कृपया {brand} से बात कीजिए।', ta: 'இந்த ஆர்டரின் பொருளை என்னால் மாற்ற முடியாது. வேறு சைஸ், நிறம் அல்லது பொருளுக்கு {brand}-ஐத் தொடர்பு கொள்ளுங்கள்.' },
   answer_price: { en: 'The amount on this order is ₹{amount}. I cannot change it. Please check the price with {brand}.', hinglish: 'Is order ka amount ₹{amount} hai. Main ise nahi badal sakta. Price ke liye please {brand} se check kijiye.', hi: 'इस ऑर्डर की रकम ₹{amount} है। मैं इसे नहीं बदल सकता। कीमत के लिए कृपया {brand} से पूछिए।', ta: 'இந்த ஆர்டரின் தொகை ₹{amount}. என்னால் அதை மாற்ற முடியாது. விலை பற்றி {brand}-இடம் கேளுங்கள்.' },
   answer_return_later: { en: 'Returns after delivery follow the return policy of {brand}. I cannot confirm that here.', hinglish: 'Delivery ke baad return {brand} ki return policy se hota hai. Main yahan confirm nahi kar sakta.', hi: 'डिलीवरी के बाद वापसी {brand} की रिटर्न पॉलिसी से होती है। मैं यहाँ पक्का नहीं बता सकता।', ta: 'டெலிவரிக்குப் பிறகு திருப்பி அனுப்புவது {brand}-இன் ரிட்டர்ன் பாலிசிப்படி நடக்கும். என்னால் இங்கே உறுதி சொல்ல முடியாது.' },
+  // --- the door pin, and the parts that answers to questions are made of (src/doorstep.ts)
+  pin_line: { en: '📌 Your door on the map: {code}', hinglish: '📌 Map par aapka darwaza: {code}', hi: '📌 मैप पर आपका दरवाज़ा: {code}', ta: '📌 வரைபடத்தில் உங்கள் கதவு: {code}' },
+  pin_far: { en: 'That spot is about {km} km from the address on this order, so I have not used it. Please check the pin, or type the new address with the pincode.', hinglish: 'Ye jagah order ke address se lagbhag {km} km door hai, isliye maine ise use nahi kiya. Pin check kijiye, ya pincode ke saath naya address likhiye.', hi: 'यह जगह ऑर्डर के पते से लगभग {km} किमी दूर है, इसलिए मैंने इसे इस्तेमाल नहीं किया। पिन जाँचिए, या पिनकोड के साथ नया पता लिखिए।', ta: 'இந்த இடம் ஆர்டர் முகவரியிலிருந்து சுமார் {km} கி.மீ. தொலைவில் உள்ளது, எனவே பயன்படுத்தவில்லை. பின்னைச் சரிபாருங்கள், அல்லது பின்கோடுடன் புதிய முகவரியை எழுதுங்கள்.' },
+  notes_full: { en: 'The courier can only read a short note, so I kept your first {n} wishes.', hinglish: 'Courier chhota note hi padh sakta hai, isliye maine aapki pehli {n} baatein rakhi hain.', hi: 'कूरियर छोटा नोट ही पढ़ सकता है, इसलिए मैंने आपकी पहली {n} बातें रखी हैं।', ta: 'கூரியர் சிறிய குறிப்பை மட்டுமே படிக்க முடியும், எனவே முதல் {n} விருப்பங்களை வைத்துள்ளேன்.' },
+  why_CUSTOMER_NOT_REACHABLE: { en: 'could not reach you', hinglish: 'aapse sampark nahi ho paya', hi: 'आपसे संपर्क नहीं हो पाया', ta: 'உங்களைத் தொடர்புகொள்ள முடியவில்லை' },
+  why_ADDRESS_ISSUE: { en: 'could not find the address', hinglish: 'address nahi mila', hi: 'पता नहीं मिला', ta: 'முகவரி கிடைக்கவில்லை' },
+  why_FUTURE_DELIVERY_REQUESTED: { en: 'you asked for a later day', hinglish: 'aapne baad ka din maanga tha', hi: 'आपने बाद का दिन माँगा था', ta: 'நீங்கள் வேறு நாள் கேட்டீர்கள்' },
+  why_CUSTOMER_REFUSED: { en: 'the parcel was refused at the door', hinglish: 'darwaze par parcel lene se mana kiya gaya', hi: 'दरवाज़े पर पार्सल लेने से मना किया गया', ta: 'வாசலில் பார்சல் மறுக்கப்பட்டது' },
+  why_COD_NOT_READY: { en: 'the cash was not ready', hinglish: 'cash taiyaar nahi tha', hi: 'नकद तैयार नहीं था', ta: 'பணம் தயாராக இல்லை' },
+  is_paid: { en: 'This order is already paid. You pay nothing at the door.', hinglish: 'Is order ka payment ho chuka hai. Darwaze par kuch nahi dena hai.', hi: 'इस ऑर्डर का भुगतान हो चुका है। दरवाज़े पर कुछ नहीं देना है।', ta: 'இந்த ஆர்டருக்கு ஏற்கனவே பணம் செலுத்தப்பட்டது. வாசலில் எதுவும் தர வேண்டாம்.' },
+  is_online: { en: 'This order is set to online payment: ₹{amount} through the link in this chat, not cash at the door.', hinglish: 'Ye order online payment par hai: ₹{amount} isi chat ke link se, darwaze par cash nahi.', hi: 'यह ऑर्डर ऑनलाइन भुगतान पर है: ₹{amount} इसी चैट के लिंक से, दरवाज़े पर नकद नहीं।', ta: 'இந்த ஆர்டர் ஆன்லைன் கட்டணத்தில் உள்ளது: ₹{amount} இந்தச் சாட்டின் லிங்க் மூலம், வாசலில் ரொக்கம் இல்லை.' },
+  is_cod: { en: 'Not yet. It is cash on delivery: ₹{amount} when the parcel comes.', hinglish: 'Abhi nahi. Ye cash on delivery hai: parcel aane par ₹{amount}.', hi: 'अभी नहीं। यह कैश ऑन डिलीवरी है: पार्सल आने पर ₹{amount}।', ta: 'இன்னும் இல்லை. இது கேஷ் ஆன் டெலிவரி: பார்சல் வரும்போது ₹{amount}.' },
+  fee_cod: { en: 'The courier should collect ₹{amount} and nothing more.', hinglish: 'Courier ko sirf ₹{amount} lena hai, usse zyada nahi.', hi: 'कूरियर को सिर्फ़ ₹{amount} लेने हैं, उससे ज़्यादा नहीं।', ta: 'கூரியர் ₹{amount} மட்டுமே பெற வேண்டும், அதற்கு மேல் இல்லை.' },
+  fee_paid: { en: 'The courier should not collect any money at the door.', hinglish: 'Courier ko darwaze par koi paisa nahi lena hai.', hi: 'कूरियर को दरवाज़े पर कोई पैसा नहीं लेना है।', ta: 'கூரியர் வாசலில் எந்தப் பணமும் பெறக் கூடாது.' },
+  back_cod: { en: 'You have not paid for this order here, and I do not ask for money to send it back.', hinglish: 'Aapne is order ka payment yahan nahi kiya hai, aur wapas bhejne ke liye main paise nahi maangta.', hi: 'आपने इस ऑर्डर का भुगतान यहाँ नहीं किया है, और वापस भेजने के लिए मैं पैसे नहीं माँगता।', ta: 'இந்த ஆர்டருக்கு இங்கே பணம் செலுத்தவில்லை, திருப்பி அனுப்ப நான் பணம் கேட்பதில்லை.' },
+  back_paid: { en: 'I do not ask for money to send it back. What happens to the amount you paid is up to {brand}.', hinglish: 'Wapas bhejne ke liye main paise nahi maangta. Aapke diye paise ka faisla {brand} karta hai.', hi: 'वापस भेजने के लिए मैं पैसे नहीं माँगता। आपके दिए पैसे का फ़ैसला {brand} करता है।', ta: 'திருப்பி அனுப்ப நான் பணம் கேட்பதில்லை. நீங்கள் செலுத்திய தொகை பற்றி {brand} முடிவு செய்யும்.' },
+  is_booked: { en: 'Your delivery is booked for {when}.', hinglish: 'Aapki delivery {when} ke liye book hai.', hi: 'आपकी डिलीवरी {when} के लिए बुक है।', ta: 'உங்கள் டெலிவரி {when} பதிவாகியுள்ளது.' },
+  is_not_booked: { en: 'Nothing is booked yet.', hinglish: 'Abhi kuch book nahi hai.', hi: 'अभी कुछ बुक नहीं है।', ta: 'இன்னும் எதுவும் பதிவாகவில்லை.' },
+  today_yes: { en: 'Yes, today is still open: {slots}.', hinglish: 'Haan, aaj ho sakta hai: {slots}.', hi: 'हाँ, आज हो सकता है: {slots}।', ta: 'ஆம், இன்று முடியும்: {slots}.' },
+  today_no: { en: 'No, today is not possible any more. The next day is {day}.', hinglish: 'Nahi, aaj ab nahi ho payega. Agla din {day} hai.', hi: 'नहीं, आज अब नहीं हो पाएगा। अगला दिन {day} है।', ta: 'இல்லை, இன்று இனி முடியாது. அடுத்த நாள் {day}.' },
 } satisfies Record<string, T>;
 
 export type Key = keyof typeof TEXT;
@@ -112,7 +132,7 @@ export function opening(s: Shipment, lang: Lang, tone: 'warm' | 'formal', langKn
   const v = vars(s);
   return [say(tone === 'warm' ? 'greeting_warm' : 'greeting_formal', lang, v), `${say(`open_${s.reason as Reason}`, lang, v)} ${say('your_side', lang)}`, langKnown ? '' : say('language_hint', lang), say('stop_hint', lang)].filter(Boolean).join('\n\n');
 }
-export function readBack(p: Pending, s: Shipment, lang: Lang, request?: Request, money = ''): string {
+export function readBack(p: Pending, s: Shipment, lang: Lang, request?: Request, money = '', wishes = ''): string {
   const v = vars(s);
   if (p.rto) return say(p.rto.reason === 'not_ordered' ? 'confirm_not_ordered' : 'confirm_rto', lang, v);
   return [say('confirm_head', lang),
@@ -121,6 +141,7 @@ export function readBack(p: Pending, s: Shipment, lang: Lang, request?: Request,
     p.booking && say('confirm_booking', lang, { when: showBooking(p.booking, lang) }),
     p.booking && request && say('confirm_request', lang, { request: say(`request_${request}`, lang) }) + (request !== 'call_first' && s.paymentMode === 'COD' && !p.prepaid && !s.applied.prepaid ? '. ' + say('request_cash', lang, v) : ''),
     p.booking && !p.prepaid && money,
+    p.booking && wishes,
     say('confirm_tail', lang)].filter(Boolean).join('\n');
 }
 const NEAR: Record<Lang, [string, string]> = { en: ['today', 'tomorrow'], hinglish: ['aaj', 'kal'], hi: ['आज', 'कल'], ta: ['இன்று', 'நாளை'] };

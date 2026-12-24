@@ -5,7 +5,10 @@
 <body><div id="map" aria-label="3D world map. Drag to move, scroll to zoom, right-drag to tilt and turn."></div>
 <header><a class="brand" href="/"><img src="/icon.svg" width="30" height="30" alt="">NDR Rescue</a><a class="desk" href="/">The delivery street</a><a class="desk" href="/ops">NDR desk</a></header>
 <section id="find"><form id="search" role="search"><label for="q">Go to any place in the world</label><div class="row"><input id="q" type="search" autocomplete="off" maxlength="120" placeholder="City, street, landmark or 28.61, 77.21" role="combobox" aria-expanded="false" aria-controls="hits" aria-autocomplete="list"><button class="primary">Go</button></div></form>
-<ul id="hits" role="listbox" aria-label="Places found" hidden></ul><div id="picks" aria-label="Places to start with"></div></section>
+<ul id="hits" role="listbox" aria-label="Places found" hidden></ul><div id="picks" aria-label="Places to start with"></div>
+<form id="start" role="search" hidden><label for="from">Drive from</label><div class="row"><input id="from" type="search" autocomplete="off" maxlength="120" placeholder="Hub, area or landmark" role="combobox" aria-expanded="false" aria-controls="starts" aria-autocomplete="list"><button>Set</button></div></form><ul id="starts" role="listbox" aria-label="Starting places found" hidden></ul></section>
 <section id="card" aria-live="polite"><h1 id="name">Anywhere on Earth</h1><p id="about">Search for a place, or pick one.</p>
-<div class="tools"><div id="light" role="group" aria-label="Time of day"></div><button id="run" type="button" class="primary" disabled>Drive there</button></div></section>
+<div id="spot" hidden><div class="code"><span>Door code</span><b id="code"></b><button id="copy" type="button">Copy</button></div><p class="links">Google’s own pictures of this spot: <a id="gmaps" target="_blank" rel="noopener noreferrer">Maps</a><a id="gstreet" target="_blank" rel="noopener noreferrer">Street View</a><a id="gearth" target="_blank" rel="noopener noreferrer">Earth</a></p></div>
+<details id="turns" hidden><summary>Turn by turn</summary><ol></ol></details>
+<div class="tools"><div id="light" role="group" aria-label="Time of day"></div><button id="here" type="button" hidden>I’m at my door</button><button id="run" type="button" class="primary" disabled>Drive there</button><button id="use" type="button" class="primary" hidden>Use this door</button></div></section>
 <script type="module" src="/earth.js"></script></body></html>
