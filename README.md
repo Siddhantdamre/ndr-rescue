@@ -47,7 +47,7 @@ The 300 pilot conversations came with the client brief and are not ours to publi
 
 ## Deploy
 
-`Dockerfile` runs anywhere. `render.yaml` is a Render blueprint. Set `DATABASE_URL` to a Postgres database so data survives deploys, `APP_SECRET`, and `EVAL_HOOKS=1`. Run one instance only. Use a plan that does not sleep: a sleeping server sends no reminders and answers its first request slowly.
+`Dockerfile` runs anywhere. `render.yaml` is a Render blueprint. Set `DATABASE_URL` to a Postgres database so data survives deploys, `APP_SECRET`, and `EVAL_HOOKS=1`. Run one instance only. `render.yaml` uses the free plan, which sleeps after 15 idle minutes: the first request is then slow and reminders wait until it wakes. For a real pilot, use a plan that does not sleep.
 
 ## Test hooks
 
