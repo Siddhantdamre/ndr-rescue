@@ -1,3 +1,4 @@
+import { checkDate } from './dates.ts';
 import { log, sha } from './privacy.ts';
 import type { Store } from './store.ts';
 import { TmsError, type TmsClient, type TmsState } from './tms.ts';
@@ -46,6 +47,28 @@ export class Outbox {
     return this.send(item, s);
   }
 
+  /**
+   * A write that waited out an outage. If its slot is over by now, sending it would book a visit in the past, but it may
+   * also have landed long ago with only the answer lost. So the TMS is asked first.
+   */
+  async resume(item: OutboxItem, s: Shipment, now: Date): Promise<WriteResult> {
+    const b = item.payload as unknown as Booking, client = this.client(s.tenant);
+    if (item.action !== 'reattempt' || !client || !checkDate(b.date, b.slot, now)) return this.send(item, s);
+    if (this.inFlight.has(item.id)) return { state: 'pending' };
+    let tms: TmsState;
+    try { tms = await client.shipment(s.awb); } catch { return { state: 'pending' }; }
+    if (tms?.next_attempt?.date === b.date && tms.next_attempt.slot === b.slot) { this.finish(item, s, tms); return { state: 'done', tms }; }
+    item.state = 'rejected'; item.error = 'SLOT_PASSED';
+    this.store.save('outbox', item.id, item);
+    addEvent(this.store, s, 'WRITE_REJECTED', 'reattempt: the slot passed while the TMS was down', 'system');
+    return { state: 'rejected', code: 'SLOT_PASSED' };
+  }
+  private finish(item: OutboxItem, s: Shipment, tms: TmsState) {
+    this.apply(s, item, tms); // together with the next line in one save: a crash between them would book again
+    item.state = 'done'; item.error = undefined;
+    this.store.save('outbox', item.id, item);
+  }
+
   async send(item: OutboxItem, s: Shipment): Promise<WriteResult> {
     const client = this.client(s.tenant);
     if (!client || this.inFlight.has(item.id)) return { state: 'pending' };
@@ -55,17 +78,16 @@ export class Outbox {
       this.store.save('outbox', item.id, item);
       await this.store.flush();
       const tms = await client.write(s.awb, item.action, item.payload, item.id);
-      item.state = 'done';
-      this.store.save('outbox', item.id, item);
-      this.apply(s, item, tms);
+      this.finish(item, s, tms);
       return { state: 'done', tms };
     } catch (e) {
       const err = e instanceof TmsError ? e : new TmsError(0, 'INTERNAL', (e as Error).message, true);
+      const news = item.error !== err.code || !err.transient; // a long outage is one line in the timeline, not one per retry
       item.error = err.code;
       if (!err.transient) item.state = 'rejected';
       this.store.save('outbox', item.id, item);
       if (err.code === 'OPTED_OUT') s.applied.optOut = true;
-      addEvent(this.store, s, err.transient ? 'WRITE_DELAYED' : 'WRITE_REJECTED', `${item.action}: ${err.code}`, 'system');
+      if (news) addEvent(this.store, s, err.transient ? 'WRITE_DELAYED' : 'WRITE_REJECTED', `${item.action}: ${err.code}`, 'system');
       log('outbox.' + item.state, { action: item.action, awb: s.awb, code: err.code, attempts: item.attempts });
       return err.transient ? { state: 'pending' } : { state: 'rejected', code: err.code };
     } finally { this.inFlight.delete(item.id); }
@@ -76,7 +98,7 @@ export class Outbox {
     const by = item.actor;
     if (item.action === 'reattempt') { s.applied.booking = { date: p.date, slot: p.slot as Booking['slot'] }; s.applied.rto = false; addEvent(this.store, s, 'REATTEMPT_SCHEDULED', `${p.date} ${p.slot}`, by); }
     if (item.action === 'address') { s.address = { line1: p.line1, landmark: p.landmark || undefined, city: p.city, pincode: p.pincode } as Address; s.applied.address = s.address; addEvent(this.store, s, 'ADDRESS_UPDATED', `${p.line1}, ${p.pincode}`, by); }
-    if (item.action === 'payment-mode') { s.applied.prepaid = tms.payment_link || 'requested'; s.paymentMode = tms.payment_mode; addEvent(this.store, s, 'PAYMENT_LINK_SENT', 'Switched to online payment', by); }
+    if (item.action === 'payment-mode') { s.applied.prepaid = tms?.payment_link || 'requested'; s.paymentMode = tms?.payment_mode || 'PREPAID_PENDING'; addEvent(this.store, s, 'PAYMENT_LINK_SENT', 'Switched to online payment', by); }
     if (item.action === 'rto') { s.applied.rto = true; s.applied.booking = undefined; addEvent(this.store, s, 'RTO_CONFIRMED', p.reason, by); }
     if (item.action === 'opt-out') { s.applied.optOut = true; addEvent(this.store, s, 'CUSTOMER_OPTED_OUT', 'No further messages', by); }
     if (item.action === 'reattempt' || item.action === 'rto') s.open = false;

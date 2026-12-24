@@ -47,7 +47,7 @@ export function createApp(svc: Service) {
     if (_req.secure) res.set('strict-transport-security', 'max-age=15552000');
     next();
   });
-  const str = (v: unknown, name: string, max = 2000) => { if (typeof v !== 'string' || !v.trim() || v.length > max) throw new HttpError(400, `"${name}" must be a non-empty string`); return v; };
+  const str = (v: unknown, name: string, max = 2000) => { if (typeof v !== 'string' || !v.trim()) throw new HttpError(400, `"${name}" must be a non-empty string`); if (v.length > max) throw new HttpError(400, `"${name}" is too long; the limit is ${max} characters`); return v; };
   const texts = (ms: Message[]) => ({ messages: ms.map((m) => ({ text: m.text })) });
 
   // A database outage keeps this green: a restart would lose the changes still waiting in memory. `unsaved` shows it instead.
@@ -59,7 +59,9 @@ export function createApp(svc: Service) {
   // ---- test hooks used by the automated judges
   if (config.evalHooks) {
     app.post('/api/eval/conversations', async (req, res) => {
-      const c = await svc.startEval(str(req.body?.awb, 'awb', 64), str(req.body?.tms_api_key, 'tms_api_key', 200));
+      const awb = str(req.body?.awb, 'awb', 64), key = str(req.body?.tms_api_key, 'tms_api_key', 200).trim();
+      if (!/^[\x21-\x7e]+$/.test(key)) throw new HttpError(400, '"tms_api_key" has characters a key cannot have');
+      const c = await svc.startEval(awb, key);
       if (!c) throw new HttpError(404, 'No NDR for this awb');
       res.json({ conversation_id: c.id, ...texts(c.messages.filter((m) => m.from === 'agent')) });
     });
@@ -129,7 +131,7 @@ export function createApp(svc: Service) {
 
   ops.get('/metrics', (req, res) => { res.json(metrics(svc, String(req.query.source ?? 'pilot'))); });
   ops.get('/conversations', (req, res) => {
-    const q = req.query as Record<string, string | undefined>;
+    const q = Object.fromEntries(Object.entries(req.query).map(([k, v]) => [k, String(v)])) as Record<string, string | undefined>;
     const needle = (q.q ?? '').trim().toLowerCase();
     const rows = svc.store.all('conversation').map((c) => ({ c, s: svc.agent.shipmentOf(c) })).filter(({ c, s }) =>
       (!q.source || q.source === 'all' || (q.source === 'pilot' ? c.source !== 'eval' : c.source === q.source)) && (!q.status || c.status === q.status) && (!q.reason || c.reason === q.reason) &&
@@ -166,7 +168,7 @@ export function createApp(svc: Service) {
   act('outcome', async (c, req) => {
     const b = req.body ?? {}, p: Pending = {};
     if (b.type === 'reattempt') {
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(b.date) || !['morning', 'afternoon', 'evening'].includes(b.slot)) throw new HttpError(400, 'Choose a date and slot');
+      if (typeof b.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(b.date) || Number.isNaN(Date.parse(b.date)) || !['morning', 'afternoon', 'evening'].includes(b.slot)) throw new HttpError(400, 'Choose a date and slot');
       p.booking = { date: b.date, slot: b.slot };
     } else if (b.type === 'prepaid') p.prepaid = true;
     else if (b.type === 'address') {
@@ -257,13 +259,16 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const server = createApp(svc).listen(config.port, () => log('server.ready', { port: config.port, evalHooks: config.evalHooks, store: svc.store.durable }));
   let stopping = false;
   // Let running requests finish, save what is left, then leave. The host allows 30 seconds.
-  const stop = async () => {
+  const stop = async (code = 0) => {
     if (stopping) return; stopping = true;
     setTimeout(() => process.exit(1), 28_000).unref();
     await Promise.race([new Promise((ok) => { server.close(ok); server.closeIdleConnections(); }), new Promise((ok) => setTimeout(ok, 6000))]);
-    await svc.stop(); process.exit(0);
+    await svc.stop(); process.exit(code);
   };
   // Replaced by a newer server that then never took the traffic? Restart after a while and take over again.
   const halt = svc.store.onSuperseded; svc.store.onSuperseded = () => { halt(); setTimeout(() => process.exit(1), 180_000).unref(); };
+  // One forgotten error must not take down every other chat. An unknown state is different: save, leave, and let the host start afresh.
+  process.on('unhandledRejection', (e) => log('process.rejection', { message: (e as Error)?.message ?? String(e) }));
+  process.on('uncaughtException', (e) => { log('process.exception', { message: e.message, stack: e.stack?.split('\n')[1]?.trim() ?? '' }); void stop(1); });
   process.on('SIGTERM', () => void stop()); process.on('SIGINT', () => void stop());
 }

@@ -75,9 +75,11 @@ export async function assist(client: LlmClient, text: string, reading: Reading, 
   if (!prompt) return reading;
   try {
     c.cost.llmCalls++;
-    const res = await client.label(prompt);
+    // A customer is waiting. The rules already have an answer, so a slow model is left behind.
+    let timer: NodeJS.Timeout | undefined;
+    const res = await Promise.race([client.label(prompt), new Promise<null>((ok) => { timer = setTimeout(() => { log('llm.slow', {}); ok(null); }, config.llmWaitMs); })]).finally(() => clearTimeout(timer));
     if (!res) return reading;
-    c.cost.llmUsd += res.usd;
+    c.cost.llmUsd += Number(res.usd) || 0;
     const { intent, date, slot } = res.label;
     if (!INTENTS.includes(intent) || intent === 'unclear') return reading;
     const out: Reading = { ...reading, understood: true };
@@ -86,6 +88,8 @@ export async function assist(client: LlmClient, text: string, reading: Reading, 
     if (['morning', 'afternoon', 'evening'].includes(slot) && ['reschedule', 'confirm', 'reject'].includes(intent)) out.slot = slot as Slot;
     const set: Partial<Record<(typeof INTENTS)[number], keyof Reading>> = { reschedule: 'wants', confirm: 'affirm', reject: 'negate', cancel_return: 'cancel', not_ordered: 'notOrdered', pay_online: 'prepaid', discount_or_refund: 'discount', stop_messages: 'optOut', abuse: 'abuse', talk_to_human: 'human', off_topic: 'offTopic' };
     (out as unknown as Record<string, unknown>)[set[intent]!] = true;
+    // The model may recognise a yes the rules missed, but it cannot overrule a doubt the customer wrote.
+    if (intent === 'confirm') out.agrees = !reading.doubt;
     return out;
   } catch (e) {
     log('llm.failed', { error: (e as Error).name }); // the rules' reading still stands

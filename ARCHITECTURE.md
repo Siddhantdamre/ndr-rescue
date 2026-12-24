@@ -115,6 +115,24 @@ Sandbox behaviour found by testing, not in its docs: page size is capped at 50; 
 - **STOP:** blocked locally first, then in the TMS, so it holds during an outage. It also works while a person has taken over.
 - **Prompt injection:** the model can only pick a label from a fixed list, and every outcome needs the customer's yes.
 
+## Worst cases
+
+`tests/worstcase.test.ts` breaks things on purpose. Each row is a test that must end with nothing booked twice and nothing booked unasked.
+
+| What goes wrong | What happens |
+|---|---|
+| The server dies at any save, or is killed again and again under load | The outbox resumes with the same key: one booking each |
+| The TMS stays down | The customer is told it is not booked yet; the write waits. One timeline line, not one per retry |
+| The slot passes while the write waits | The TMS is asked whether the booking had landed. If not, it is dropped and the customer is asked for a new time |
+| The yes arrives after the slot has passed | The rest of the plan is kept and only a new time is asked |
+| A delivery in the feed has missing fields, or one chat is broken | That one is skipped or gets plain defaults; the others carry on |
+| The same start arrives several times at once | One conversation |
+| A flood of fake webhooks | They use the background share of the TMS limit, never the part kept for customers |
+| The optional model fails, hangs or returns rubbish | After 8 seconds the rules' answer is used. The model cannot turn a written doubt into a yes |
+| Hostile or malformed requests | A 4xx answer, never a crash |
+
+These run against a mock TMS on one machine. They do not cover a real WhatsApp number, the live model, or a loss of the hosting region.
+
 ## Trade-offs
 
 | Choice | Gain | Cost |

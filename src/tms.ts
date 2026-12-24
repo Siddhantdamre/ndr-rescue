@@ -90,16 +90,16 @@ export class TmsClient {
     throw last;
   }
 
-  async ndrByAwb(awb: string): Promise<RawNdr | null> {
-    const r = await this.request<{ data: RawNdr[] }>('GET', `/v1/ndr?awb=${encodeURIComponent(awb)}`);
-    return r.data.find((n) => n.awb === awb) ?? null;
+  async ndrByAwb(awb: string, background = false): Promise<RawNdr | null> {
+    const r = await this.request<{ data: RawNdr[] }>('GET', `/v1/ndr?awb=${encodeURIComponent(awb)}`, { background });
+    return r.data?.find((n) => n?.awb === awb) ?? null;
   }
   /** Walks pages from `page` until next_page is null. */
   async *openNdrs(page = 1): AsyncGenerator<{ data: RawNdr[]; page: number; total: number }> {
     for (let p: number | null = page; p; ) {
       const r: { data: RawNdr[]; total: number; next_page: number | null } = await this.request('GET', `/v1/ndr?status=open&page=${p}&per_page=50`, { background: true });
-      yield { data: r.data, page: p, total: r.total };
-      p = r.next_page;
+      yield { data: r.data ?? [], page: p, total: r.total ?? 0 };
+      p = r.next_page && r.next_page > p ? r.next_page : null; // a page that points back at itself would never end
     }
   }
   shipment(awb: string) { return this.request<TmsState>('GET', `/v1/shipments/${encodeURIComponent(awb)}`); }

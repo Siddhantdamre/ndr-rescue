@@ -5,7 +5,7 @@ let state = null, shown = '', sending = false, inCall = false;
 
 async function req(path = '', body) {
   const r = await fetch(api + path, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {});
-  const d = await r.json(); if (!r.ok) throw new Error(d.error); return d;
+  const d = await r.json().catch(() => ({ error: 'We are back in a minute. Your message was not sent.' })); if (!r.ok) throw new Error(d.error); return d;
 }
 function draw(extra) {
   const key = JSON.stringify([state.messages.length, state.optedOut, extra]); if (key === shown) return; shown = key;
@@ -54,7 +54,7 @@ async function refresh() {
 async function send(text, voice) {
   sending = true; $('err').textContent = ''; draw(text); drawQuick();
   try { return (await req('', { text, voice })).replies; }
-  catch (e) { $('err').textContent = e.message || 'Not sent. Please try again.'; if (!voice) $('t').value = text; return []; }
+  catch (e) { $('err').textContent = e instanceof TypeError ? 'No connection. Your message was not sent; please try again.' : e.message; if (!voice) $('t').value = text; return []; }
   finally { sending = false; shown = ''; await refresh(); }
 }
 $('f').addEventListener('submit', (e) => { e.preventDefault(); const t = $('t').value.trim(); if (!t || sending) return; $('t').value = ''; send(t); });

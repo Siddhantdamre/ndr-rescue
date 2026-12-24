@@ -5,7 +5,7 @@ import { inHours, istDate } from './dates.ts';
 import { anthropicClient, type LlmClient } from './llm.ts';
 import { addEvent, Outbox } from './outbox.ts';
 import { log, open, phoneHash, seal, sha } from './privacy.ts';
-import { Store } from './store.ts';
+import { Store, StoreError } from './store.ts';
 import { createSandboxTenant, TmsClient, type RawNdr, type TmsOptions } from './tms.ts';
 import type { Conversation, Lang, Reason, Shipment } from './types.ts';
 
@@ -15,6 +15,7 @@ const minutesSince = (iso: string, now: number) => (now - Date.parse(iso)) / 60_
 
 export interface ServiceOptions { store?: Store; tms?: TmsOptions; llm?: LlmClient | null; now?: () => Date }
 
+const words = (v: unknown, other = '') => (typeof v === 'string' && v.trim() ? v : typeof v === 'number' ? String(v) : other);
 /** Owns the moving parts: tenants, NDR intake, outreach, reminders and the outbox worker. */
 export class Service {
   readonly store: Store; readonly agent: Agent; readonly outbox: Outbox;
@@ -24,6 +25,8 @@ export class Service {
   private tmsOptions: TmsOptions;
   private timers: NodeJS.Timeout[] = [];
   private busy = new Set<string>();
+  private nudging = new Set<string>();
+  private starting = new Map<string, Promise<Conversation | null>>();
   private halted = false;
 
   constructor(o: ServiceOptions = {}) {
@@ -52,20 +55,23 @@ export class Service {
   }
 
   // ---------------------------------------------------------------- intake
+  /** Feeds from real systems have holes. Only the AWB is essential; everything else gets a plain value the chat can live with. */
   upsert(tenant: string, n: RawNdr): Shipment {
+    if (typeof n?.awb !== 'string' || !n.awb) throw new Error('A delivery without an AWB');
     const key = `${tenant}:${n.awb}`;
     const old = this.store.get('shipment', key);
     // A shipment already being handled keeps its state; the feed only opens new ones.
     if (old) return old;
+    const phone = words(n.customer?.phone), city = words(n.address?.city), pincode = words(n.address?.pincode), attemptedAt = Number.isNaN(Date.parse(words(n.attempted_at))) ? new Date().toISOString() : n.attempted_at;
     const s: Shipment = {
-      key, tenant, awb: n.awb, ndrId: n.ndr_id, brand: n.brand, reason: REASONS.includes(n.reason_code as Reason) ? (n.reason_code as Reason) : 'CUSTOMER_NOT_REACHABLE',
-      remark: n.courier_remark, attemptNo: n.attempt_no, attemptedAt: n.attempted_at, paymentMode: n.payment_mode, codAmount: n.cod_amount,
-      item: n.items?.[0]?.name ?? 'order',
-      customer: { name: n.customer.name || 'Customer', phoneLast4: n.customer.phone.slice(-4), phoneHash: phoneHash(n.customer.phone), lang: LANGS[(n.customer.preferred_language ?? '').toLowerCase()] ?? null },
-      address: { line1: n.address.line1, landmark: n.address.landmark || undefined, city: n.address.city, pincode: n.address.pincode },
-      visitArea: `${n.address.city} ${n.address.pincode.slice(0, 3)}`, open: n.status !== 'closed', applied: {}, seq: 0, timeline: [],
+      key, tenant, awb: n.awb, ndrId: words(n.ndr_id), brand: words(n.brand, 'the seller'), reason: REASONS.includes(n.reason_code as Reason) ? (n.reason_code as Reason) : 'CUSTOMER_NOT_REACHABLE',
+      remark: words(n.courier_remark), attemptNo: Number(n.attempt_no) || 1, attemptedAt, paymentMode: words(n.payment_mode, 'COD'), codAmount: Number(n.cod_amount) || 0,
+      item: words(n.items?.[0]?.name, 'order'),
+      customer: { name: words(n.customer?.name, 'Customer'), phoneLast4: phone.slice(-4), phoneHash: phoneHash(phone || key), lang: LANGS[words(n.customer?.preferred_language).toLowerCase()] ?? null },
+      address: { line1: words(n.address?.line1), landmark: words(n.address?.landmark) || undefined, city, pincode },
+      visitArea: `${city} ${pincode.slice(0, 3)}`.trim(), open: n.status !== 'closed', applied: {}, seq: 0, timeline: [],
     };
-    addEvent(this.store, s, 'DELIVERY_FAILED', `${n.reason_code}: ${n.courier_remark}`, 'tms', n.attempted_at);
+    addEvent(this.store, s, 'DELIVERY_FAILED', `${words(n.reason_code, 'NO_REASON')}: ${words(n.courier_remark)}`, 'tms', attemptedAt);
     return s;
   }
   /** A closed NDR has history we may not know about (booked or opted out elsewhere), so read it before talking. */
@@ -77,7 +83,14 @@ export class Service {
     this.store.save('shipment', s.key, s);
   }
 
-  async startEval(awb: string, key: string): Promise<Conversation | null> {
+  /** The same start sent twice at once (a retry, a double click) is one start. */
+  startEval(awb: string, key: string): Promise<Conversation | null> {
+    const id = sha(`${key}:${awb}`), running = this.starting.get(id); if (running) return running;
+    const job = this.startOnce(awb, key).finally(() => this.starting.delete(id));
+    this.starting.set(id, job);
+    return job;
+  }
+  private async startOnce(awb: string, key: string): Promise<Conversation | null> {
     const tenant = this.addTenant(key);
     const existing = this.store.get('shipment', `${tenant}:${awb}`);
     const previous = existing?.conversationId ? this.store.get('conversation', existing.conversationId) : undefined;
@@ -145,7 +158,8 @@ export class Service {
   async poll(full: boolean) {
     const page = full || !this.sync.total ? 1 : Math.max(1, Math.floor((this.sync.total - 1) / 50));
     for await (const p of this.client(this.liveTenant)!.openNdrs(page)) {
-      for (const n of p.data) this.upsert(this.liveTenant, n);
+      // One unreadable delivery must not hide the ones after it.
+      for (const n of p.data) try { this.upsert(this.liveTenant, n); } catch (e) { log('poll.skipped', { message: (e as Error).message }); }
       this.sync.total = p.total;
       this.sync.lastPollAt = new Date().toISOString();
       this.sync.lastError = null;
@@ -155,8 +169,10 @@ export class Service {
   async nudge(awb: string) {
     this.sync.lastWebhookAt = new Date().toISOString();
     if (this.store.get('shipment', `${this.liveTenant}:${awb}`)) return;
-    const raw = await this.client(this.liveTenant)?.ndrByAwb(awb);
-    if (raw) this.upsert(this.liveTenant, raw);
+    // Anyone can call the webhook. It may not use the calls kept for customers, nor queue up ahead of the poll, which finds whatever is dropped here.
+    if (this.nudging.has(awb) || this.nudging.size >= 3) return;
+    this.nudging.add(awb);
+    try { const raw = await this.client(this.liveTenant)?.ndrByAwb(awb, true); if (raw) this.upsert(this.liveTenant, raw); } finally { this.nudging.delete(awb); }
   }
 
   /** Newest failures first, pilot brands only, under a daily cap. */
@@ -178,21 +194,21 @@ export class Service {
   /** Reminder, then a voice call on the customer page, then the desk. */
   async silence(now = Date.now()) {
     if (inHours(config.quietHours, new Date(now))) return;
-    for (const c of this.store.all('conversation')) {
+    for (const c of this.store.all('conversation')) try {
       if (!['waiting', 'active', 'confirming', 'awaiting_slot'].includes(c.status)) continue;
       const quiet = minutesSince(c.lastAgentAt, now);
       if (c.lastCustomerAt && c.lastCustomerAt > c.lastAgentAt) continue;
       if (!c.reminderSent) { if (quiet >= config.reminderMinutes) await this.agent.remind(c); }
       else if (c.voice === 'none' && !c.noCalls) { if (quiet >= config.handoffMinutes) await this.agent.ring(c); }
       else if (c.voice === 'ringing' ? quiet * 60 >= config.voiceRingSeconds : quiet >= config.handoffMinutes) await this.agent.noReply(c);
-    }
+    } catch (e) { if (e instanceof StoreError) throw e; log('silence.skipped', { conversation: c.id, message: (e as Error).message }); }
   }
   async drainOutbox() {
     const pending = this.store.all('outbox').filter((o) => o.state === 'pending').sort((a, b) => a.createdAt.localeCompare(b.createdAt));
     for (const item of pending) {
       const s = this.store.get('shipment', item.shipmentKey);
       if (!s || Date.now() - Date.parse(item.createdAt) < 10_000) continue; // the request that created it may still be trying
-      const result = await this.outbox.send(item, s);
+      const result = await this.outbox.resume(item, s, this.agent.now());
       const c = item.conversationId ? this.store.get('conversation', item.conversationId) : undefined;
       if (c) await this.agent.settle(c, item.action, result);
     }

@@ -42,7 +42,7 @@ With no `TMS_API_KEY`, the app creates a sandbox key on first start and remember
 ```sh
 npm test                                   # failures, safety, HTTP, held-out conversations
 npm run eval:public                        # held-out conversations and dispute labels
-npm run eval:messy                         # messy real-world messages (add messy2 or messy3 for the other sets)
+npm run eval:messy                         # messy real-world messages (add messy2 to messy7 for the other sets)
 npm run eval                               # the 300 pilot conversations, against a bad mock TMS (see below)
 npm run experiments                        # the paper's experiments; takes several minutes
 npm run load                               # 500 customers, 50 new ones a second
@@ -72,21 +72,28 @@ A reply is returned after any TMS write has finished. After STOP, `messages` is 
 |---|---|
 | 300 pilot conversations, final TMS state | 300 / 300 |
 | Held-out conversations, written separately | 108 / 108 after fixes; 102 / 108 on first run |
-| 187 messy real-world messages: suspicion, anger, "leave it with the guard", "not now", other languages | 187 / 187 after fixes, 0 wrong TMS writes. First run on unseen messages: 49 / 64 and 28 / 50 (see below) |
+| 353 messy real-world chats: suspicion, anger, "leave it with the guard", "I didn't say yes", other languages | 353 / 353 after fixes, 0 wrong TMS writes. First runs on unseen messages were lower (see below) |
 | Double bookings with up to 50% of replies lost | 0 of 6,000; without the idempotency key, 19% at 20% lost |
 | Wrong bookings when 10% to 50% of words have a typo | 0.5% to 0.6%, with a customer who says yes to everything |
 | Customer disputes of the courier's reason, 94 labelled messages | 94 / 94 after fixes; 90 / 94 on first run |
-| Reply time with 50 new customers a second, on a laptop with a mock TMS | 95% within 54 ms; 500 of 500 booked once |
+| Reply time with 50 new customers a second, on a laptop with a mock TMS | 95% within 165 ms; 500 of 500 booked once. At 200 a second: 95% within 1.4 s, 2,000 of 2,000 booked once |
 | Estimated cost per rescued shipment | ₹0.65 with no model calls |
 
 The rules were tuned on the 300 pilot conversations, so that score shows coverage, not generalisation. The first-run scores are the fairer guide to new phrasing.
 
-The messy messages came in three sets, each written before the rules were changed for it, and all by the same author as the rules. Real customers will differ, so expect the first-run scores, not the final ones:
+The messy messages came in seven sets, each written before the rules were changed for it, and all by the same author as the rules. Real customers will differ, so expect the first-run scores, not the final ones:
 
 | Unseen when scored | Agent before this work | Agent on first run | Wrong TMS writes, before → first run → after fixes |
 |---|---|---|---|
 | Set 2 (64) | 27 | 49 | 0 → not counted → 0 |
 | Set 3 (50) | 17 | 28 | 2 → 2 → 0 |
+
+| Set 4 (72) | not run | 68 | not run → 1 → 0 |
+| Set 5 (36) | not run | 33 | not run → 1 → 0 |
+| Set 6 (30), nearly all doubtful answers to "is this correct?" | not run | 26 | not run → 4 → 0 |
+| Set 7 (28) | not run | 24 | not run → 0 → 0 |
+
+Sets 4 to 6 showed the costliest kind of mistake: "I didn't say yes", "why should I confirm?" and "I will confirm later" were each taken as a yes. A booking now needs a clear yes with no doubt, condition or question beside it. The four misses in set 7 were wrong labels, not wrong replies, and the labels were corrected: one asked for a day outside the booking window, and three added a request, which the agent rightly reads back first.
 
 Two labels in set 3 were corrected after its first run: the language of one message, and the landmark wording of one address. A miss usually means the agent asks again. After any misunderstanding the chat offers a "Talk to a person" button, and after three it hands over by itself.
 

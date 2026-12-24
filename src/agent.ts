@@ -28,7 +28,7 @@ export class Agent {
   private d: AgentDeps;
   private locks = new Map<string, Promise<unknown>>();
   constructor(deps: AgentDeps) { this.d = deps; }
-  private now() { return this.d.now?.() ?? new Date(); }
+  now() { return this.d.now?.() ?? new Date(); }
 
   /** Serialises work per conversation, so two quick "yes" messages cannot both commit. */
   exclusive<R>(conversationId: string, job: () => Promise<R>): Promise<R> {
@@ -177,10 +177,10 @@ export class Agent {
       const changes = !!(r.address || (r.date && r.date !== p.booking?.date) || (r.slot && r.slot !== p.booking?.slot) || (r.prepaid && !p.prepaid) || r.noOnline || (asks && p.booking) || (x.moved && !p.address));
       if (p.rto) {
         if (r.date || r.slot || r.prepaid || r.keep) { c.pending = null; }
-        else if (r.cancel || r.notOrdered || (r.affirm && !r.negate)) return [...notes, ...(await this.commit(c, s, p, 'agent'))];
+        else if (((r.cancel || r.notOrdered) && !r.doubt) || (r.agrees && !r.negate)) return [...notes, ...(await this.commit(c, s, p, 'agent'))];
         else if (r.negate || r.wants) { c.pending = null; c.status = 'active'; return [...notes, askWhen(now, l)]; }
       } else if (r.cancel || r.notOrdered) { c.pending = null; c.draft = {}; }
-      else if (!changes && r.affirm && !r.negate) return [...notes, ...(await this.commit(c, s, p, 'agent'))];
+      else if (!changes && r.agrees && !r.negate) return [...notes, ...(await this.commit(c, s, p, 'agent'))];
       else if (!changes && r.negate) {
         c.pending = null; c.status = 'active';
         // Forget what was rejected, keep nothing half-true. The customer states the change next.
@@ -332,6 +332,8 @@ export class Agent {
   async commit(c: Conversation, s: Shipment, p: Pending, actor: 'agent' | 'ops'): Promise<string[]> {
     const l = c.lang, v = vars(s), out: string[] = [];
     const draftSlot = { date: c.draft.date, slot: c.draft.slot };
+    const over = actor === 'agent' && p.booking ? this.slotOver(c, p) : null;
+    if (over) return [over];
     c.pending = null; c.draft = {}; c.confused = 0;
     if (actor === 'agent') addEvent(this.d.store, s, 'CUSTOMER_CONFIRMED', 'Yes to the summary', 'customer');
     const write = (action: 'rto' | 'address' | 'payment-mode' | 'reattempt', body: Record<string, unknown>) => this.d.outbox.write(s, c.id, action, body, actor);
@@ -364,6 +366,14 @@ export class Agent {
     c.status = 'awaiting_slot';
     if (draftSlot.date || draftSlot.slot) c.draft = draftSlot;
     return [...out, askWhen(this.now(), l, draftSlot.date, draftSlot.slot)];
+  }
+
+  /** The yes came after the slot they agreed to had passed. Keep the rest of the plan and ask only for a new time. */
+  private slotOver(c: Conversation, p: Pending): string | null {
+    const problem = p.booking && checkDate(p.booking.date, p.booking.slot, this.now()); if (!problem) return null;
+    c.pending = null; c.status = 'active';
+    c.draft = { ...(p.address ? { line1: p.address.line1, landmark: p.address.landmark, pincode: p.address.pincode, landmarkAsked: true } : {}), prepaid: p.prepaid };
+    return dateProblem(problem, this.now(), c.lang);
   }
 
   /** Sent with the booking, never as a message of its own, so it costs nothing extra. */
@@ -424,7 +434,7 @@ export class Agent {
       if (c.reminderSent || !['waiting', 'active', 'confirming', 'awaiting_slot'].includes(c.status)) return;
       const s = this.shipmentOf(c);
       c.reminderSent = true;
-      const ask = c.pending ? readBack(c.pending, s, c.lang, c.request) : this.prompt(c, s, this.now());
+      const ask = (c.pending && this.slotOver(c, c.pending)) || (c.pending ? readBack(c.pending, s, c.lang, c.request) : this.prompt(c, s, this.now()));
       this.post(c, 'agent', `${say('reminder', c.lang, vars(s))} ${ask}\n\n${say('stop_hint', c.lang)}`);
       addEvent(this.d.store, s, 'REMINDER_SENT', 'The only reminder', 'agent');
       this.save(c);
@@ -498,16 +508,22 @@ export class Agent {
   /** Called when a delayed write finally lands or is refused. */
   settle(c: Conversation, action: string, result: WriteResult) {
     return this.exclusive(c.id, async () => {
-      if (c.status !== 'syncing' || result.state === 'pending') return;
-      const s = this.shipmentOf(c);
+      if (result.state === 'pending' || c.status === 'opted_out') return;
+      const s = this.shipmentOf(c), waiting = c.status === 'syncing';
+      if (result.state === 'rejected' && result.code === 'SLOT_PASSED' && waiting) {
+        c.status = 'active'; this.post(c, 'agent', dateProblem('slot_passed', this.now(), c.lang)); this.save(c); return;
+      }
+      if (result.state === 'rejected' && !waiting) { addEvent(this.d.store, s, 'DELAYED_UPDATE_REFUSED', result.code, 'system'); return; }
       if (result.state === 'rejected') { this.post(c, 'agent', this.handoff(c, s, `TMS rejected the delayed update: ${result.code}`)[0]); this.save(c); return; }
       const outcome = ({ reattempt: 'reattempt', address: 'address_update', 'payment-mode': 'prepaid', rto: 'rto' } as Record<string, Outcome>)[action];
       if (outcome) c.outcome = outcome;
       const more = this.d.store.all('outbox').some((o) => o.shipmentKey === s.key && o.state === 'pending');
       if (more) { this.save(c); return; }
       c.resolvedAt ??= this.now().toISOString();
-      c.status = s.applied.rto ? 'closed' : s.applied.booking ? 'resolved' : 'awaiting_slot';
-      const text = s.applied.rto ? say('done_rto', c.lang, vars(s)) : say('already_done', c.lang, { what: this.summary(s, c.lang) }) + (c.status === 'awaiting_slot' ? ' ' + askWhen(this.now(), c.lang) : '');
+      // Someone who asked for a person meanwhile still hears that it is done, and keeps their place with the desk.
+      const settled = s.applied.rto ? 'closed' : s.applied.booking ? 'resolved' : 'awaiting_slot';
+      if (waiting) c.status = settled;
+      const text = s.applied.rto ? say('done_rto', c.lang, vars(s)) : say('already_done', c.lang, { what: this.summary(s, c.lang) }) + (settled === 'awaiting_slot' ? ' ' + askWhen(this.now(), c.lang) : '');
       this.post(c, 'agent', [text, action === 'reattempt' && this.doorLine(c, s)].filter(Boolean).join('\n\n'));
       this.save(c);
     });

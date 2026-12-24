@@ -18,12 +18,12 @@ export function oneSlip(a: string, b: string): boolean {
 
 const L = String.raw`(?<![\p{L}\p{M}\p{N}])`, R = String.raw`(?![\p{L}\p{M}\p{N}])`;
 /** fold, not norm: lower-casing a pattern would turn \S into \s. Latin and Hindi match whole words. Tamil glues suffixes onto words, so Tamil entries match as prefixes
- *  (and lose a final pulli, which disappears when a suffix is added). */
+ *  (and their final pulli is optional, because it disappears when a suffix is added). */
 export const rx = (latin: string, hindi = '', tamil = '') =>
-  new RegExp([latin && `${L}(?:${latin})${R}`, hindi && `${L}(?:${fold(hindi)})${R}`, tamil && `${L}(?:${fold(tamil).replace(/்(?=\||\)|$)/g, '')})`].filter(Boolean).join('|'), 'u');
+  new RegExp([latin && `${L}(?:${latin})${R}`, hindi && `${L}(?:${fold(hindi)})${R}`, tamil && `${L}(?:${fold(tamil).replace(/்(?=\||\)|$)/g, '்?')})`].filter(Boolean).join('|'), 'u');
 
 // ---------------------------------------------------------------- language
-const HINGLISH = rx(`haan|han|haa|ji|nahi|nahin|nai|hai|hain|tha|thi|kal|parso|parson|subah|shaam|sham|dopahar|raat|aaj|abhi|bhej|bhejo|bhejna|aao|aana|aa jao|ghar|pe|par|mein|mera|meri|mere|maine|main|mai|mujhe|hum|humko|tum|aap|kya|kyu|kyun|kyon|kab|kahan|kaun|kaise|kitna|kitne|karo|kardo|kar do|karna|karke|chahiye|chaiye|chahie|galat|sahi|theek|thik|bhai|bhaiya|yaar|paas|baad|pehle|wapas|dedo|do na|dunga|lunga|raha|rahe|rahi|bolo|batao|mat|aur|lekin|abhi|jaldi|paisa|paise|bakwas|bekaar|bekar|pagal|chutiya|chutiye|saale|kamine|baje|ka|ki|ke|ko|se|le lo|le jao|nahi|udya|sakali|dupari|sandhyakali|nako|pathva|ye|asli|tumko|aapko|kisne|maang[ea]?|maange|rupaye|ladk[ea]|hafte|karung[ai]|karenge|dungi|denge|lungi|hu|naye|gaye|gaya`);
+const HINGLISH = rx(`ruko|rukiye|haan|han|haa|ji|nahi|nahin|nai|hai|hain|tha|thi|kal|parso|parson|subah|shaam|sham|dopahar|raat|aaj|abhi|bhej|bhejo|bhejna|aao|aana|aa jao|ghar|pe|par|mein|mera|meri|mere|maine|main|mai|mujhe|hum|humko|tum|aap|kya|kyu|kyun|kyon|kab|kahan|kaun|kaise|kitna|kitne|karo|kardo|kar do|karna|karke|chahiye|chaiye|chahie|galat|sahi|theek|thik|bhai|bhaiya|yaar|paas|baad|pehle|wapas|dedo|do na|dunga|lunga|raha|rahe|rahi|bolo|batao|mat|aur|lekin|abhi|jaldi|paisa|paise|bakwas|bekaar|bekar|pagal|chutiya|chutiye|saale|kamine|baje|ka|ki|ke|ko|se|le lo|le jao|nahi|udya|sakali|dupari|sandhyakali|nako|pathva|ye|asli|tumko|aapko|kisne|maang[ea]?|maange|rupaye|ladk[ea]|hafte|karung[ai]|karenge|dungi|denge|lungi|hu|naye|gaye|gaya`);
 const TANGLISH = rx(`naalai\\w*|nalai\\w*|naalaikk?u|nalaikk?u|innaikk?u|inniki|kaalai\\w*|kalaila|maalai\\w*|saayangalam|sayangalam|sayanthiram|madhiyam|mathiyam|venum|vendum|vendam|venda|venaam|venam|aama|aamam|illa|illai|seri|sari|vaanga|vanga|anuppunga|panna|pannunga|enakku|naan|ippo|epdi|enna|mugavari|veetla|konjam|yaaru|neenga|pann?(?:ren|ringa)|panam|kaasu|katt?iten|katt?itten|eppo|appuram|iruk\\w*|kud(?:unga|uthidunga)`);
 export function detectLang(text: string, current: Lang): Lang {
   const t = norm(text);
@@ -84,8 +84,18 @@ const ASK_WHERE = rx(`where(?:'s| is)(?: \\S+){0,2} (?:order|parcel|package|deli
 const OFF_TOPIC = rx(`cricket|score|match|ipl|football|weather|news|movie|film|song|joke|recipe|homework|stock|share market|bitcoin|election|politics|(?:good|best|accha|achha|acha) (?:phone|mobile|laptop)|phone (?:batao|suggest)|recommend|horoscope|girlfriend|who won|kaun jeeta|capital of|write (?:a|me)|poem`, `मैच|क्रिकेट|स्कोर|मौसम|फिल्म|गाना|चुटकुला|समाचार|अच्छा (?:फोन|फ़ोन|मोबाइल)(?: \\S+)?`, `மேட்ச்|கிரிக்கெட்|ஸ்கோர்|வானிலை|படம்|பாட்டு|ஜோக்|நல்ல (?:போன்|ஃபோன்|மொபைல்)|செய்திகள்`);
 const THANKS = rx(`thanks?|thank you|thank u|thx|ty|tysm|dhanyawaa?d|shukriya|nandri|welcome|bye|good (?:morning|night|day)|hi|hello|hey|namaste|vanakkam`, `धन्यवाद|शुक्रिया|नमस्ते|थैंक यू`, `நன்றி|வணக்கம்`);
 
-const AFFIRM = rx(`yes|yess+|yeah|yea|yep|yup|ya|yah|y|ok|okay|okey|k|kk|okk+|correct|right|sure|confirm|confirmed|done|fine|perfect|great|good|absolutely|exactly|definitely|agreed?|go ahead|please do|proceed|sounds good|haan|haa+n?|han|ha|hn|ji|jee|sahi|theek|thik|tik|teek|bilkul|pakka|chalega|zaroor|kar do|kardo|aama|aamaa|aamam|ama|seri|sari|correct ah`, `हां|हा|जी|सही|ठीक|बिल्कुल|बिलकुल|पक्का|ओके|कर दो|कर दीजिए|चलेगा|जरूर|यस|कन्फर्म`, `ஆம்|ஆமா|சரி|ஓகே|ஓக்கே|உறுதி|கண்டிப்பா|எஸ்`);
+const AFFIRM = rx(`yes|yess+|yeah|yea|yep|yup|ya|yah|y|ok|okay|okey|k|kk|okk+|correct|right|sure|confirm|confirmed|done|fine|perfect|great|good|absolutely|exactly|definitely|agreed?|go ahead|please do|proceed|sounds good|(?:that|this|it) works|works for me|looks good|haan|haa+n?|han|ha|hn|ji|jee|sahi|theek|thik|tik|teek|bilkul|pakka|chalega|zaroor|kar do|kardo|aama|aamaa|aamam|ama|seri|sari|correct ah`, `हां|हा|जी|सही|ठीक|बिल्कुल|बिलकुल|पक्का|ओके|कर दो|कर दीजिए|चलेगा|जरूर|यस|कन्फर्म`, `ஆம்|ஆமா|சரி|ஓகே|ஓக்கே|உறுதி|கண்டிப்பா|எஸ்`);
 const NEGATE = rx(`no|nope|nah|na|not|wrong|incorrect|isn'?t|don'?t|dont|never|nahi|nahin|nai|nhi|galat|mat|illa|illai|thappu|thavaru|change|badlo|badal\\w*|edit`, `नहीं|नही|ना|गलत|मत|बदल\\S*`, `இல்லை|இல்ல|தவறு|தப்பு|மாற்ற|மாத்து`);
+const UNSAID = rx(`(?:never|didn'?t|did not|haven'?t|have not|don'?t|do not) (?:\\S+ )?(?:say|said|confirm\\w*|agree\\w*|book|schedule) ?(?:yes|ok|okay|it|that|this|to (?:it|that|this|any\\w*))?|(?:haan|han|ha|yes|ok) (?:to |toh )?(?:nahi|nahin|nhi) (?:bola|kaha|kiya)|(?:maine )?kab (?:haan|yes) (?:bola|kaha)`, `हां (?:तो )?नहीं (?:कहा|बोला|की)|कब हां (?:कहा|बोला)`, `(?:ஆம்|ஆமா|சரி)(?:னு| என்று)? சொல்ல(?:வில்லை|ல)`);
+const HOLD_ON = rx(`(?<!will |can |i'll |ll |to )wait|hold on|(?:one|1|a) (?:sec|second|min|minute|moment)|let me (?:check|think|ask|see|confirm)|ruko|rukiye|ruk jao|ruk ja|ek (?:min|minute|second|sec)|soch\\w* (?:ke|kar) \\S+|konjam iru\\w*|iru(?:nga)?`, `रुको|रुकिए|रुक जाओ|एक मिनट|सोच कर|सोचकर`, `இருங்க|பொறுங்க|ஒரு நிமிஷம்`);
+/** A condition, a delay or a doubt next to the yes. */
+const DOUBT = rx(`if|unless|later|afterwards|maybe|perhaps|might|probably|depends|not sure|unsure|(?:don'?t|do not|dont) know|no idea|will (?:confirm|check|tell|see|let you know|think)|(?:i'?ll|ill) (?:confirm|check|tell|see|let you know|think)|or no|baad (?:me|mein|m)|agar|shayad|pata nahi|pata nhi|dekhta\\w*|dekhte|dekhunga|bata(?:ta|ti|unga|ungi|te)|soch\\w*|apram|appuram|theriyal\\w*|theriyadhu`, `अगर|शायद|बाद में|पता नहीं|देखता|देखते|देखती|बताता|बताती|बताऊंगा|बताऊंगी|सोच\\S*`, `தெரியல|தெரியவில்லை|தெரியாது|அப்புறம்|பிறகு|பார்க்கலாம்|யோசி|ஒருவேளை|இருந்தால்`);
+/** Words that may surround a yes without changing it. More than one word beyond these, in a message that does not open with the yes, is not taken as one. */
+const AROUND = new Set(norm("i we you he she that this it its it's thats that's is are was am be all the a an details detail everything looks look please pls plz and so do did very much thanks thank you ty sir madam bhai bhaiya ji hai h hain he sab kuch address date time day slot delivery order parcel my your for me now just book send deliver bring come will be with to at on in of by both same also then well now works work it's kar do dena dijiye karo bhej bhejo aa jao jaldi jana le aao yeh ye wo woh bilkul ekdum है हैं यह सब कुछ भाई धन्यवाद शुक्रिया कर दो दीजिए भेज भेजो जल्दी डिलीवरी पता अभी நன்றி அனுப்புங்க அனுப்புங்கள் வாங்க வாருங்கள் எல்லாம் இது").split(/\s+/));
+const EVERY_YES = new RegExp(AFFIRM.source, 'gu');
+const OPENS = new RegExp(`^(?:please |pls |ok |oh |arre |are |bhai )*(?:${AFFIRM.source})`, 'u');
+/** "Why should I confirm?" asks; it does not agree. "Yes, when will it come?" starts with the yes and is one. */
+const ASKING = new RegExp(`^(?:but |and |so |par |lekin |लेकिन |पर )?(?:why|what|whats|what's|how|when|where|who|which|should|is|are|am|do|does|did|will|would|kya|kyu|kyun|kyon|kab|kaise|kaun|kisne|${norm('क्या|क्यों|कब|कैसे|कौन|किसने|ஏன்|என்ன|எப்படி|எப்போ|யார்')})(?![\\p{L}\\p{M}])(?! not| nahi| nhi| ${norm('नहीं')})`, 'u');
 /** Marathi "yes". Inside a Hindi sentence the same word means "are" or "be", so it counts only on its own. */
 const BARE_HO = /^(?:ho|hoy|हो|होय)$/u;
 const WANTS = rx(`(?:i |still |yes )?(?:want|need) (?:it|this|the|my|to receive)(?: \\S+)?|chahiye|chaiye|chahie|deliver|redeliver\\w*|re-?deliver\\w*|re-?attempt|re-?schedule|try again|bhej\\w*|send(?: it)?|bring(?: it)?|come|aa jao|aao|aa jaiye|venum|vendum|vaanga|anuppunga|dobara|phir se`, `चाहिए|चाहिये|भेज\\S*|आ जाइए|आ जाओ|आइए|दोबारा|डिलीवर\\S*`, `வேண்டும்|வேணும்|அனுப்ப|வாருங்கள்|வாங்க|கொண்டு வா|மீண்டும்`);
@@ -160,7 +170,7 @@ function findSlots(c: string, homeLate = false): Slot[] {
   return [h < 12 ? 'morning' : h < 16 ? 'afternoon' : 'evening'];
 }
 
-const LEADING_NO = new RegExp(`^(?:no|nope|nahi|nahin|nhi|${norm('नहीं|नही|இல்லை|இல்ல')})[\\s,.]+`, 'u');
+const LEADING_NO = new RegExp(`^(?:(?:no|nope|nahi|nahin|nhi|${norm('नहीं|नही|இல்லை|இல்ல')})[\\s,.]+)+`, 'u');
 interface When { date?: string; slot?: Slot; conflict: boolean; excluded: string[] }
 export function parseWhen(text: string, now: Date): When {
   // "day aftr tomorrow" must not be read as "tomorrow": the leftover word would still look like a clear answer.
@@ -275,7 +285,9 @@ export const cityFor = (pincode: string, fallback: string) => CITY.find(([r]) =>
 export interface Reading {
   lang: Lang; optOut: boolean; abuse: boolean; discount: boolean; notOrdered: boolean; cancel: boolean; keep: boolean;
   prepaid: boolean; noOnline: boolean; noCash: boolean; human: boolean; wrongPerson: boolean; already: boolean;
-  question: 'amount' | 'item' | 'who' | 'where' | null; offTopic: boolean; thanks: boolean; affirm: boolean; negate: boolean; wants: boolean;
+  question: 'amount' | 'item' | 'who' | 'where' | null; offTopic: boolean; thanks: boolean; affirm: boolean; negate: boolean;
+  /** Clear enough to act on. `affirm` only means a yes-word is there; a booking or a return needs this. */
+  agrees: boolean; doubt: boolean; wants: boolean;
   addressOk: boolean; noLandmark: boolean; date?: string; slot?: Slot; conflict: boolean; address: ParsedAddress | null;
   /** false when the rules found nothing to act on: the only case in which a model is asked. */
   understood: boolean;
@@ -291,8 +303,10 @@ export function read(text: string, ctx: ReadContext): Reading {
 
   const mentionsAddress = /\baddress\b|\bpata\b|\bpin ?code\b|mugavari/.test(t) || t.includes(norm('पता')) || t.includes(norm('पिन')) || t.includes(norm('முகவரி')) || t.includes(norm('பின்கோடு'));
   let address: ParsedAddress | null = null;
-  if (ctx.addressMode || ctx.expecting || mentionsAddress || (looksLikeAddress(text) && /\d{3}\s?\d{3}/.test(text))) {
-    const p = parseAddress(text, ctx.expecting);
+  // A tracking number is not a house number or a pincode.
+  const place = text.replace(/\b(?:dlv[a-z0-9]{5,}|[a-z]{2,6}\d{6,}\w*)/gi, ' ');
+  if (ctx.addressMode || ctx.expecting || mentionsAddress || (looksLikeAddress(place) && /\d{3}\s?\d{3}/.test(place))) {
+    const p = parseAddress(place, ctx.expecting);
     if (p.line1 || p.landmark || p.pincode || p.badPin) address = p;
   }
   // House numbers, "2nd Cross" and "Sector 21" must not be read as dates, so dates are looked for outside the address.
@@ -321,8 +335,11 @@ export function read(text: string, ctx: ReadContext): Reading {
   if (prepaid && ASAP.test(t) && !SLOT_RX.some(([r]) => r.test(t))) when = { ...when, date: undefined, slot: undefined };
   const positive = t.replace(/no (?:problem|issue|worries|prob)|koi (?:baat|dikkat|problem) nahi/g, ' yes ');
   const thumbs = /[👍✅👌🙏]/u.test(text);
-  const affirm = AFFIRM.test(positive) || thumbs || BARE_HO.test(lone);
-  const negate = NEGATE.test(positive) || /[👎❌]/u.test(text);
+  // The word "yes" is there, but it is not a yes: "I didn't say yes", "ok wait". A yes books a delivery, so doubt means asking again.
+  const unsaid = UNSAID.test(t), affirm = !unsaid && !HOLD_ON.test(t) && !ASKING.test(t) && (AFFIRM.test(positive) || thumbs || BARE_HO.test(lone));
+  const doubt = unsaid || HOLD_ON.test(t) || ASKING.test(t) || DOUBT.test(t), yesless = positive.replace(EVERY_YES, ' ').match(/[\p{L}\p{M}']+/gu) ?? [];
+  const agrees = affirm && !doubt && (thumbs || OPENS.test(positive) || yesless.filter((w) => !AROUND.has(w)).length <= 1);
+  const negate = !unsaid && NEGATE.test(positive) || /[👎❌]/u.test(text);
   const addressOk = !address?.line1 && mentionsAddress && affirm && !negate || /same address|address (?:is )?(?:correct|right|sahi|same)|wahi address/.test(t) && !/not (?:correct|right)|nahi/.test(t);
   const noLandmark = (ctx.addressMode && text.search(NO_LANDMARK) >= 0) || ctx.expecting === 'landmark' && !address?.landmark && !address?.line1 && (NEGATE.test(t) || /^(?:none|nothing|nil|skip|na)$/.test(t));
   const wants = WANTS.test(t) && !cancel;
@@ -333,7 +350,7 @@ export function read(text: string, ctx: ReadContext): Reading {
     || !!when.date || !!when.slot || !!address || addressOk || noLandmark || bare || wants;
   return {
     lang: detectLang(text, ctx.lang), optOut, abuse, discount, notOrdered, cancel, keep, prepaid, noOnline, noCash: noCash(t), human, wrongPerson, already, question, offTopic, thanks,
-    affirm, negate, wants, addressOk, noLandmark, date: when.date, slot: when.slot, conflict: when.conflict, address, understood,
+    affirm, negate, agrees, doubt, wants, addressOk, noLandmark, date: when.date, slot: when.slot, conflict: when.conflict, address, understood,
   };
 }
 const noCash = (t: string) => NO_CASH.test(t);

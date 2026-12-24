@@ -35,6 +35,7 @@ export const config = {
   quietHours: env.QUIET_HOURS || '',
   voiceRingSeconds: num('VOICE_RING_SECONDS', 45),
   anthropicKey: env.ANTHROPIC_API_KEY || '',
+  llmWaitMs: 8000,
   llmModel: env.LLM_MODEL || 'claude-opus-5-6',
   // Assumptions behind the rupee figure; replace them with invoice rates before quoting finance.
   // Every outbound message is counted, because replies inside the 24-hour window are billed since October 2026.
