@@ -59,6 +59,8 @@ export interface Conversation {
   visit?: { answer: 'yes' | 'no' | 'unsure' | null; asked: boolean };
   /** A standing request for the courier. It travels in the TMS note of the booking. */
   request?: Request;
+  /** What a cash customer will hand over, so the courier can bring the change. */
+  tender?: number;
   /** They were told how to ask for a day beyond the booking window; `wanted` is the day they named. */
   laterOffered?: boolean; wanted?: string;
   noCalls?: boolean; complaint?: boolean;

@@ -68,7 +68,7 @@ export function buildCity(scene, mats, place, { house, staged, walls: colours })
     }
     if (areaOf(p) > 0) p = p.reverse(); // walls must face outwards
     const away = Math.hypot(x, z), g = walls(p, h, f); add(far, 'facade', g, colour); add(far, 'plaster', flat(p, h), new THREE.Color(colour).lerp(new THREE.Color(0xd8d2c4), 0.7));
-    if (away < 480 && w > 5 && dz > 5 && Math.abs(areaOf(p)) / (w * dz) > 0.6) { far.tube('plain', 0x222427, 0.75, 0.78, 1.4, x + w * 0.12, h + 1.1, z, 9); if (rnd() < 0.7) far.box('plaster', colour, 2.6, 2.3, 2.6, x - w * 0.12, h, z + dz * 0.12); }
+    if (away < 480 && w > 5 && dz > 5 && Math.abs(areaOf(p)) / (w * dz) > 0.6) { far.tube('plain', 0x3b3f45, 0.75, 0.78, 1.4, x + w * 0.12, h + 1.1, z, 9); if (rnd() < 0.7) far.box('plaster', colour, 2.6, 2.3, 2.6, x - w * 0.12, h, z + dz * 0.12); }
   }
   detail.build(scene, { cell: 80 }); far.build(scene, { cell: 240 }); b.build(scene, { cell: 1e6, shadow: false });
 

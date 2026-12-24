@@ -41,6 +41,26 @@ function surface(shade, { size = 256, cells = 4, octaves = 5, after } = {}) {
   return t;
 }
 
+// Real walls and roads are never one clean colour. This adds, by position in the world: grime where a wall meets the ground,
+// rain streaks, sun-bleached and damp patches, and on the road the darker tracks of wheels and old repairs.
+const NOISE = `float wHash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float wNoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(wHash(i), wHash(i + vec2(1, 0)), f.x), mix(wHash(i + vec2(0, 1)), wHash(i + vec2(1, 1)), f.x), f.y); }`;
+const WEAR = {
+  wall: `float up = clamp(vUp.y, 0.0, 1.0), side = 1.0 - up; vec2 w = vec2(vAt.x + vAt.z, vAt.y);
+    float grime = exp(-max(vAt.y, 0.0) * 1.5) * side, streak = smoothstep(0.55, 0.95, wNoise(vec2(w.x * 2.6, w.y * 0.16))) * side, patch_ = wNoise(vAt.xz * 0.21 + vAt.y * 0.33);
+    diffuseColor.rgb *= mix(vec3(1.0), vec3(0.56, 0.49, 0.41), grime * (0.55 + 0.45 * wNoise(w * 3.0))) * (1.0 - streak * 0.13) * (0.9 + patch_ * 0.17);`,
+  road: `float lane = abs(vAt.z), mark = exp(-pow((lane - 1.35) * 2.6, 2.0)) + exp(-pow((lane - 2.85) * 2.6, 2.0)), old = smoothstep(0.62, 0.68, wNoise(vAt.xz * vec2(0.16, 0.34)));
+    diffuseColor.rgb *= (1.0 - 0.17 * mark * step(lane, 4.3)) * (1.0 - 0.2 * old) * (0.84 + 0.28 * wNoise(vAt.xz * 0.7)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.42, 0.36, 0.28), smoothstep(3.4, 4.25, lane) * step(lane, 4.3) * 0.34 * wNoise(vAt.xz * 1.7));`,
+  ground: `diffuseColor.rgb *= 0.8 + 0.3 * wNoise(vAt.xz * 0.9) * wNoise(vAt.xz * 0.13 + 7.0) + 0.08;`,
+};
+function worn(m, kind) {
+  m.onBeforeCompile = (s) => {
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vAt, vUp;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvAt = (modelMatrix * vec4(position, 1.0)).xyz; vUp = normal;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vAt, vUp;\n${NOISE}`).replace('#include <color_fragment>', `#include <color_fragment>\n{ ${WEAR[kind]} }`);
+  };
+  m.customProgramCacheKey = () => kind; return m;
+}
+
 export function materials() {
   const plaster = surface((n, s) => 0.86 + n * 0.17 + (s - 0.5) * 0.04, { cells: 5 });
   const asphalt = surface((n, s) => 0.72 + n * 0.26 + (s - 0.5) * 0.22, { cells: 6 });
@@ -77,10 +97,10 @@ export function materials() {
   const matte = (o) => new THREE.MeshLambertMaterial({ vertexColors: true, ...o });
   const std = (o) => new THREE.MeshStandardMaterial({ vertexColors: true, ...o });
   return {
-    plaster: matte({ map: plaster }),
-    asphalt: matte({ map: asphalt }),
-    facade: matte({ map: facade(false), emissive: 0xffffff, emissiveMap: facade(true), emissiveIntensity: 0 }),
-    paver: matte({ map: paver }),
+    plaster: worn(matte({ map: plaster, bumpMap: plaster, bumpScale: 1.6 }), 'wall'),
+    asphalt: worn(matte({ map: asphalt, bumpMap: asphalt, bumpScale: 2.2 }), 'road'),
+    facade: worn(matte({ map: facade(false), emissive: 0xffffff, emissiveMap: facade(true), emissiveIntensity: 0 }), 'wall'),
+    paver: worn(matte({ map: paver, bumpMap: paver, bumpScale: 3 }), 'ground'),
     plain: matte({}),
     metal: std({ roughness: 0.36, metalness: 0.75 }),
     paint: std({ roughness: 0.28, metalness: 0.15 }),

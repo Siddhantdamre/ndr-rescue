@@ -4,6 +4,8 @@ import { readFile } from 'node:fs/promises';
 import { promisify } from 'node:util';
 import { brotliCompress, constants as zlib } from 'node:zlib';
 import express, { type NextFunction, type Request, type Response } from 'express';
+import { changeFor } from './change.ts';
+import { findPlaces } from './places.ts';
 import { config } from './config.ts';
 import { bookableSlots } from './dates.ts';
 import { doorWord, showWord } from './doorword.ts';
@@ -40,10 +42,10 @@ export function createApp(svc: Service) {
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
   app.use(express.json({ limit: '32kb' }));
-  // Only the desk page and its map worker (which follows its own policy, not the page's) may load map tiles, and only from the tile host.
-  const TILES = 'https://tiles.openfreemap.org', csp = (map: boolean) => `default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:${map ? ` blob: ${TILES}; connect-src 'self' ${TILES}; worker-src 'self' blob:` : ''}; frame-ancestors 'self'; base-uri 'none'`;
+  // Only the desk, the world map and their map worker (which follows its own policy, not the page's) may load map tiles, and only from the tile hosts.
+  const TILES = 'https://tiles.openfreemap.org', HEIGHTS = 'https://s3.amazonaws.com/elevation-tiles-prod/ https://tiles.maps.eox.at', csp = (map: boolean) => `default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:${map ? ` blob: ${TILES} ${HEIGHTS}; connect-src 'self' ${TILES} ${HEIGHTS}; worker-src 'self' blob:` : ''}; frame-ancestors 'self'; base-uri 'none'`;
   app.use((_req, res, next) => {
-    res.set({ 'content-security-policy': csp(/^\/(ops\/?|vendor\/maplibre-gl-worker\.mjs)$/.test(_req.path)), 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'permissions-policy': 'camera=(), geolocation=(), microphone=(self)' });
+    res.set({ 'content-security-policy': csp(/^\/(ops\/?|earth(?:\.html)?|vendor\/maplibre-gl-worker\.mjs)$/.test(_req.path)), 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'permissions-policy': 'camera=(), geolocation=(), microphone=(self)' });
     if (_req.secure) res.set('strict-transport-security', 'max-age=15552000');
     next();
   });
@@ -90,7 +92,7 @@ export function createApp(svc: Service) {
   const wordFor = (c: Conversation, lang: Conversation['lang']) => { const w = c.status === 'opted_out' ? null : doorWord(svc.agent.shipmentOf(c)); return w && showWord(w, lang); };
   app.get('/api/chat/:token', (req, res) => {
     const c = byToken(req);
-    res.json({ brand: c.brand, lang: c.lang, voice: c.voice, optedOut: c.status === 'opted_out', withDesk: c.status === 'human', status: c.status, outcome: c.outcome, booking: svc.agent.shipmentOf(c).applied.booking ?? null, doorWord: wordFor(c, c.lang), disputed: c.account?.verdict === 'disputes' || c.visit?.answer === 'no', choices: svc.agent.choices(c), order: (({ awb, item, codAmount, paymentMode }) => ({ awb, item, amount: codAmount, cod: paymentMode === 'COD' }))(svc.agent.shipmentOf(c)), messages: c.messages });
+    res.json({ brand: c.brand, lang: c.lang, voice: c.voice, optedOut: c.status === 'opted_out', withDesk: c.status === 'human', status: c.status, outcome: c.outcome, booking: svc.agent.shipmentOf(c).applied.booking ?? null, doorWord: wordFor(c, c.lang), change: changeFor(svc.agent.shipmentOf(c), c), disputed: c.account?.verdict === 'disputes' || c.visit?.answer === 'no', choices: svc.agent.choices(c), order: (({ awb, item, codAmount, paymentMode }) => ({ awb, item, amount: codAmount, cod: paymentMode === 'COD' }))(svc.agent.shipmentOf(c)), messages: c.messages });
   });
   // Counted per chat, because thousands of customers on one mobile network can share an address.
   const perChat = (req: Request) => byToken(req).id;
@@ -151,7 +153,7 @@ export function createApp(svc: Service) {
   ops.get('/conversations/:id', (req, res) => {
     const c = conv(req), s = svc.agent.shipmentOf(c);
     const { token, ...rest } = c;
-    res.json({ ...rest, chatUrl: `/c/${token}`, costInr: inr(c), doorWord: wordFor(c, 'en'), slots: bookableSlots(new Date()), pendingWrites: svc.store.all('outbox').filter((o) => o.shipmentKey === s.key && o.state === 'pending').length,
+    res.json({ ...rest, chatUrl: `/c/${token}`, costInr: inr(c), doorWord: wordFor(c, 'en'), change: changeFor(s, c), slots: bookableSlots(new Date()), pendingWrites: svc.store.all('outbox').filter((o) => o.shipmentKey === s.key && o.state === 'pending').length,
       shipment: { awb: s.awb, name: s.customer.name, phone: '••••••' + s.customer.phoneLast4, item: s.item, amount: s.codAmount, paymentMode: s.paymentMode, address: s.address, remark: s.remark, attemptNo: s.attemptNo, attemptedAt: s.attemptedAt, applied: s.applied, timeline: s.timeline } });
   });
   /** What the TMS says right now, next to what we believe. The first thing to open when a reschedule is disputed. */
@@ -215,6 +217,12 @@ export function createApp(svc: Service) {
     res.json({ ok: true });
   });
   app.use('/api/ops', ops);
+  // ---- place search for the world map
+  app.get('/api/places', throttle(40, 60), async (req, res) => {
+    const q = str(req.query.q, 'q', 120);
+    try { res.set('cache-control', 'public, max-age=86400').json({ places: await findPlaces(q) }); } catch (e) { log('places.failed', { message: (e as Error).message }); res.set('cache-control', 'no-store').status(502).json({ error: 'Search isn’t answering. You can still type coordinates, like 28.61, 77.21.' }); }
+  });
+
   app.use('/api', () => { throw new HttpError(404, 'Not found'); });
 
   // ---- browser libraries, served from node_modules so the page needs no CDN and no build step

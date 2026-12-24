@@ -7,7 +7,9 @@ import { buildCity } from './city.js';
 
 export const PLACES = { hub: -55.1, desk: -17.1, home: 34 };
 const WALLS = [0xe9c9a0, 0xd98f73, 0x9fc4bd, 0xf0dfb8, 0xc7d3b0, 0xe3b7ad, 0xa9bdd0, 0xe8e2d4, 0xd9ab5f];
-const TRIM = 0xf1ece0, CONCRETE = 0xb9b4a8, WOOD = 0x6d452c, DARK = 0x2a2d2e;
+// Curtains behind the panes, and panes that each catch the sky a little differently.
+const GLASS = [0xffffff, 0xd8e4ea, 0xb7c8d1, 0xe8dcc8], CLOTH = [0xb5533c, 0xe7dcc3, 0x47707a, 0xd9b45b, 0x8d9a6f, 0xcfc6bb];
+const TRIM = 0xf1ece0, CONCRETE = 0xb9b4a8, WOOD = 0x6d452c, DARK = 0x3d4143;
 
 /** One apartment block. `face` is +1 when the front looks south, -1 when it looks north. */
 function house(b, x, front, w, d, floors, wall, face, { balconies = true, clear } = {}) {
@@ -29,13 +31,14 @@ function house(b, x, front, w, d, floors, wall, face, { balconies = true, clear 
   }
   // Rooftop: the black water tank on every Indian terrace, a stair head, a dish.
   const tx = x + rnd(-w / 4, w / 4); b.box('plaster', wall, 2.6, 2.3, 2.6, tx, h, cz - face * d * 0.18);
-  b.tube('plain', 0x222427, 0.75, 0.78, 1.3, tx, h + 3.1, cz - face * d * 0.18, 20); b.tube('plain', 0x222427, 0.28, 0.72, 0.28, tx, h + 3.88, cz - face * d * 0.18, 20);
+  b.tube('plain', 0x3b3f45, 0.75, 0.78, 1.3, tx, h + 3.1, cz - face * d * 0.18, 20); b.tube('plain', 0x3b3f45, 0.28, 0.72, 0.28, tx, h + 3.88, cz - face * d * 0.18, 20);
   if (rnd() < 0.7) b.add('plain', new THREE.SphereGeometry(0.45, 16, 8, 0, 6.283, 0, 0.9), 0xcfd2d2, x - w / 3, h + 1.2, at(-1.2), face * 0.9);
   for (let i = 0; i < 7; i++) if (rnd() < 0.8) b.box('plain', pick([0xd8574a, 0xf2efe6, 0x3f7fae, 0xe9b949, 0x7f9c62]), 0.55, 0.8, 0.02, x - w * 0.35 + i * 0.66, h + 1.05, at(-2.2));
 }
 function windowAt(b, x, y, z, face, w, h, lit) {
   b.box('plain', TRIM, w + 0.2, h + 0.2, 0.1, x, y - 0.1, z + face * 0.03);
-  b.box(lit ? 'lit' : 'glass', 0xffffff, w, h, 0.03, x, y, z + face * 0.09);
+  b.box(lit ? 'lit' : 'glass', pick(GLASS), w, h, 0.03, x, y, z + face * 0.09);
+  if (rnd() < 0.6) { const c = pick(CLOTH), side = rnd() < 0.5 ? -1 : 1; b.box('plain', c, w * rnd(0.2, 0.45), h - 0.08, 0.02, x + side * w * 0.3, y + 0.04, z + face * 0.1); }
   b.box('plain', 0x57483b, 0.05, h, 0.05, x, y, z + face * 0.11); b.box('plain', 0x57483b, w, 0.05, 0.05, x, y + h * 0.66, z + face * 0.11);
   b.box('plaster', TRIM, w + 0.5, 0.09, 0.55, x, y + h + 0.16, z + face * 0.27);
   for (let i = 0; i < 7; i++) b.box('metal', 0x3d4143, 0.018, h, 0.018, x - w / 2 + (w * (i + 0.5)) / 7, y, z + face * 0.17);

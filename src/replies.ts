@@ -91,6 +91,9 @@ export const TEXT = {
   request_family: { en: 'someone else at home will receive it', hinglish: 'ghar par koi aur le lega', hi: 'घर पर कोई और ले लेगा', ta: 'வீட்டில் வேறு ஒருவர் வாங்கிக்கொள்வார்' },
   request_call_first: { en: 'call before coming', hinglish: 'aane se pehle call karein', hi: 'आने से पहले कॉल करें', ta: 'வருவதற்கு முன் அழைக்கவும்' },
   request_cash: { en: 'Please keep ₹{amount} ready with them.', hinglish: 'Unke paas ₹{amount} ready rakhiye.', hi: 'उनके पास ₹{amount} तैयार रखिए।', ta: 'அவர்களிடம் ₹{amount} தயாராக வைத்திருங்கள்.' },
+  change_hint: { en: '💵 ₹{amount} in cash. No exact change? Add “500 note” and we will ask the courier to bring change.', hinglish: '💵 ₹{amount} cash. Chhutta nahi hai? “500 ka note” likhiye, hum courier ko chhutta laane ko kahenge.', hi: '💵 ₹{amount} नकद। छुट्टा नहीं है? “500 का नोट” लिखिए, हम कूरियर से छुट्टा लाने को कहेंगे।', ta: '💵 ₹{amount} ரொக்கம். சில்லறை இல்லையா? “500 ரூபாய் நோட்டு” என்று சேர்த்து அனுப்புங்கள், சில்லறை கொண்டு வரும்படி கூரியரிடம் சொல்வோம்.' },
+  change_plan: { en: '💵 You pay ₹{amount} with ₹{pay}. We will ask the courier to bring ₹{back} change.', hinglish: '💵 Aap ₹{amount} ke liye ₹{pay} denge. Hum courier ko ₹{back} chhutta laane ko kahenge.', hi: '💵 आप ₹{amount} के लिए ₹{pay} देंगे। हम कूरियर से ₹{back} छुट्टा लाने को कहेंगे।', ta: '💵 ₹{amount}-க்கு நீங்கள் ₹{pay} கொடுப்பீர்கள். ₹{back} சில்லறை கொண்டு வரும்படி கூரியரிடம் சொல்வோம்.' },
+  change_done: { en: '💵 Keep ₹{pay} ready. The courier has been asked to bring ₹{back} change.', hinglish: '💵 ₹{pay} ready rakhiye. Courier ko ₹{back} chhutta laane ko keh diya hai.', hi: '💵 ₹{pay} तैयार रखिए। कूरियर से ₹{back} छुट्टा लाने को कह दिया है।', ta: '💵 ₹{pay} தயாராக வைத்திருங்கள். ₹{back} சில்லறை கொண்டு வரும்படி கூரியரிடம் சொல்லியிருக்கிறோம்.' },
   answer_trust: { en: 'This is an automated message from Dellivery, the courier for your {brand} order {awb}. Your number came with the order. Never share an OTP, PIN or card number in this chat.', hinglish: 'Ye Dellivery ka automated message hai, jo aapke {brand} order {awb} ka courier hai. Aapka number order ke saath mila hai. Is chat mein OTP, PIN ya card number kabhi share na karein.', hi: 'यह Dellivery का ऑटोमेटेड मैसेज है, जो आपके {brand} ऑर्डर {awb} का कूरियर है। आपका नंबर ऑर्डर के साथ मिला है। इस चैट में OTP, PIN या कार्ड नंबर कभी साझा न करें।', ta: 'இது Dellivery-இன் தானியங்கி செய்தி. Dellivery உங்கள் {brand} ஆர்டர் {awb}-இன் கூரியர். உங்கள் எண் ஆர்டருடன் கிடைத்தது. OTP, PIN அல்லது கார்டு எண்ணை இந்த சாட்டில் பகிர வேண்டாம்.' },
   answer_time: { en: 'I can book a part of the day, not an exact time.', hinglish: 'Main din ka hissa book kar sakta hoon, exact time nahi.', hi: 'मैं दिन का हिस्सा बुक कर सकता हूँ, सटीक समय नहीं।', ta: 'நாளின் ஒரு பகுதியை மட்டுமே பதிவு செய்ய முடியும், சரியான நேரத்தை அல்ல.' },
   answer_open_box: { en: 'I cannot confirm whether the box can be opened before you pay. {brand} decides that.', hinglish: 'Payment se pehle box khol sakte hain ya nahi, ye main confirm nahi kar sakta. Ye {brand} tay karta hai.', hi: 'भुगतान से पहले डिब्बा खोल सकते हैं या नहीं, यह मैं पक्का नहीं बता सकता। यह {brand} तय करता है।', ta: 'பணம் செலுத்தும் முன் பெட்டியைத் திறக்கலாமா என்று என்னால் உறுதி சொல்ல முடியாது. அதை {brand} முடிவு செய்யும்.' },
@@ -109,7 +112,7 @@ export function opening(s: Shipment, lang: Lang, tone: 'warm' | 'formal', langKn
   const v = vars(s);
   return [say(tone === 'warm' ? 'greeting_warm' : 'greeting_formal', lang, v), `${say(`open_${s.reason as Reason}`, lang, v)} ${say('your_side', lang)}`, langKnown ? '' : say('language_hint', lang), say('stop_hint', lang)].filter(Boolean).join('\n\n');
 }
-export function readBack(p: Pending, s: Shipment, lang: Lang, request?: Request): string {
+export function readBack(p: Pending, s: Shipment, lang: Lang, request?: Request, money = ''): string {
   const v = vars(s);
   if (p.rto) return say(p.rto.reason === 'not_ordered' ? 'confirm_not_ordered' : 'confirm_rto', lang, v);
   return [say('confirm_head', lang),
@@ -117,6 +120,7 @@ export function readBack(p: Pending, s: Shipment, lang: Lang, request?: Request)
     p.prepaid && say('confirm_prepaid', lang, v),
     p.booking && say('confirm_booking', lang, { when: showBooking(p.booking, lang) }),
     p.booking && request && say('confirm_request', lang, { request: say(`request_${request}`, lang) }) + (request !== 'call_first' && s.paymentMode === 'COD' && !p.prepaid && !s.applied.prepaid ? '. ' + say('request_cash', lang, v) : ''),
+    p.booking && !p.prepaid && money,
     say('confirm_tail', lang)].filter(Boolean).join('\n');
 }
 const NEAR: Record<Lang, [string, string]> = { en: ['today', 'tomorrow'], hinglish: ['aaj', 'kal'], hi: ['आज', 'कल'], ta: ['இன்று', 'நாளை'] };

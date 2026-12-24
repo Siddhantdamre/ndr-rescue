@@ -1,3 +1,4 @@
+import { mayNeedChange } from './change.ts';
 import { bookableDates, bookableSlots, SLOT_NAMES } from './dates.ts';
 import { dayName, say } from './replies.ts';
 import type { Conversation, Lang, Shipment } from './types.ts';
@@ -7,8 +8,9 @@ import type { Conversation, Lang, Shipment } from './types.ts';
  * button can never do something the conversation could not. tests/situations.test.ts taps through all of them.
  */
 export interface Choice { label: string; text: string }
-const W: Record<'yes' | 'change' | 'online' | 'again' | 'back' | 'keep' | 'later' | 'came' | 'none' | 'unsure' | 'same' | 'person' | 'noLandmark', Record<Lang, string>> = {
+const W: Record<'yes' | 'change' | 'online' | 'again' | 'back' | 'keep' | 'later' | 'came' | 'none' | 'unsure' | 'same' | 'person' | 'noLandmark' | 'note', Record<Lang, string>> = {
   yes: { en: 'Yes', hinglish: 'Haan', hi: 'हाँ', ta: 'ஆம்' },
+  note: { en: 'Yes, 500 note', hinglish: 'Haan, 500 ka note', hi: 'हाँ, 500 का नोट', ta: 'ஆம், 500 ரூபாய் நோட்டு' },
   change: { en: 'Change', hinglish: 'Badalna hai', hi: 'बदलना है', ta: 'மாற்ற வேண்டும்' },
   keep: { en: 'No, deliver it', hinglish: 'Nahi, deliver karo', hi: 'नहीं, डिलीवर करो', ta: 'இல்லை, கொண்டு வாங்க' },
   online: { en: 'Pay online', hinglish: 'Online pay karunga', hi: 'ऑनलाइन भुगतान', ta: 'ஆன்லைனில் செலுத்துகிறேன்' },
@@ -29,7 +31,7 @@ export function choices(c: Conversation, s: Shipment, now: Date, needsAddress: b
 function open(c: Conversation, s: Shipment, now: Date, needsAddress: boolean): Choice[] {
   const l = c.lang, w = (k: keyof typeof W, text = W[k][l]): Choice => ({ label: W[k][l], text });
   if (['opted_out', 'human', 'needs_human', 'syncing'].includes(c.status) || c.messages.at(-1)?.from === 'customer') return [];
-  if (c.pending) return c.pending.rto ? [w('yes'), w('keep')] : [w('yes'), w('change')];
+  if (c.pending) return c.pending.rto ? [w('yes'), w('keep')] : [w('yes'), ...(c.pending.booking && mayNeedChange(s, c) ? [w('note')] : []), w('change')];
   if (c.visit?.asked && c.visit.answer === null && ['resolved', 'closed'].includes(c.status)) return [w('came', '1'), w('none', '2'), w('unsure', '3')];
   if (['resolved', 'closed'].includes(c.status)) return [];
   const d = c.draft;

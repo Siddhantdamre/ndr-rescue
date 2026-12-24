@@ -5,9 +5,9 @@ import * as THREE from '/vendor/three.module.js';
 const KEYS = [
   [-0.3, 0x0a1226, 0x1c2742, 0x8fa8e0, 0.3, 0.3],
   [-0.05, 0x2a3a63, 0xc58a78, 0xffb48a, 0.45, 0.42],
-  [0.1, 0x5a80ae, 0xf0c49c, 0xffcb9c, 2.3, 0.8],
-  [0.35, 0x4d8cc9, 0xf0dcc0, 0xffe4c2, 3.3, 1.0],
-  [0.8, 0x3f86cf, 0xd3e4ec, 0xfff3df, 3.9, 1.0],
+  [0.1, 0x4f78ad, 0xf4b988, 0xffb878, 3.1, 0.8],
+  [0.35, 0x3f82c8, 0xeed4b0, 0xffd9a8, 4.5, 0.9],
+  [0.8, 0x3a80cc, 0xc9deea, 0xffeed2, 4.9, 0.95],
 ].map(([h, ...c]) => ({ h, top: new THREE.Color(c[0]), low: new THREE.Color(c[1]), sun: new THREE.Color(c[2]), power: c[3], fill: c[4] }));
 
 export function daylight(scene, renderer, mats, mapSize) {
@@ -21,16 +21,16 @@ export function daylight(scene, renderer, mats, mapSize) {
       float fbm(vec2 p){ float s = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { s += a * noise(p); p = p * 2.1 + 3.7; a *= 0.5; } return s; }
       void main(){
         vec3 d = normalize(v); float h = max(d.y, 0.0), near = max(dot(d, dir), 0.0);
-        vec3 c = mix(low, top, pow(smoothstep(0.0, 0.6, h), 0.85));
+        vec3 c = mix(low, top, pow(smoothstep(0.0, 0.34, h), 0.7));
         c += glow * (pow(near, 6.0) * 0.16 + pow(near, 60.0) * 0.4 + smoothstep(0.9994, 0.9998, near) * 6.0);
-        if (d.y > 0.02) { float m = smoothstep(0.5, 0.82, fbm(d.xz / (d.y + 0.16) * 1.3 + clock * 0.004)); c = mix(c, mix(low, vec3(1.0), 0.45) + glow * near * 0.25, m * 0.6 * smoothstep(0.02, 0.25, d.y)); }
+        if (d.y > 0.02) { float m = smoothstep(0.5, 0.74, fbm(d.xz / (d.y + 0.16) * 1.3 + clock * 0.004)); c = mix(c, mix(low, vec3(1.0), 0.62) + glow * near * 0.3, m * 0.72 * smoothstep(0.02, 0.25, d.y)); }
         gl_FragColor = vec4(mix(c, vec3(dot(c, vec3(0.3, 0.5, 0.2))) * vec3(1.04, 1.0, 0.95), grey), 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }` }));
   dome.frustumCulled = false; dome.renderOrder = -1; scene.add(dome);
 
-  const sun = new THREE.DirectionalLight(0xffffff, 3), fill = new THREE.HemisphereLight(0xffffff, 0x9a8468, 0.5);
+  const sun = new THREE.DirectionalLight(0xffffff, 3), fill = new THREE.HemisphereLight(0xffffff, 0x8d7358, 0.5);
   sun.castShadow = true; sun.shadow.mapSize.set(mapSize, mapSize); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.05; sun.shadow.camera.far = 260; scene.add(sun, sun.target, fill);
   scene.fog = new THREE.Fog(0xffffff, 70, 330);
 

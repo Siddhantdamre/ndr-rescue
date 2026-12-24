@@ -7,36 +7,58 @@ async function req(path = '', body) {
   const r = await fetch(api + path, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {});
   const d = await r.json().catch(() => ({ error: body ? 'We are back in a minute. Your message was not sent.' : 'Opening your chat. This can take a minute.' })); if (!r.ok) throw Object.assign(new Error(d.error), { status: r.status }); return d;
 }
+let seen = 0;
+const LOCALE = { en: 'en-IN', hinglish: 'en-IN', hi: 'hi-IN', ta: 'ta-IN' }, FACT = /^(\p{Extended_Pictographic}\ufe0f?)\s*(.+)$/u;
+/** The same words WhatsApp would show, laid out: lines that start with a picture become rows of facts, and links can be tapped. */
+function body(m) {
+  if (m.from === 'customer') return [m.text];
+  const out = []; let facts = null;
+  const words = (t) => t.split(/(https:\/\/\S+)/).filter(Boolean).map((x) => { if (!/^https:/.test(x)) return x; const a = el('a', '', x); a.href = x; a.target = '_blank'; a.rel = 'noopener noreferrer'; return a; });
+  for (const line of m.text.split('\n')) {
+    const f = FACT.exec(line);
+    if (f) { if (!facts) out.push(facts = el('div', 'facts')); const row = el('div'), t = el('p'); t.append(...words(f[2])); row.append(el('span', '', f[1]), t); facts.append(row); }
+    else if (line.trim()) { facts = null; const p = el('p'); p.append(...words(line)); out.push(p); }
+  }
+  return out;
+}
 function draw(extra) {
   const key = JSON.stringify([state.messages.length, state.optedOut, extra]); if (key === shown) return; shown = key;
   const log = $('log'); log.replaceChildren();
+  let day = '';
   for (const m of state.messages) {
+    const on = new Date(m.at).toDateString(); if (on !== day) { day = on; log.append(el('div', 'day', new Date(m.at).toLocaleDateString(LOCALE[state.lang], { weekday: 'long', day: 'numeric', month: 'long' }))); }
     const b = el('div', 'm' + (m.from === 'customer' ? ' me' : ''));
     if (m.from === 'human') b.append(el('div', 'who', 'Support team'));
-    b.append(m.text, el('time', '', (m.via === 'voice' ? 'voice · ' : '') + new Date(m.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))); log.append(b);
+    b.append(...body(m), el('time', '', (m.via === 'voice' ? 'voice · ' : '') + new Date(m.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))); log.append(b);
   }
-  if (extra) { log.append(el('div', 'm me', extra), el('div', 'm typing', 'typing…')); }
+  if (log.lastElementChild && state.messages.length > seen && seen) log.lastElementChild.classList.add('new'); seen = state.messages.length;
+  if (extra) { const t = el('div', 'm typing'); t.setAttribute('aria-label', 'typing'); t.append(el('i'), el('i'), el('i')); log.append(el('div', 'm me new', extra), t); }
   if (state.optedOut) log.append(el('div', 'note', OUT[state.lang]));
   log.scrollTop = log.scrollHeight;
 }
 /** One-tap replies for the open question. The server decides which ones make sense and reads a tap like typed text. */
 function drawQuick() {
   const list = sending || !state.choices ? [] : state.choices, key = JSON.stringify([state.messages.length, list]); if ($('quick').dataset.key === key) return; $('quick').dataset.key = key;
-  $('quick').replaceChildren(...list.map((x) => { const b = el('button', '', x.label); b.type = 'button'; b.lang = state.lang === 'hinglish' ? 'hi-Latn' : state.lang; b.onclick = () => { if (!sending) send(x.text); }; return b; })); $('quick').hidden = !list.length;
+  $('quick').replaceChildren(...list.map((x, i) => { const b = el('button', i === 0 && state.status === 'confirming' ? 'yes' : '', x.label); b.type = 'button'; b.lang = state.lang === 'hinglish' ? 'hi-Latn' : state.lang; b.onclick = () => { if (!sending) send(x.text); }; return b; })); $('quick').hidden = !list.length;
   $('log').scrollTop = $('log').scrollHeight;
 }
 function drawOrder() {
-  const o = state.order, box = $('order'), key = JSON.stringify([o, state.booking, state.doorWord, state.lang]); if (box.dataset.key === key) return; box.dataset.key = key; box.hidden = false;
-  const what = el('div'); what.append(el('b', '', o.item), el('small', '', `${o.awb} · ₹${o.amount}${' ' + CARD[state.lang][o.cod ? 'cod' : 'paid']}`)); box.replaceChildren(what);
-  if (state.booking) { const w = el('div', 'when'); w.append(el('small', '', CARD[state.lang].coming), el('b', '', new Date(state.booking.date).toLocaleDateString({ hi: 'hi-IN', ta: 'ta-IN' }[state.lang] ?? 'en-IN', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }) + ', ' + (CARD[state.lang][state.booking.slot] ?? state.booking.slot))); box.append(w); }
-  // The word the courier must say first. It stays in view, because it is needed at the door and not in the chat.
-  if (state.booking && state.doorWord) { const d = el('div', 'door'); d.append(el('small', '', CARD[state.lang].door), el('b', '', state.doorWord)); box.append(d); }
+  const o = state.order, box = $('order'), key = JSON.stringify([o, state.booking, state.doorWord, state.change, state.lang]); if (box.dataset.key === key) return; box.dataset.key = key; box.hidden = false;
+  const w = CARD[state.lang], what = el('div', 'what'), left = el('div'), sum = el('div', 'sum'), line = (cls, k, v) => { const d = el('div', cls); d.append(el('small', '', k), el('b', '', v)); return d; };
+  left.append(el('b', '', o.item), el('small', '', o.awb)); sum.append(el('b', '', '₹' + o.amount), el('small', '', w[o.cod ? 'cod' : 'paid'])); what.append(left, sum); box.replaceChildren(what);
+  if (!state.booking) return;
+  // The ticket: everything somebody needs at the door, kept in view while the chat scrolls.
+  const d = new Date(state.booking.date), part = (x) => d.toLocaleDateString(LOCALE[state.lang], { ...x, timeZone: 'UTC' }), t = el('div', 'ticket'), cal = el('div', 'cal'), lines = el('div', 'lines');
+  cal.append(el('small', '', part({ weekday: 'short' })), el('b', '', String(d.getUTCDate())), el('small', '', part({ month: 'short' }))); lines.append(line('', w.coming, w[state.booking.slot] ?? state.booking.slot));
+  if (state.doorWord) lines.append(line('word', w.door, state.doorWord));
+  if (state.change) lines.append(line('', w.pay, `₹${state.change.pay} → ₹${state.change.back}`));
+  t.append(cal, lines); box.append(t);
 }
 const CARD = {
-  en: { cod: 'cash on delivery', paid: 'online', door: 'The courier says this first', coming: 'Coming', morning: 'morning', afternoon: 'afternoon', evening: 'evening' },
-  hinglish: { cod: 'cash on delivery', paid: 'online', door: 'Courier pehle ye bolega', coming: 'Delivery', morning: 'subah', afternoon: 'dopahar', evening: 'shaam' },
-  hi: { cod: 'कैश ऑन डिलीवरी', paid: 'ऑनलाइन', door: 'कूरियर पहले यह बोलेगा', coming: 'डिलीवरी', morning: 'सुबह', afternoon: 'दोपहर', evening: 'शाम' },
-  ta: { cod: 'கேஷ் ஆன் டெலிவரி', paid: 'ஆன்லைன்', door: 'கூரியர் முதலில் இதைச் சொல்வார்', coming: 'டெலிவரி', morning: 'காலை', afternoon: 'மதியம்', evening: 'மாலை' },
+  en: { cod: 'cash on delivery', paid: 'online', pay: 'You give, you get back', door: 'The courier says first', coming: 'Coming', morning: 'morning', afternoon: 'afternoon', evening: 'evening' },
+  hinglish: { cod: 'cash on delivery', paid: 'online', pay: 'Aap denge, wapas milega', door: 'Courier pehle bolega', coming: 'Delivery', morning: 'subah', afternoon: 'dopahar', evening: 'shaam' },
+  hi: { cod: 'कैश ऑन डिलीवरी', paid: 'ऑनलाइन', pay: 'आप देंगे, वापस मिलेगा', door: 'कूरियर पहले बोलेगा', coming: 'डिलीवरी', morning: 'सुबह', afternoon: 'दोपहर', evening: 'शाम' },
+  ta: { cod: 'கேஷ் ஆன் டெலிவரி', paid: 'ஆன்லைன்', pay: 'நீங்கள் தருவது, மீதி', door: 'கூரியர் முதலில் சொல்வார்', coming: 'டெலிவரி', morning: 'காலை', afternoon: 'மதியம்', evening: 'மாலை' },
 };
 const OUT = { en: 'You opted out. No more messages will be sent.', hinglish: 'Aapne messages band kar diye hain. Ab koi message nahi aayega.', hi: 'आपने मैसेज बंद कर दिए हैं। अब कोई मैसेज नहीं आएगा।', ta: 'நீங்கள் செய்திகளை நிறுத்திவிட்டீர்கள். இனி செய்திகள் வராது.' };
 const ROLE = { en: ['Delivery assistant', 'Support team member', 'Voice call'], hinglish: ['Delivery assistant', 'Support team', 'Voice call'], hi: ['डिलीवरी सहायक', 'सपोर्ट टीम', 'वॉइस कॉल'], ta: ['டெலிவரி உதவியாளர்', 'உதவிக் குழு', 'குரல் அழைப்பு'] };

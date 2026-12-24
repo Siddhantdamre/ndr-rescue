@@ -34,7 +34,7 @@ const say = (title, text) => { $('title').textContent = title; $('text').textCon
 function createWorld(place) {
   const renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: true, powerPreference: 'high-performance' });
   let ratio = Math.min(devicePixelRatio, small() ? 1.6 : 2); renderer.setPixelRatio(ratio);
-  renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.92; renderer.shadowMap.enabled = true; renderer.shadowMap.autoUpdate = false; renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.86; renderer.shadowMap.enabled = true; renderer.shadowMap.autoUpdate = false; renderer.shadowMap.type = THREE.PCFShadowMap;
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(42, 1, 0.1, 3600), mats = materials(), street = buildStreet(scene, mats, place);
   const sky = daylight(scene, renderer, mats, small() ? 1024 : 2048), play = story(scene, mats, street, still), said = answers(scene, still, street.rows);
 

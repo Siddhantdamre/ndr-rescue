@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { choices } from './choices.ts';
+import { cash, changeFor, mayNeedChange, tender, withoutMoney } from './change.ts';
 import { brandConfig } from './config.ts';
 import { bookableSlots, checkDate, showBooking } from './dates.ts';
 import { aboutWord, doorWord, showWord } from './doorword.ts';
@@ -108,6 +109,9 @@ export class Agent {
       if (x.request || x.noCalls) r.human = false;
       if (x.serious === 'courier') { r.abuse = false; r.discount = false; }
     }
+    const pays = cash(s, c) && !r.discount ? tender(text, s.codAmount) : null;
+    // Read the rest without the money words: the "change" in "yes, I have exact change" is coins, not a change of plan.
+    if (pays) { const rest = read(withoutMoney(text), { now, lang: c.lang, addressMode: false }); r.affirm = rest.affirm; r.agrees = rest.agrees; r.negate = rest.negate; r.doubt = rest.doubt; r.understood = true; r.noCash = false; if (r.question === 'amount') r.question = null; if (r.address && !r.address.pincode) r.address = null; }
     if (!r.understood && this.d.llm) r = await assist(this.d.llm, text, r, c, s, now, x);
     if (brandConfig(s.brand).languages.includes(r.lang)) c.lang = r.lang;
     const l = c.lang, v = vars(s);
@@ -162,8 +166,9 @@ export class Agent {
     if (x.ask === 'trust' && s.applied.booking && doorWord(s)) notes.push(this.doorLine(c, s));
     if (x.ask) notes.push(x.ask === 'map' ? say('ask_typed', l) : say(`answer_${x.ask}`, l, v));
     else if (x.upset && !said.claims.length && !notes.length) notes.push(say('sorry_trouble', l));
-    const asks = !!x.request && x.request !== c.request;
-    if (asks) c.request = x.request!;
+    const paysNew = !!pays && pays !== c.tender && !(pays === s.codAmount && !c.tender); if (pays) c.tender = pays;
+    const asks = (!!x.request && x.request !== c.request) || paysNew;
+    if (x.request) c.request = x.request;
     if (x.moved && !r.address?.line1 && !s.applied.address) c.draft.newAddress = true;
 
     if (s.applied.rto && !c.pending) {
@@ -174,7 +179,7 @@ export class Agent {
     // --- a yes or no to the summary we read back
     if (c.pending) {
       const p = c.pending;
-      const changes = !!(r.address || (r.date && r.date !== p.booking?.date) || (r.slot && r.slot !== p.booking?.slot) || (r.prepaid && !p.prepaid) || r.noOnline || (asks && p.booking) || (x.moved && !p.address));
+      const changes = !!(r.address || (r.date && r.date !== p.booking?.date) || (r.slot && r.slot !== p.booking?.slot) || (r.prepaid && !p.prepaid) || r.noOnline || (asks && p.booking && !(paysNew && !x.request && r.agrees && !r.negate)) || (x.moved && !p.address));
       if (p.rto) {
         if (r.date || r.slot || r.prepaid || r.keep) { c.pending = null; }
         else if (((r.cancel || r.notOrdered) && !r.doubt) || (r.agrees && !r.negate)) return [...notes, ...(await this.commit(c, s, p, 'agent'))];
@@ -194,7 +199,7 @@ export class Agent {
       else {
         const lead = this.answer(r, s, l) ?? (notes.length ? null : r.offTopic ? say('redirect', l, v) : say('not_understood', l));
         if (!r.question && !r.offTopic && !notes.length && ++c.confused >= MAX_CONFUSED) return this.handoff(c, s, 'Could not understand the customer');
-        return [...notes, ...(lead ? [lead] : []), readBack(p, s, l, c.request)];
+        return [...notes, ...(lead ? [lead] : []), readBack(p, s, l, c.request, this.money(c, s))];
       }
       if (!c.pending) c.status = 'active';
     }
@@ -213,7 +218,7 @@ export class Agent {
       return [...notes, askWhen(now, l) + ' ' + say('or_later', l)];
     }
     // The slot is already in the TMS, so a request that comes afterwards can only reach the courier through the desk.
-    if (asks && s.applied.booking && !r.date && !r.slot && !Object.keys(c.draft).length) return [...notes, ...this.handoff(c, s, `After booking, asks the courier to: ${COURIER_NOTE[c.request!]}`)];
+    if (asks && s.applied.booking && !r.date && !r.slot && !Object.keys(c.draft).length) return [...notes, ...this.handoff(c, s, `After booking, asks the courier to: ${[x.request && COURIER_NOTE[x.request], paysNew && `bring ₹${changeFor(s, c)?.back ?? 0} change for ₹${c.tender}`].filter(Boolean).join('; ')}`)];
     if (r.addressOk) { c.draft.addressOk = true; c.draft.newAddress = false; }
     if (r.prepaid && !s.applied.prepaid) c.draft.prepaid = true;
     if (r.noOnline) c.draft.prepaid = false;
@@ -255,6 +260,11 @@ export class Agent {
     return [say(r.offTopic ? 'redirect' : QUESTION.test(text) ? 'answer_unknown' : 'not_understood', l, v) + ' ' + this.prompt(c, s, now, r)];
   }
 
+  /** The money line of the read-back: the change we will ask for, or how to ask for it. */
+  private money(c: Conversation, s: Shipment) {
+    const back = changeFor(s, c);
+    return back ? say('change_plan', c.lang, { amount: String(s.codAmount), pay: String(back.pay), back: String(back.back) }) : mayNeedChange(s, c) ? say('change_hint', c.lang, vars(s)) : '';
+  }
   choices(c: Conversation) { const s = this.shipmentOf(c); return choices(c, s, this.now(), this.wantsAddress(c, s)); }
   private wantsAddress(c: Conversation, s: Shipment) {
     return (s.reason === 'ADDRESS_ISSUE' && !s.applied.address && !c.draft.addressOk) || !!c.draft.newAddress || !!(c.draft.line1 || c.draft.landmark || c.draft.pincode || c.pending?.address);
@@ -324,7 +334,7 @@ export class Agent {
   private propose(c: Conversation, s: Shipment, p: Pending, notes: string[]): string[] {
     c.pending = p; c.status = 'confirming';
     addEvent(this.d.store, s, 'READ_BACK', p.rto ? 'Return to origin' : [p.address && 'address', p.prepaid && 'online payment', p.booking && `${p.booking.date} ${p.booking.slot}`].filter(Boolean).join(', '), 'agent');
-    return [...notes, readBack(p, s, c.lang, c.request)];
+    return [...notes, readBack(p, s, c.lang, c.request, this.money(c, s))];
   }
 
   // ------------------------------------------------------------ writing
@@ -341,8 +351,8 @@ export class Agent {
     if (p.rto) steps.push({ run: () => write('rto', { reason: p.rto!.reason }), outcome: 'rto', done: () => say('done_rto', l, v), retry: {} });
     if (p.address) { const { line1, landmark, city, pincode } = p.address; steps.push({ run: () => write('address', { line1, landmark: landmark ?? '', city, pincode }), outcome: 'address_update', done: () => say('done_address', l), retry: { address: p.address } }); }
     if (p.prepaid) steps.push({ run: () => write('payment-mode', { mode: 'prepaid' }), outcome: 'prepaid', done: () => say('done_prepaid', l, { ...v, link: s.applied.prepaid ?? '' }), retry: {} });
-    const word = p.booking ? doorWord(s, p.booking) : null;
-    if (p.booking) steps.push({ run: () => write('reattempt', { ...p.booking!, note: (actor === 'ops' ? 'NDR desk' : 'Customer confirmed on chat') + (c.account?.verdict === 'disputes' ? `. Customer disputes the last attempt: ${c.account.claims.join(', ').replaceAll('_', ' ')}` : '') + (c.request ? `. Request: ${COURIER_NOTE[c.request]}` : '') + (word ? `. Say this door word to the customer first: ${word.say.en.toUpperCase()}` : '') }), outcome: 'reattempt', done: () => [say('done_booking', l, { when: showBooking(p.booking!, l) }), this.doorLine(c, s)].filter(Boolean).join('\n\n'), retry: { booking: p.booking } });
+    const word = p.booking ? doorWord(s, p.booking) : null, back = p.prepaid ? null : changeFor(s, c);
+    if (p.booking) steps.push({ run: () => write('reattempt', { ...p.booking!, note: (actor === 'ops' ? 'NDR desk' : 'Customer confirmed on chat') + (c.account?.verdict === 'disputes' ? `. Customer disputes the last attempt: ${c.account.claims.join(', ').replaceAll('_', ' ')}` : '') + (c.request ? `. Request: ${COURIER_NOTE[c.request]}` : '') + (back ? `. Bring Rs ${back.back} change: customer pays Rs ${s.codAmount} with Rs ${back.pay}` : '') + (word ? `. Say this door word to the customer first: ${word.say.en.toUpperCase()}` : '') }), outcome: 'reattempt', done: () => [say('done_booking', l, { when: showBooking(p.booking!, l) }), back ? say('change_done', l, { pay: String(back.pay), back: String(back.back) }) : '', this.doorLine(c, s)].filter(Boolean).join('\n\n'), retry: { booking: p.booking } });
 
     const hadBooking = !!s.applied.booking;
     let delayed = false;
@@ -434,7 +444,7 @@ export class Agent {
       if (c.reminderSent || !['waiting', 'active', 'confirming', 'awaiting_slot'].includes(c.status)) return;
       const s = this.shipmentOf(c);
       c.reminderSent = true;
-      const ask = (c.pending && this.slotOver(c, c.pending)) || (c.pending ? readBack(c.pending, s, c.lang, c.request) : this.prompt(c, s, this.now()));
+      const ask = (c.pending && this.slotOver(c, c.pending)) || (c.pending ? readBack(c.pending, s, c.lang, c.request, this.money(c, s)) : this.prompt(c, s, this.now()));
       this.post(c, 'agent', `${say('reminder', c.lang, vars(s))} ${ask}\n\n${say('stop_hint', c.lang)}`);
       addEvent(this.d.store, s, 'REMINDER_SENT', 'The only reminder', 'agent');
       this.save(c);
