@@ -16,6 +16,9 @@ const TONE = { needs_human: 'warn', awaiting_slot: 'warn', syncing: 'warn', huma
 const RESCUED = ['reattempt', 'address_update', 'prepaid'];
 const VIEWS = { urgent: 'Waiting', active: 'Agent', silent: 'No reply', done: 'Done', '': 'All' };
 const FILTERS = ['status', 'reason', 'lang', 'outcome', 'account', 'brand', 'source'];
+// desk-tools.js hangs its own steps in here: how to order the rows, what to mark on a row, and what to do with an opened chat.
+const hooks = { order: null, row: null, chat: null, listed: null, paused: false };
+let rowsNow = [], chatNow = null;
 let tab = 'chats', view = 'urgent', current = null, detailKey = '', report = false, latest = null;
 
 async function api(path, body) {
@@ -34,7 +37,7 @@ const ago = (iso) => { const m = Math.round((Date.now() - Date.parse(iso)) / 600
 const clock = (iso) => new Date(iso).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 const mins = (m) => (m === null ? '–' : m < 1 ? '<1 min' : m < 90 ? Math.round(m) + ' min' : (m / 60).toFixed(1) + ' h');
 const params = () => { const p = new URLSearchParams(['q', ...FILTERS].filter((k) => $(k).value).map((k) => [k, $(k).value])); if (tab === 'chats' && view) p.set('view', view); return p; };
-const home = () => { current = null; report = false; detailKey = ''; $('detail').dataset.id = ''; document.body.classList.remove('reading'); overview(); };
+const home = () => { current = chatNow = null; report = false; detailKey = ''; $('detail').dataset.id = ''; document.body.classList.remove('reading'); overview(); };
 
 /** What to do next, shown while no conversation is open. */
 function overview() {
@@ -110,21 +113,24 @@ async function list() {
   if (d.views) $('views').replaceChildren(...Object.entries(VIEWS).map(([v, label]) => { const n = v ? d.views[v] : Object.values(d.views).reduce((a, b) => a + b, 0), b = el('button', '', label, el('span', '', String(n))); b.type = 'button'; b.setAttribute('aria-pressed', String(v === view)); b.onclick = () => { view = v; $('rows').scrollTop = 0; list().catch(fail); }; return b; }));
   $('views').hidden = tab !== 'chats';
   const on = FILTERS.filter((k) => !$(k).hidden && $(k).value && $(k).value !== 'pilot').length; $('more').textContent = on ? `Filters (${on})` : 'Filters';
-  const top = $('rows').scrollTop;
-  $('rows').replaceChildren(...d.rows.map((r) => {
+  const top = $('rows').scrollTop; rowsNow = hooks.order ? hooks.order(d.rows) : d.rows;
+  $('rows').replaceChildren(...rowsNow.map((r) => {
     const tags = tab === 'chats' ? [view === 'urgent' ? el('span', 'tag ' + (r.status === 'human' ? 'info' : 'warn'), r.status === 'human' ? 'With desk' : r.handoffReason ?? 'Needs a person') : el('span', 'tag ' + (TONE[r.status] ?? ''), NAMES.status[r.status]), r.complaint ? el('span', 'tag bad', 'Complaint') : null, r.outcome ? el('span', 'tag ' + (RESCUED.includes(r.outcome) ? 'good' : ''), NAMES.outcome[r.outcome]) : null, r.disputed ? el('span', 'tag warn', 'Disputes the courier') : null, r.source !== 'live' ? el('span', 'tag', NAMES.source[r.source]) : null] : [el('span', 'tag', NAMES.reason[r.reason])];
     const b = el('button', 'row', el('div', 'top', el('b', '', r.name), el('time', '', ago(r.at ?? r.attemptedAt))), el('small', '', `${r.awb} · ${r.brand}${r.lang ? ' · ' + NAMES.lang[r.lang] : ''}`), el('small', 'last', view === 'urgent' && r.last ? '“' + r.last + '”' : r.last ?? r.remark), ...tags);
     b.type = 'button'; if (r.id && r.id === current) b.setAttribute('aria-current', 'true');
-    b.onclick = async () => { try { fail(); if (r.key) { r.id = (await api('ops/queue/start', { key: r.key })).id; setTab('chats'); } current = r.id; report = false; detailKey = ''; document.body.classList.add('reading'); await Promise.all([detail(), list()]); } catch (e) { fail(e); } };
+    b.onclick = () => openRow(r); hooks.row?.(b, r);
     return b;
   }));
   if (!d.rows.length) $('rows').append(el('p', 'empty', tab === 'chats' ? view === 'urgent' ? 'Nobody is waiting. The agent is handling everyone.' : 'No conversations match these filters.' : 'No failed deliveries are waiting.'));
-  $('rows').scrollTop = top;
+  $('rows').scrollTop = top; hooks.listed?.(d);
 }
+/** Opens a row. One that nobody has contacted yet is started first. */
+async function openRow(r) { try { fail(); if (r.key) { r.id = (await api('ops/queue/start', { key: r.key })).id; setTab('chats'); } current = r.id; report = false; detailKey = ''; document.body.classList.add('reading'); await Promise.all([detail(), list()]); } catch (e) { fail(e); } }
 async function detail() {
   if (!current) return;
   const c = await api('ops/conversations/' + current), key = JSON.stringify([c.id, c.status, c.messages.length, c.shipment.timeline.length, c.voice, c.pendingWrites, c.account]);
-  if (key === detailKey) return; detailKey = key;
+  if (c.id !== current) return; // another one was opened while this was loading
+  chatNow = c; if (key === detailKey) return; detailKey = key;
   const s = c.shipment, act = (name, body = {}) => async () => { fail(); await api(`ops/conversations/${c.id}/${name}`, body); detailKey = ''; await refresh(); };
   const chat = el('a', '', 'Customer view'); chat.href = c.chatUrl; chat.target = '_blank';
   const live = ['waiting', 'active', 'confirming', 'awaiting_slot'].includes(c.status);
@@ -160,6 +166,7 @@ async function detail() {
   const open = same && $('detail').querySelector('details')?.open;
   $('detail').replaceChildren(...[head, why, thread, side, compose].filter(Boolean)); if (open && compose.querySelector('details')) compose.querySelector('details').open = true; $('detail').dataset.id = c.id; thread.scrollTop = thread.scrollHeight; if (!same && matchMedia('(max-width:760px)').matches) thread.lastChild?.scrollIntoView({ block: 'end' });
   const box = compose.querySelector('input'); if (box && draft && c.messages.at(-1)?.text !== draft) box.value = draft;
+  hooks.chat?.(c);
 }
 function setTab(t) { tab = t; document.body.classList.toggle('mapping', t === 'map'); $('map').hidden = t !== 'map'; document.querySelectorAll('nav button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.tab === t))); for (const k of ['status', 'lang', 'outcome', 'account', 'source']) $(k).hidden = t !== 'chats'; }
 document.querySelectorAll('nav button').forEach((b) => { b.onclick = () => { setTab(b.dataset.tab); home(); list().catch(fail); }; });
@@ -177,6 +184,6 @@ async function start(signedIn = false) {
     throw new Error(e.message === 'Please sign in' ? 'The password is right, but this browser did not keep the sign-in cookie. Allow cookies for this site, or use another browser window.' : `Signed in, but the desk did not load: ${e.message}`);
   }
   $('login').hidden = true; $('app').hidden = false; clearInterval(timer); await refresh().catch(fail);
-  timer = setInterval(() => { if (!document.hidden && !$('app').hidden) refresh().catch(fail); }, 3000);
+  timer = setInterval(() => { if (!document.hidden && !hooks.paused && !$('app').hidden) refresh().catch(fail); }, 3000);
 }
 start();

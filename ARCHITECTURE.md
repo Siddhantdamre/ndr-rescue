@@ -55,6 +55,27 @@ At the door, the stranger usually asks the customer for a code, and cash-on-deli
 - **If the word is missing:** the customer is told not to pay yet and to write to us. "He does not know the word" puts the chat at the top of the desk's queue. The parcel is not refused automatically, because an honest courier may not have read the note.
 - **Limits:** it shows that the visitor can read the booking, not that they are honest. It depends on couriers reading the TMS note, so it needs a line in their training. A brand can turn it off with `doorWord` in `config/brands.json`.
 
+## What customers can tell and ask
+
+Two tables hold 130 wishes for the courier (`src/words/courier.ts`) and 51 questions (`src/words/questions.ts`), each in four languages. One small engine, `doorstep.ts`, reads both. Adding a line adds a feature, and the tests pick it up by themselves.
+
+- `agent.ts` takes a wish, a question or a door pin out of the message first and reads what is left as before, so "tomorrow evening, don't ring the bell" does both. STOP is checked before any of this.
+- A wish is only a note. It is read back with the plan and reaches the TMS after the yes, inside the same write as the slot. At most six are kept.
+- Answers are fixed texts filled with facts from the shipment. The model writes none of them.
+- A door pin comes from coordinates, a Plus Code, a full Google Maps link or a tap on the map. It is refused when it is too far from the pincode in the address, which catches a pin of the wrong city.
+
+## The world map
+
+`/earth` shows any place on Earth and finds the way to a door. `earth-tiles.js` is a worker that reads building tiles from Overture's newest monthly file, straight from its public store, and cuts them down to what the map draws. If that fails, the plainer buildings of OpenFreeMap stay. `routes.ts` asks the shared OSRM server for a route, one request a second at most, and remembers the answer. Only the page `/earth` and its workers may reach the outside map hosts; the content policy blocks them everywhere else.
+
+The map shows what somebody has mapped. Most heights in India are estimates, and the page says so.
+
+## Tools on each page
+
+Each page has a list of tools and one function for each id: `desk-tools.js`, `chat-tools.js`, `earth-tools.js`, `world/tools.js`. `tools.js` draws the panel and handles search, keys and remembered settings; `handy.js` holds the sums and file formats. Stars, notes and settings stay in the browser and never reach the server. `npm run features` writes [docs/features.md](docs/features.md) from the same lists, and a test fails if the two differ.
+
+`npm run test:browser` starts the app with a mock TMS, opens each page in the Chrome on this computer and uses every tool. A tool without a check fails. It is not part of CI, because the world map needs the open tile servers.
+
 ## The 3D street
 
 `public/world/` draws the front page with three.js. The place is real: Sector 17C Road, Gurugram, from OpenStreetMap. Everything drawn on it is made in code: no model files, no image files, no CDN and no build step. The server sends three.js and the fonts from `node_modules` through a fixed allow-list, compressed.

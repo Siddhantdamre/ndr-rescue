@@ -34,7 +34,7 @@ maplibre.addProtocol('homes', async ({ url }) => {
 function swapHomes(on) { if (homes === on || !map?.getLayer('building-3d')) return; homes = on; for (const id of ['building-3d', 'roofs']) map.setLayerZoomRange(id, 13.5, on ? 14.4 : 24); for (const id of ['shadow', 'shade']) map.setLayerZoomRange(id, 14.5, on ? 14.6 : 24); }
 
 const M = 111320, empty = { type: 'FeatureCollection', features: [] };
-let light = 'day', place = null, map = null, marker = null, trip = 0, visit = 0;
+let light = 'day', hills = 1, tapping = null, relit = null, place = null, map = null, marker = null, trip = 0, visit = 0;
 const tell = (name, about) => { if (PICK && ASK) { $('name').textContent = ASK[0]; $('about').textContent = ASK[1]; return; } if (name) $('name').textContent = name; if (about) $('about').textContent = about; };
 
 /** The open style, with borders left out (lines on open maps are not the official ones everywhere) and our own colours. */
@@ -119,7 +119,7 @@ function setLight(next) {
   light = next; for (const b of $('light').children) b.setAttribute('aria-pressed', String(b.dataset.k === next));
   if (!map) return; for (const l of map.getStyle().layers) for (const [k, v] of Object.entries(paint(l))) map.setPaintProperty(l.id, k, v);
   // The ground is drawn once onto the hills and kept, so it has to be laid again in the new colours.
-  map.setLight(lamp()); map.setSky(air()); map.setTerrain(null); map.setTerrain({ source: 'heights', exaggeration: 1 });
+  map.setLight(lamp()); map.setSky(air()); map.setTerrain(null); map.setTerrain({ source: 'heights', exaggeration: hills }); relit?.();
 }
 for (const [k, v] of Object.entries(LIGHTS)) { const b = el('button', '', v.label); b.type = 'button'; b.dataset.k = k; b.setAttribute('aria-pressed', String(k === light)); b.onclick = () => setLight(k); $('light').append(b); }
 
@@ -294,14 +294,22 @@ try {
   map.addControl(new maplibre.NavigationControl({ visualizePitch: true }), 'top-right');
   if (!map.isStyleLoaded()) await new Promise((ok) => map.once('style.load', ok));
   paintWalls(); map.setTerrain({ source: 'heights', exaggeration: 1 });
-  map.on('click', (e) => { clearTimeout(tap); tap = setTimeout(() => choose(e), 260); });
+  map.on('click', (e) => { if (tapping) return tapping(e.lngLat); clearTimeout(tap); tap = setTimeout(() => choose(e), 260); });
   map.on('error', (e) => { if (e.sourceId === 'homes') { console.warn('Homes:', e.error?.message); swapHomes(false); } });
   if (PICK) { document.body.classList.add('pick'); $('use').hidden = $('here').hidden = false; if (ASK) { $('here').textContent = ASK[2]; $('use').textContent = ASK[3]; $('spot').querySelector('.code span').textContent = 'Plus Code'; } $('use').onclick = () => door && parent.postMessage({ door }, location.origin); }
   $('here').onclick = () => { tell(null, 'Asking your phone where it is…'); navigator.geolocation.getCurrentPosition(({ coords: c }) => { goTo({ name: 'Where you are', detail: `Your phone is sure to about ${km(Math.max(10, c.accuracy))}. Drag the pin to the door`, lat: c.latitude, lon: c.longitude, zoom: 17.5, mine: true }); }, () => tell(null, 'Your phone didn’t share its location. Move the map and tap your building instead.'), { enableHighAccuracy: true, timeout: 15000 }); };
   // A double click moves the door, so any spot on the map can be tried.
-  map.on('dblclick', (e) => { e.preventDefault(); clearTimeout(tap); goTo({ name: 'This spot', detail: `${e.lngLat.lat.toFixed(4)}, ${e.lngLat.lng.toFixed(4)}`, lat: e.lngLat.lat, lon: e.lngLat.lng, zoom: Math.max(15.5, map.getZoom()), mine: true }); });
+  map.on('dblclick', (e) => { e.preventDefault(); if (tapping) return; clearTimeout(tap); goTo({ name: 'This spot', detail: `${e.lngLat.lat.toFixed(4)}, ${e.lngLat.lng.toFixed(4)}`, lat: e.lngLat.lat, lon: e.lngLat.lng, zoom: Math.max(15.5, map.getZoom()), mine: true }); });
   map.on('zoom', () => { if (marker) marker.getElement().hidden = map.getZoom() < 11; });
   map.on('dragstart', () => { if ($('run').textContent === 'Driving…') { trip++; $('run').textContent = 'Drive again'; } });
   addEventListener('hashchange', () => open(false)); window.ndrEarth = { map, route: () => route(), goTo, choose, count: () => count(place), homes: () => homes, way: () => way, door: () => door };
+  if (!PICK) {
+    const { start } = await import('/earth-tools.js');
+    start({
+      map, maplibre, light: setLight, goTo, first, km, mins, still, tell, view: () => light, place: () => place, door: () => door, way: () => way, begin: () => begin, homes: () => homes,
+      hills: (n) => { hills = n; map.setTerrain({ source: 'heights', exaggeration: n }); }, tap: (fn) => { tapping = fn; }, relit: (fn) => { relit = fn; }, repaint: () => { for (const l of map.getStyle().layers) for (const [k, v] of Object.entries(paint(l))) map.setPaintProperty(l.id, k, v); },
+      drive: (from, to) => { begin = from; $('from').value = from.name; place = { ...place, ...to }; setDoor(to); },
+    });
+  }
   open(true);
 } catch (e) { console.warn('World map unavailable:', e.message); map = null; tell('The map didn’t load', 'Check the connection and reload the page. The delivery street and the desk still work without it.'); }

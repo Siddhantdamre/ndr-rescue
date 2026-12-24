@@ -22,6 +22,7 @@ function body(m) {
   return out;
 }
 function draw(extra) {
+  const before = state.messages.length > seen && seen ? state.messages.at(-1) : null; if (before && before.from !== 'customer') extras?.arrived(before);
   const key = JSON.stringify([state.messages.length, state.optedOut, extra]); if (key === shown) return; shown = key;
   const log = $('log'); log.replaceChildren();
   let day = '';
@@ -91,15 +92,16 @@ const SHEET = {
   hi: { title: 'आप क्या करना चाहते हैं?', tell: 'कूरियर को बताइए', ask: 'सवाल पूछिए', find: 'खोजिए', door: '📌 मैप पर मेरा दरवाज़ा', none: 'कुछ नहीं मिला। आप चैट में भी लिख सकते हैं।', here: 'मेरा दरवाज़ा यहाँ है:' },
   ta: { title: 'என்ன செய்ய வேண்டும்?', tell: 'கூரியரிடம் சொல்ல', ask: 'கேள்வி கேட்க', find: 'தேடுங்கள்', door: '📌 வரைபடத்தில் என் கதவு', none: 'எதுவும் கிடைக்கவில்லை. சாட்டிலும் எழுதலாம்.', here: 'என் கதவு இங்கே:' },
 };
-const lists = {}; let tab = 'tell';
+const lists = {}; let tab = 'tell', extras = null; // chat-tools.js puts a third list here: what the phone itself can do
 async function openSheet() {
   if (!state || state.optedOut) return; const l = state.lang, w = SHEET[l]; $('sheetTitle').textContent = w.title; $('find').placeholder = w.find; $('find').setAttribute('aria-label', w.find); $('find').value = '';
-  $('tabs').replaceChildren(...['tell', 'ask'].map((k) => { const b = el('button', '', w[k]); b.type = 'button'; b.setAttribute('aria-pressed', String(k === tab)); b.onclick = () => { tab = k; for (const x of $('tabs').children) x.setAttribute('aria-pressed', String(x === b)); fill(); }; return b; }));
+  $('tabs').replaceChildren(...['tell', 'ask', ...(extras ? ['tools'] : [])].map((k) => { const b = el('button', '', k === 'tools' ? extras.title(l) : w[k]); b.type = 'button'; b.setAttribute('aria-pressed', String(k === tab)); b.onclick = () => { tab = k; for (const x of $('tabs').children) x.setAttribute('aria-pressed', String(x === b)); fill(); }; return b; }));
   $('list').replaceChildren(el('p', '', '…')); if (!$('sheet').open) $('sheet').showModal();
   try { lists[l] ??= await fetch('/api/words?lang=' + l).then((r) => { if (!r.ok) throw new Error(); return r.json(); }); fill(); } catch { $('list').replaceChildren(el('p', '', w.none)); }
 }
 function fill() {
   const l = state.lang, w = SHEET[l], q = $('find').value.trim().toLowerCase(), out = [];
+  if (tab === 'tools') out.push(...extras.items(l, q));
   if (tab === 'tell' && state.near && !q) { const b = el('button', 'door', w.door); b.type = 'button'; b.onclick = openMap; out.push(b); }
   for (const g of lists[l]?.[tab] ?? []) { const hits = g.items.filter((x) => !q || (x + ' ' + g.name).toLowerCase().includes(q)); if (!hits.length) continue; out.push(el('h3', '', g.name), ...hits.map((x) => { const b = el('button', '', x); b.type = 'button'; b.onclick = () => { if (sending) return; $('sheet').close(); send(x); }; return b; })); }
   $('list').replaceChildren(...(out.length ? out : [el('p', '', w.none)])); $('list').scrollTop = 0;

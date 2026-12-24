@@ -1,0 +1,14 @@
+export function table(text: string): { id: string; group: string; name: string; note: string; key: string }[];
+export function csv(rows: unknown[][]): string;
+export const HOURS: Record<string, [number, number]>;
+export function slotStart(date: string, slot: string): Date;
+export function calendar(x: { id: string; title: string; note: string; date: string; slot: string; now?: Date }): string;
+export function notesFor(amount: number): [number, number][];
+export function tally<T>(list: T[], of: (x: T) => string | undefined): [string, number][];
+export function sun(lat: number, lon: number, when?: Date): { height: number; from: number };
+export const COMPASS: string[];
+export function heading(a: { lat: number; lon: number }, b: { lat: number; lon: number }): string;
+export function circle(at: { lat: number; lon: number }, metres: number, n?: number): [number, number][];
+export function area(ring: number[][]): number;
+export function gpx(name: string, line: number[][]): string;
+export function cover(name: string): string;

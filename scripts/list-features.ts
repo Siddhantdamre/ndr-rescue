@@ -1,0 +1,22 @@
+// Writes docs/features.md from the lists the app itself runs on, so the count cannot drift from the code. Usage: npm run features
+import { writeFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
+import { NOTE_GROUPS, NOTES, QUESTION_GROUPS, QUESTIONS } from '../src/doorstep.ts';
+type Tool = { id: string; group: string; name: string; note: string; key: string };
+const from = async (file: string) => (await import(new URL('../public/' + file, import.meta.url).href)) as { LIST: Tool[]; ITEMS: { id: string; name: Record<string, string> }[] };
+/** Tools that do the same thing on more than one page. They are listed on each page and counted once. */
+export const SAME: Record<string, string[]> = { 'full screen': ['desk:full', 'earth:full', 'street:full'], 'keyboard list': ['desk:keys', 'earth:keys', 'street:keys'], 'larger text': ['desk:big', 'chat:big', 'street:big'], 'dark screen': ['desk:dark', 'chat:dark'], contrast: ['desk:sharp', 'chat:sharp'], 'save battery': ['earth:light', 'street:light'], 'hide panels': ['earth:clean', 'street:clean'], 'hide labels': ['earth:names', 'street:names'], picture: ['earth:picture', 'street:picture'], 'light as now': ['earth:as_now', 'street:as_now'], 'copy link': ['desk:copy_link', 'earth:link', 'street:link'], 'find word': ['desk:find', 'chat:find'], 'save chat': ['desk:save_chat', 'chat:save'], 'order number': ['desk:copy_awb', 'chat:copy_order'], 'read chat aloud': ['desk:hear', 'chat:hear'], 'sound on news': ['desk:bell', 'chat:ping'], print: ['desk:print_chat', 'chat:print', 'earth:print'], 'hide details': ['desk:mask', 'chat:hide'] };
+export async function features() {
+  const [desk, earth, street, chat] = await Promise.all([from('desk-tools.js'), from('earth-tools.js'), from('world/tools.js'), from('chat-tools.js')]); let group = '';
+  const phone = chat.ITEMS.flatMap((x) => { if (x.id === '#') { group = x.name.en; return []; } return [{ id: x.id, group, name: x.name.en, note: '', key: '' }]; }), pages: [string, string, Tool[]][] = [['desk', 'NDR desk', desk.LIST], ['chat', 'Customer’s phone', phone], ['earth', 'World map', earth.LIST], ['street', 'Delivery street', street.LIST]];
+  const tools = pages.reduce((a, [, , l]) => a + l.length, 0), repeats = Object.values(SAME).reduce((a, l) => a + l.length - 1, 0); return { pages, tools, repeats, total: NOTES.length + QUESTIONS.length + tools - repeats };
+}
+export async function text() {
+  const { pages, tools, repeats, total } = await features(), replies = pages[0][2].filter((x) => /^say_/.test(x.id)).length, out: string[] = [];
+  const section = (title: string, groups: [string, string[]][]) => { out.push(`## ${title}`, ''); for (const [g, items] of groups) out.push(`**${g}**`, '', ...items.map((x) => `- ${x}`), ''); };
+  out.push('# Everything it can do', '', 'This file is written by `npm run features` from the lists the app runs on.', '', '| | |', '|---|---|', `| Wishes the agent passes to the courier | ${NOTES.length} |`, `| Questions the agent answers | ${QUESTIONS.length} |`, `| Tools on the four pages | ${tools} |`, `| Same tool on another page, counted once | −${repeats} |`, `| **Different things** | **${total}** |`, '', `How to read the number: a wish is one instruction a customer can give by tap or in their own words, and it reaches the courier's TMS note after a clear yes. A question is one thing they can ask about their own order. ${replies} of the desk's tools are ready-made replies. Every entry has its own check: \`npm test\` sends each wish and question through the whole agent in four languages, and \`npm run test:browser\` clicks each tool in Chrome.`, '');
+  section('What customers can tell the courier', NOTE_GROUPS.map((g) => [g.name.en, NOTES.filter((n) => n.group === g.id).map((n) => n.label.en)])); section('What customers can ask', QUESTION_GROUPS.map((g) => [g.name.en, QUESTIONS.filter((q) => q.group === g.id).map((q) => q.ask.en)]));
+  for (const [, title, list] of pages) section(`Tools: ${title}`, [...new Set(list.map((x) => x.group))].map((g) => [g, list.filter((x) => x.group === g).map((x) => `${x.name}${x.note ? `: ${x.note[0].toLowerCase() + x.note.slice(1)}` : ''}${x.key ? ` (${x.key})` : ''}`)]));
+  return out.join('\n').trimEnd() + '\n';
+}
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) { writeFileSync(new URL('../docs/features.md', import.meta.url), await text()); console.log((await features()).total, 'different things'); }

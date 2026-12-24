@@ -24,8 +24,9 @@ Built for India AI Open, Round 2, Forward Deployed Engineer.
    - Password: `rescue-demo-2026`
 3. Press **Simulate customers** to play eight scripted customers against sandbox shipments. They are labelled "Simulated".
 4. Open a conversation, press **Take over**, reply, book a slot or correct the address, then press **Compare with TMS**.
-5. Open **Map** to see every failed delivery by pincode over real streets and 3D buildings. Filter by who is waiting, disputed or rescued, and open a pincode's conversations from it.
-6. Press **Dispute the courier** in the top row to see where customers contradict the failure reason.
+5. Press **Tools** (or Ctrl + K) on the desk, the street or the world map, and **+** in the chat, to see what else each page can do. [The full list](docs/features.md) counts 325 different things: 181 the customer can say or ask, and 144 tools.
+6. Open **Map** to see every failed delivery by pincode over real streets and 3D buildings. Filter by who is waiting, disputed or rescued, and open a pincode's conversations from it.
+7. Press **Dispute the courier** in the top row to see where customers contradict the failure reason.
 
 ## Run it
 
@@ -77,6 +78,7 @@ A reply is returned after any TMS write has finished. After STOP, `messages` is 
 | Wrong bookings when 10% to 50% of words have a typo | 0.5% to 0.6%, with a customer who says yes to everything |
 | Customer disputes of the courier's reason, 94 labelled messages | 94 / 94 after fixes; 90 / 94 on first run |
 | Reply time with 50 new customers a second, on a laptop with a mock TMS | 95% within 165 ms; 500 of 500 booked once. At 200 a second: 95% within 1.4 s, 2,000 of 2,000 booked once |
+| Every tool on every page, used in a real Chrome (`npm run test:browser`) | 167 / 167 on the last run; the phone tools in all four languages |
 | Estimated cost per rescued shipment | ₹0.65 with no model calls |
 
 The rules were tuned on the 300 pilot conversations, so that score shows coverage, not generalisation. The first-run scores are the fairer guide to new phrasing.
@@ -116,6 +118,7 @@ Cost counts every outbound message at ₹0.145, a rate published by a WhatsApp r
 | Beyond the brief | **Change ready:** the customer says "500 note", and the courier's note says how much change to bring | Done; needs couriers to read the TMS note |
 | Beyond the brief | **Show my door:** the customer taps their building on a 3D map (or sends coordinates, a Plus Code or a full Google Maps link), and the exact spot goes into the courier's note. A pin too far from the address is refused | Done. Short `maps.app.goo.gl` links are not opened |
 | Beyond the brief | **130 wishes for the courier** ("don't ring the bell", "lift is broken") and **51 questions** about the order, in four languages, by tap or typed. Lists: `src/words/` | Done; every one is tested in every language. Hindi and Tamil wording not yet checked by a native speaker |
+| Beyond the brief | Tools for the desk, the phone and the maps: private notes, ready-made replies in the customer's language, spreadsheets, calendar entries, measuring, landmarks | Done; [listed here](docs/features.md). The times in calendar entries assume morning 9–12, afternoon 12–4 and evening 4–8 |
 | Beyond the brief | World map at `/earth`: buildings anywhere they are mapped, road routes from any start to a door, turn by turn, and a drive to it | Done; needs the open services listed below |
 | Beyond the brief | Map of failed deliveries on real streets and 3D buildings | Done; needs openfreemap.org, and the lists work without it |
 | Bonus | Pincode serviceability check; replies in Hindi and Tamil script | Done |

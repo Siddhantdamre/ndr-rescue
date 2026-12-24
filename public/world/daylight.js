@@ -37,7 +37,7 @@ export function daylight(scene, renderer, mats, mapSize) {
   // Reflections come from the sky itself, refreshed when the hour has moved enough to notice.
   const pmrem = new THREE.PMREMGenerator(renderer), skyOnly = new THREE.Scene(); let env = null, envHour = -99;
   const api = {
-    hour: 0, night: 0, clock: uniforms.clock,
+    hour: 0, night: 0, cloud: 0, clock: uniforms.clock,
     set(hour) {
       api.hour = hour;
       const a = ((hour - 6) / 12) * Math.PI, e = Math.sin(a), up = e > 0 ? e * 0.92 : e, flat = Math.sqrt(Math.max(0.05, 1 - up * up));
@@ -48,8 +48,10 @@ export function daylight(scene, renderer, mats, mapSize) {
       sun.intensity = mix('power'); fill.intensity = mix('fill') * 1.55; fill.color.copy(uniforms.low.value).lerp(new THREE.Color(0xffffff), 0.45); scene.fog.color.copy(uniforms.low.value);
       api.night = 1 - THREE.MathUtils.smoothstep(up, 0.02, 0.24);
       mats.lit.emissiveIntensity = api.night * 1.3; mats.facade.emissiveIntensity = api.night * 1.1; mats.lamp.emissiveIntensity = 0.5 + api.night * 3;
-      if (Math.abs(hour - envHour) > 0.35) { envHour = hour; skyOnly.add(dome); uniforms.grey.value = 0.72; const next = pmrem.fromScene(skyOnly, 0, 1, 4000); uniforms.grey.value = 0; scene.add(dome); env?.dispose(); env = next; scene.environment = env.texture; }
+      if (Math.abs(hour - envHour) > 0.35) { envHour = hour; skyOnly.add(dome); uniforms.grey.value = 0.72; const next = pmrem.fromScene(skyOnly, 0, 1, 4000); uniforms.grey.value = api.cloud * 0.9; scene.add(dome); env?.dispose(); env = next; scene.environment = env.texture; }
       scene.environmentIntensity = 0.55 + 0.15 * (1 - api.night);
+      // Under cloud the sun loses its power, the light comes from everywhere, and the distance turns grey.
+      uniforms.grey.value = api.cloud * 0.9; sun.intensity *= 1 - api.cloud * 0.82; fill.intensity *= 1 + api.cloud * 0.35; const g = scene.fog.color, dull = (g.r + g.g + g.b) / 3; g.lerp(new THREE.Color(dull * 0.92, dull * 0.97, dull), api.cloud * 0.9);
     },
     /** How far you can see. From the air the whole neighbourhood should show. */
     haze(near, far, eye) { scene.fog.near = near; scene.fog.far = far; dome.position.copy(eye); },

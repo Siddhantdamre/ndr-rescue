@@ -19,3 +19,6 @@ main{position:fixed;left:24px;bottom:24px;width:min(640px,calc(100vw - 470px));z
 #panel{left:0;right:0;bottom:0;width:auto;border-radius:16px 16px 0 0}#panel.chatting{top:auto;height:56dvh}#start{padding:14px 16px 8px;display:grid;grid-template-columns:1fr 1fr;gap:0 10px}#start h2,#start p,#start button{grid-column:1/-1}#start label{grid-row:3;font-size:13px;margin-top:4px}#start select{grid-row:4}#start button{margin-top:10px}#start p.error{min-height:0}body:has(.chatting) #text{display:none}body:has(.chatting) #route{display:none}body:has(.chatting) #caption{padding-bottom:12px}}
 @media(max-height:640px) and (min-width:820px){#text{min-height:0}}
 @media(max-width:819px){#credit,body:has(.chatting) #credit{top:auto;right:0;left:0;bottom:0;border-radius:0;text-align:center;font-size:11px;z-index:4;background:var(--card)}#panel{bottom:18px}}
+.t-clean header,.t-clean main,.t-clean #panel{display:none}.t-big main,.t-big #panel{zoom:1.15}.see-through{margin:24px auto auto}.see-through::backdrop{background:none}@media(max-width:819px){#tools{padding:4px 10px;font-size:14px}}
+input[type=range]{accent-color:var(--green)}body #toast{top:26px;bottom:auto}@media(max-width:819px){body #toast{top:62px}}
+@media(max-width:819px){.brand{font-size:0;gap:0}.desk{white-space:nowrap}}

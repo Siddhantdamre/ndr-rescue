@@ -18,3 +18,7 @@ header{position:fixed;left:24px;top:24px;display:flex;align-items:center;gap:18p
 .door{cursor:grab;pointer-events:auto}.maplibregl-canvas-container{cursor:pointer}.start{background:var(--blue);color:#fff;font-weight:700;border-radius:6px;padding:5px 11px 4px;white-space:nowrap}
 .pick #copy,.pick header,.pick #find,.pick .links,.pick #run,.pick #turns{display:none!important}.pick #card{left:12px;right:12px;bottom:34px;width:auto;max-width:460px;margin:auto}.pick #light{display:none}.pick .tools button{flex:1}
 @media(max-width:819px){#spot{padding-top:8px;margin-bottom:10px}.links{margin-top:4px}#start{margin-top:8px;padding-top:7px}#start label{display:none!important}#turns ol{max-height:110px}}
+.pick #tools,.t-clean #find,.t-clean #card,.t-clean .maplibregl-ctrl-top-right{display:none}.big #card,.big #find{zoom:1.15}#ruler{position:fixed;right:24px;bottom:44px;z-index:3;background:var(--card);border-radius:12px;box-shadow:0 12px 34px #0a141f40;padding:12px 16px;max-width:300px}#ruler b{display:block;font-size:22px}#ruler div{display:flex;gap:8px;margin-top:9px}.me{width:20px;height:20px;border-radius:50%;background:#1a6fe0;border:3px solid #fff;box-shadow:0 0 0 7px #1a6fe044}
+@media(max-width:819px){#tools{padding:5px 11px;font-size:14.5px}#ruler{left:10px;right:10px;bottom:auto;top:200px;max-width:none}}
+body #toast{top:26px;bottom:auto}@media(max-width:819px){body #toast{top:66px}}
+@media(max-width:819px){.brand{font-size:0;gap:0}.desk{white-space:nowrap}}

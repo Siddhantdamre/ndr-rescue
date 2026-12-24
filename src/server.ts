@@ -144,6 +144,7 @@ export function createApp(svc: Service) {
   ops.use((req, res, next) => { const u = userOf(req); if (!u) throw new HttpError(401, 'Please sign in'); res.locals.user = u; next(); });
   const conv = (req: Request) => { const c = svc.store.get('conversation', String(req.params.id)); if (!c) throw new HttpError(404, 'Unknown conversation'); return c; };
 
+  const place = (s: Shipment) => ({ item: s.item, amount: s.codAmount, cod: s.paymentMode === 'COD', city: s.address.city, pincode: s.address.pincode });
   ops.get('/metrics', (req, res) => { res.json(metrics(svc, String(req.query.source ?? 'pilot'))); });
   ops.get('/conversations', (req, res) => {
     const q = Object.fromEntries(Object.entries(req.query).map(([k, v]) => [k, String(v)])) as Record<string, string | undefined>;
@@ -160,13 +161,13 @@ export function createApp(svc: Service) {
     const words = (c: Conversation) => (q.view === 'urgent' ? c.messages.findLast((m) => m.from === 'customer') : c.messages.at(-1))?.text.replace(/\s+/g, ' ').slice(0, 110) ?? '';
     res.json({
       total: shown.length, views, brands: [...new Set(svc.store.all('conversation').map((c) => c.brand))].sort(),
-      rows: shown.slice(0, 200).map(({ c, s }) => ({ id: c.id, awb: s.awb, name: s.customer.name, brand: c.brand, reason: c.reason, lang: c.lang, status: c.status, outcome: c.outcome, disputed: c.account?.verdict === 'disputes', source: c.source, handoffReason: c.handoffReason, complaint: !!c.complaint, at: q.view === 'urgent' ? c.lastCustomerAt ?? last(c) : last(c), last: words(c) })),
+      rows: shown.slice(0, 200).map(({ c, s }) => ({ id: c.id, awb: s.awb, name: s.customer.name, brand: c.brand, reason: c.reason, lang: c.lang, status: c.status, outcome: c.outcome, disputed: c.account?.verdict === 'disputes', source: c.source, handoffReason: c.handoffReason, complaint: !!c.complaint, atDoor: !!c.atDoor, ...place(s), at: q.view === 'urgent' ? c.lastCustomerAt ?? last(c) : last(c), last: words(c) })),
     });
   });
   ops.get('/conversations/:id', (req, res) => {
     const c = conv(req), s = svc.agent.shipmentOf(c);
     const { token, ...rest } = c;
-    res.json({ ...rest, chatUrl: `/c/${token}`, costInr: inr(c), doorWord: wordFor(c, 'en'), change: changeFor(s, c), courierNotes: courierNotes(c), pinLink: c.pin ? pinLink(c.pin) : null, slots: bookableSlots(new Date()), pendingWrites: svc.store.all('outbox').filter((o) => o.shipmentKey === s.key && o.state === 'pending').length,
+    res.json({ ...rest, chatUrl: `/c/${token}`, costInr: inr(c), doorWord: wordFor(c, 'en'), change: changeFor(s, c), courierNotes: courierNotes(c), pinLink: c.pin ? pinLink(c.pin) : null, near: near(s), slots: bookableSlots(new Date()), pendingWrites: svc.store.all('outbox').filter((o) => o.shipmentKey === s.key && o.state === 'pending').length,
       shipment: { awb: s.awb, name: s.customer.name, phone: '••••••' + s.customer.phoneLast4, item: s.item, amount: s.codAmount, paymentMode: s.paymentMode, address: s.address, remark: s.remark, attemptNo: s.attemptNo, attemptedAt: s.attemptedAt, applied: s.applied, timeline: s.timeline } });
   });
   /** What the TMS says right now, next to what we believe. The first thing to open when a reschedule is disputed. */
@@ -214,7 +215,7 @@ export function createApp(svc: Service) {
     const needle = String(req.query.q ?? '').toLowerCase();
     const open = svc.store.all('shipment').filter((s) => s.tenant === svc.liveTenant && s.open && !s.conversationId && (!req.query.reason || s.reason === req.query.reason) && (!req.query.brand || s.brand === req.query.brand) && (!needle || finds(s, needle)))
       .sort((a, b) => b.attemptedAt.localeCompare(a.attemptedAt));
-    res.json({ total: open.length, rows: open.slice(0, 200).map((s) => ({ key: s.key, awb: s.awb, name: s.customer.name, brand: s.brand, reason: s.reason, remark: s.remark, attemptedAt: s.attemptedAt, attemptNo: s.attemptNo })) });
+    res.json({ total: open.length, rows: open.slice(0, 200).map((s) => ({ key: s.key, awb: s.awb, name: s.customer.name, brand: s.brand, reason: s.reason, remark: s.remark, attemptedAt: s.attemptedAt, attemptNo: s.attemptNo, ...place(s) })) });
   });
   ops.post('/queue/start', (req, res) => {
     const s = svc.store.get('shipment', str(req.body?.key, 'key', 100));

@@ -38,6 +38,8 @@ function createWorld(place) {
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(42, 1, 0.1, 3600), mats = materials(), street = buildStreet(scene, mats, place);
   const sky = daylight(scene, renderer, mats, small() ? 1024 : 2048), play = story(scene, mats, street, still), said = answers(scene, still, street.rows);
 
+  // tools.js may slow the story down, look from somewhere else, thicken the air, or draw something of its own.
+  const mod = { speed: 1, eye: null, fog: null, each: null };
   const pos = new THREE.Vector3(), look = new THREE.Vector3(), turn = { yaw: 0, pitch: 0, zoom: 1 }, V = new THREE.Vector3(), S = new THREE.Spherical();
   let ceiling = 0, drawn = 0, flight = null, hourMove = null, stop = STOPS.area; const CLEAR = [110, 1000], haze = [...STOPS.area.haze];
   const ridePos = () => new THREE.Vector3(play.truck.group.position.x - 8.2, 3.1, 0.7), rideLook = () => new THREE.Vector3(play.truck.group.position.x + 5, 1.3, -3.2);
@@ -92,12 +94,13 @@ function createWorld(place) {
     if (++frames > 20 && raw < 0.5) { slow = slow * 0.95 + raw * 0.05; if (slow > 0.026 && ratio > 0.75) { ratio = Math.max(0.75, ratio * 0.85); renderer.setPixelRatio(ratio); size(); slow = 0.02; frames = 0; } }
   }
   function step(dt) {
-    play.update(dt, clock, sky.night); said.update(dt, clock); if (!still) sky.clock.value = clock;
+    play.update(dt * mod.speed, clock, sky.night); said.update(dt, clock); if (!still) sky.clock.value = clock;
     if (hourMove) { hourMove.t = Math.min(1, hourMove.t + dt / hourMove.seconds); sky.set(hourMove.from + (hourMove.to - hourMove.from) * move(hourMove.t)); if (hourMove.t === 1) hourMove = null; }
     const gp = goalPos(), gl = goalLook();
     if (flight) { flight.t = Math.min(1, flight.t + dt / flight.time); const k = move(flight.t), clear = stop.haze ?? CLEAR; haze[0] = flight.haze[0] + (clear[0] - flight.haze[0]) * k; haze[1] = flight.haze[1] + (clear[1] - flight.haze[1]) * k; pos.lerpVectors(flight.pos, gp, k); pos.y += Math.sin(k * Math.PI) * flight.lift; look.lerpVectors(flight.look, gl, k); if (flight.t === 1) flight = null; } else { pos.copy(gp); look.copy(gl); }
     S.setFromVector3(V.copy(pos).sub(look)); S.theta += turn.yaw + (still || stop.ride ? 0 : Math.sin(clock * 0.12) * (stop.free ? 0.05 : 0.03)); S.phi = Math.max(0.3, Math.min(1.56, S.phi + turn.pitch)); S.radius *= turn.zoom;
-    camera.position.setFromSpherical(S).add(look); camera.position.y = Math.max(0.6, camera.position.y); camera.lookAt(look); sky.follow(look, stop.reach); sky.haze(haze[0], haze[1], camera.position);
+    camera.position.setFromSpherical(S).add(look); camera.position.y = Math.max(0.6, camera.position.y); camera.lookAt(look); if (mod.eye) { const e = mod.eye(play, clock); camera.position.copy(e.from); camera.lookAt(e.to); }
+    sky.follow(mod.eye ? mod.eye(play, clock).to : look, stop.reach); sky.haze(...(mod.fog ?? haze), camera.position); mod.each?.(dt * mod.speed, camera);
     // From high up the depth buffer needs a nearer limit further away, or distant roads flicker.
     const near = Math.max(0.1, Math.min(6, camera.position.y * 0.02)); if (Math.abs(near - camera.near) > 0.02) { camera.near = near; camera.updateProjectionMatrix(); }
     // From high up nobody can see a shadow lag by a few frames, and skipping them saves a third of the work.
@@ -107,7 +110,7 @@ function createWorld(place) {
   const run = () => { last = performance.now(); renderer.setAnimationLoop(document.hidden ? null : frame); };
   document.addEventListener('visibilitychange', run);
   goTo(STOPS.area, 0); sky.set(STOPS.area.hour); play.round(); run();
-  return { goTo, hourTo, play, renderer, courierSays(word) { spoken.b.textContent = word ? `Courier: “${word}”` : ''; }, step(seconds) { for (let t = 0; t < seconds; t += 0.04) { clock += 0.04; step(0.04); } renderer.render(scene, camera); } };
+  return { goTo, hourTo, play, renderer, mod, sky, scene, camera, home, speed: () => slow, courierSays(word) { spoken.b.textContent = word ? `Courier: “${word}”` : ''; }, step(seconds) { for (let t = 0; t < seconds; t += 0.04) { clock += 0.04; step(0.04); } renderer.render(scene, camera); } };
 }
 
 // ---------------------------------------------------------------- moving between stops
@@ -160,4 +163,5 @@ addEventListener('message', (e) => {
 
 try { await document.fonts.load('700 40px "Anek Latin"').catch(() => {}); await Promise.all(['चाय', 'தமிழ்'].map((t, i) => document.fonts.load(`700 40px "Anek ${i ? 'Tamil' : 'Devanagari'}"`, t))).catch(() => {}); const place = await (await fetch('/world/place.json')).json(); world = createWorld(place); window.ndrWorld = world; document.body.classList.add('ready'); }
 catch (e) { console.warn('3D view unavailable:', e.message); document.body.classList.add('flat'); }
-go('area');
+go(Object.hasOwn(STOPS, location.hash.slice(1)) && location.hash !== '#visit' ? location.hash.slice(1) : 'area');
+if (world) (await import('/world/tools.js')).start({ THREE, world, STOPS, ORDER, go, still, stop: () => current });
