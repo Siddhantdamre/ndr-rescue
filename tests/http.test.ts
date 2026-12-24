@@ -35,6 +35,8 @@ test('the console needs a login, and a forged cookie fails', async () => {
   assert.equal((await call('POST', '/api/login', { user: config.opsUser, password: 'nope' })).status, 401);
   cookie = 'ops=' + Buffer.from(config.opsUser).toString('base64url') + '.9999999999999.' + 'a'.repeat(64);
   assert.equal((await call('GET', '/api/ops/metrics')).status, 401);
+  assert.equal((await call('POST', '/api/login', { user: ` ${config.opsUser.toUpperCase()} `, password: ` ${config.opsPassword}\n` })).status, 200);
+  assert.equal((await call('POST', '/api/login', { user: config.opsUser, password: config.opsPassword.toUpperCase() })).status, 401);
   const ok = await call('POST', '/api/login', { user: config.opsUser, password: config.opsPassword });
   cookie = ok.headers.get('set-cookie')!.split(';')[0];
   assert.equal((await call('GET', '/api/ops/metrics?source=all')).status, 200);

@@ -112,7 +112,10 @@ export function createApp(svc: Service) {
     return same(sig, hmac(`session:${user}:${exp}`)) ? user : null;
   };
   app.post('/api/login', throttle(10, 60), (req, res) => {
-    const user = str(req.body?.user, 'user', 100), ok = same(user, config.opsUser) && same(str(req.body?.password, 'password', 200), config.opsPassword);
+    // Copying a login often adds a space at either end, and phones capitalise the first letter of an email.
+    const user = str(req.body?.user, 'user', 100).trim().toLowerCase(), known = same(user, config.opsUser.trim().toLowerCase());
+    const ok = known && same(str(req.body?.password, 'password', 200).trim(), config.opsPassword.trim());
+    if (!ok) log('login.failed', { knownEmail: known });
     if (!ok) throw new HttpError(401, 'Wrong email or password');
     res.cookie('ops', session(user, Date.now() + SESSION_HOURS * 3_600_000), { httpOnly: true, sameSite: 'strict', secure: req.secure, maxAge: SESSION_HOURS * 3_600_000 });
     res.json({ user });

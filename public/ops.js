@@ -24,6 +24,7 @@ async function api(path, body) {
   if (!r.ok) throw new Error(d.error); return d;
 }
 const showLogin = () => { $('login').hidden = false; $('app').hidden = true; };
+$('login').show.onchange = (e) => { $('login').password.type = e.target.checked ? 'text' : 'password'; };
 $('login').onsubmit = async (e) => { e.preventDefault(); const f = e.target, err = f.querySelector('.error'); err.textContent = ''; try { await api('login', { user: f.user.value, password: f.password.value }); start(); } catch (x) { err.textContent = x.message; } };
 $('out').onclick = async () => { await api('logout', {}); showLogin(); };
 
