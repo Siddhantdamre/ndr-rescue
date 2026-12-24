@@ -20,12 +20,14 @@ let tab = 'chats', view = 'urgent', current = null, detailKey = '', report = fal
 
 async function api(path, body) {
   const r = await fetch('/api/' + path, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {});
-  const d = await r.json(); if (r.status === 401 && path !== 'login') { showLogin(); }
+  const d = await r.json().catch(() => ({ error: `The server is waking up (${r.status}). Please try again in a minute.` })); if (r.status === 401 && path !== 'login') { showLogin(); }
   if (!r.ok) throw new Error(d.error); return d;
 }
 const showLogin = () => { $('login').hidden = false; $('app').hidden = true; };
 $('login').show.onchange = (e) => { $('login').password.type = e.target.checked ? 'text' : 'password'; };
-$('login').onsubmit = async (e) => { e.preventDefault(); const f = e.target, err = f.querySelector('.error'); err.textContent = ''; try { await api('login', { user: f.user.value, password: f.password.value }); start(); } catch (x) { err.textContent = x.message; } };
+$('login').onsubmit = async (e) => { e.preventDefault(); const f = e.target, err = f.querySelector('.error'), go = f.querySelector('button'); err.textContent = ''; go.disabled = true; go.textContent = 'Signing in…';
+  try { await api('login', { user: f.user.value, password: f.password.value }); await start(true); } catch (x) { err.textContent = x instanceof TypeError ? 'Could not reach the server. Please try again in a minute.' : x.message; }
+  go.disabled = false; go.textContent = 'Sign in'; };
 $('out').onclick = async () => { await api('logout', {}); showLogin(); };
 
 const ago = (iso) => { const m = Math.round((Date.now() - Date.parse(iso)) / 60000); return m < 1 ? 'now' : m < 60 ? m + ' min' : m < 1440 ? Math.round(m / 60) + ' h' : Math.round(m / 1440) + ' d'; };
@@ -165,8 +167,12 @@ let typing; $('list').addEventListener('input', () => { clearTimeout(typing); ty
 $('sim').onclick = async () => { try { fail(); await api('ops/simulate', {}); } catch (e) { fail(e); } };
 const refresh = () => Promise.all([metrics(), list(), detail()]);
 let timer;
-async function start() {
-  try { await metrics(); } catch { return; }
+/** After a sign-in, a failure here must be shown: the login was accepted, so silence would look like a wrong password. */
+async function start(signedIn = false) {
+  try { await metrics(); } catch (e) {
+    if (!signedIn) return;
+    throw new Error(e.message === 'Please sign in' ? 'The password is right, but this browser did not keep the sign-in cookie. Allow cookies for this site, or use another browser window.' : `Signed in, but the desk did not load: ${e.message}`);
+  }
   $('login').hidden = true; $('app').hidden = false; clearInterval(timer); await refresh().catch(fail);
   timer = setInterval(() => { if (!document.hidden && !$('app').hidden) refresh().catch(fail); }, 3000);
 }

@@ -117,6 +117,7 @@ export function createApp(svc: Service) {
     const ok = known && same(str(req.body?.password, 'password', 200).trim(), config.opsPassword.trim());
     if (!ok) log('login.failed', { knownEmail: known });
     if (!ok) throw new HttpError(401, 'Wrong email or password');
+    log('login.ok');
     res.cookie('ops', session(user, Date.now() + SESSION_HOURS * 3_600_000), { httpOnly: true, sameSite: 'strict', secure: req.secure, maxAge: SESSION_HOURS * 3_600_000 });
     res.json({ user });
   });
