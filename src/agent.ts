@@ -4,7 +4,7 @@ import { arrival, newNumber, type Arrival } from './arrival.ts';
 import { courierNote } from './couriernote.ts';
 import { cash, changeFor, mayNeedChange, tender, withoutMoney } from './change.ts';
 import { brandConfig } from './config.ts';
-import { bookableSlots, checkDate, earliest, istDate, showBooking } from './dates.ts';
+import { bookableSlots, checkDate, earliest, istDate, offsetOf, showBooking, weekday } from './dates.ts';
 import { answerTo, courierNotes, MAX_NOTES, noteLines, pinFits, pinLink, takeNotes, takePin, whichQuestion } from './doorstep.ts';
 import { aboutWord, doorWord, showWord, spokenWord } from './doorword.ts';
 import { assist, type LlmClient } from './llm.ts';
@@ -33,6 +33,8 @@ export interface AgentDeps { store: Store; outbox: Outbox; client: (tenant: stri
  * Flow for each customer message: read it (rules, then the model if the rules are lost), decide, read the outcome back,
  * and write to the TMS only after a yes. Messages for one conversation run one at a time.
  */
+const ADAY_LATER = /\b(?:a|one|1) day (?:later|after(?! tom))\b|\b(?:the )?next day\b|\bek din (?:baad|aage)\b|एक दिन (?:बाद|आगे)|அடுத்த நாள்|ஒரு நாள் (?:கழித்து|தள்ளி)/i;
+
 export class Agent {
   private d: AgentDeps;
   private locks = new Map<string, Promise<unknown>>();
@@ -66,6 +68,8 @@ export class Agent {
     else {
       c.hint = this.learn.suggest(c, s);
       this.post(c, 'agent', opening(s, lang, brand.tone, !!s.customer.lang, this.now()));
+      // Nothing is being asked of them, so silence is fine: no reminder, and no place in the desk's queue.
+      if (s.applied.rto) c.status = 'closed'; else if (s.applied.booking && s.applied.booking.date >= istDate(this.now())) c.status = 'resolved';
       addEvent(this.d.store, s, 'CONVERSATION_STARTED', `${s.reason} (${lang})`, 'agent');
     }
     this.save(c);
@@ -103,6 +107,8 @@ export class Agent {
     if (c.status === 'human') { // the desk is talking; only a legal STOP is still acted on
       return r.optOut ? this.optOut(c, s) : [];
     }
+    const onTable = c.pending?.booking ?? s.applied.booking;
+    if (!r.date && onTable && ADAY_LATER.test(text)) { const o = offsetOf(onTable.date, now) + 1, next = [o, o + 1].map((n) => istDate(now, n)).find((d) => weekday(d) !== 0)!; r.date = next; r.slot ??= onTable.slot; r.affirm = r.agrees = false; r.understood = true; }
     if (r.optOut) { if (brandConfig(s.brand).languages.includes(r.lang)) c.lang = r.lang; return this.optOut(c, s); }
     // Wishes for the courier, a pin and our own questions are taken out first; everything below reads only what is left.
     const spot = takePin(text, s), wish = takeNotes(spot.rest, this.wantsAddress(c, s) || !!r.address?.pincode), q = wish.ids.length || spot.pin ? null : whichQuestion(text), took = !!(wish.ids.length || spot.pin || spot.far || q?.exact);
@@ -157,6 +163,9 @@ export class Agent {
       c.atDoor = true; addEvent(this.d.store, s, 'DOOR_WORD_FAILED', 'Customer says the visitor did not know the door word', 'customer');
       return [say('door_failed', l), ...this.handoff(c, s, 'At the door now: the visitor did not know the door word')];
     }
+    // Two taps on YES, or a message sent twice, is one answer. The second must not count as "yes, the courier came".
+    const prior = c.messages.at(-3), mine = c.messages.at(-1);
+    if (c.visit?.asked && c.visit.answer === null && prior?.from === 'customer' && mine && prior.text.trim().toLowerCase() === text.trim().toLowerCase() && Date.parse(mine.at) - Date.parse(prior.at) < 4000 && s.applied.booking) return [say('already_done', l, { what: this.summary(s, l) }), say('ask_visit', l)];
     if (newNumber(text) && !c.pending && !r.date) return this.handoff(c, s, 'Gave another phone number. The TMS cannot take it, so tell the hub');
     const seen = s.applied.booking && !c.pending && !r.date ? arrival(text) : null, atGate = seen && this.arrived(c, s, seen, now);
     if (atGate) return atGate;

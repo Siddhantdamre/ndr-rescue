@@ -62,7 +62,7 @@ With no `TMS_API_KEY`, the app creates a sandbox key on first start and remember
 ```sh
 npm test                                   # failures, safety, HTTP, held-out conversations
 npm run eval:public                        # held-out conversations and dispute labels
-npm run eval:messy                         # messy real-world messages (add messy2 to messy13 for the other sets)
+npm run eval:messy                         # messy real-world messages (add messy2 to messy16 for the other sets)
 npm run eval                               # the 300 pilot conversations, against a bad mock TMS (see below)
 npm run experiments                        # the paper's experiments; takes several minutes
 npm run load                               # 500 customers, 50 new ones a second
@@ -92,7 +92,7 @@ A reply is returned after any TMS write has finished. After STOP, `messages` is 
 |---|---|
 | 300 pilot conversations, final TMS state | 300 / 300 |
 | Held-out conversations, written separately | 108 / 108 after fixes; 102 / 108 on first run |
-| 670 messy real-world chats: suspicion, anger, "leave it with the guard", "I didn't say yes", other languages | 670 / 670 after fixes, 0 wrong TMS writes. First runs on unseen messages were lower (see below) |
+| 790 messy real-world chats: suspicion, anger, "leave it with the guard", "I didn't say yes", other languages | 790 / 790 after fixes, 0 wrong TMS writes. First runs on unseen messages were lower (see below) |
 | Double bookings with up to 50% of replies lost | 0 of 6,000; without the idempotency key, 19% at 20% lost |
 | Wrong bookings when 10% to 50% of words have a typo | 0.5% to 0.6%, with a customer who says yes to everything |
 | Customer disputes of the courier's reason, 94 labelled messages | 94 / 94 after fixes; 90 / 94 on first run |
@@ -103,7 +103,7 @@ A reply is returned after any TMS write has finished. After STOP, `messages` is 
 
 The rules were tuned on the 300 pilot conversations, so that score shows coverage, not generalisation. The first-run scores are the fairer guide to new phrasing.
 
-The messy messages came in thirteen sets, each written before the rules were changed for it, and all by the same author as the rules. Real customers will differ, so expect the first-run scores, not the final ones:
+The messy messages came in sixteen sets, each written before the rules were changed for it, and all by the same author as the rules. Real customers will differ, so expect the first-run scores, not the final ones:
 
 | Unseen when scored | Agent before this work | Agent on first run | Wrong TMS writes, before → first run → after fixes |
 |---|---|---|---|
@@ -119,8 +119,11 @@ The messy messages came in thirteen sets, each written before the rules were cha
 | Set 11 (60), written as a judge would test | not run | 57 | not run → 2 → 0 |
 | Set 12 (44), harder: corrected addresses, other places | not run | 36 | not run → 6 → 0 |
 | Set 13 (33), after fixing what set 12 found | not run | 31 | not run → 0 → 0 |
+| Set 14 (40) | not run | 31 | not run → 2 → 0 |
+| Set 15 (40) | not run | 36 | not run → 2 → 0 |
+| Set 16 (40) | not run | 36 | not run → 2 → 0 |
 
-Sets 4 to 6 showed the costliest kind of mistake: "I didn't say yes", "why should I confirm?" and "I will confirm later" were each taken as a yes. A booking now needs a clear yes with no doubt, condition or question beside it. The four misses in set 7 were wrong labels, not wrong replies, and the labels were corrected: one asked for a day outside the booking window, and three added a request, which the agent rightly reads back first. One label in set 9 was corrected for the same reason. Set 10 also checks what the reply says and who acts next, on subjects the agent had just been improved for, so its first run is less independent than the others. Sets 11 and 12 showed that words around an address ("it should be…", "we have moved to…") were saved inside it, and that "deliver it to my office" booked the old address. Three of their labels were corrected too: how one landmark is worded, one house number, and one "opposite". Across sets 4 to 13, a new conversation was handled fully right 435 times out of 483 (90%) on the first run.
+Sets 4 to 6 showed the costliest kind of mistake: "I didn't say yes", "why should I confirm?" and "I will confirm later" were each taken as a yes. A booking now needs a clear yes with no doubt, condition or question beside it. The four misses in set 7 were wrong labels, not wrong replies, and the labels were corrected: one asked for a day outside the booking window, and three added a request, which the agent rightly reads back first. One label in set 9 was corrected for the same reason. Set 10 also checks what the reply says and who acts next, on subjects the agent had just been improved for, so its first run is less independent than the others. Sets 11 and 12 showed that words around an address ("it should be…", "we have moved to…") were saved inside it, and that "deliver it to my office" booked the old address. Three of their labels were corrected too: how one landmark is worded, one house number, and one "opposite". Set 14 found the worst one: "बस स्टॉप के सामने" (opposite the bus stop) was read as STOP and opted the customer out. Set 16 found that "if it's not tomorrow morning, I don't want it" was read as a cancellation. Across sets 4 to 16, a new conversation was handled fully right 538 times out of 603 (89%) on the first run.
 
 Two labels in set 3 were corrected after its first run: the language of one message, and the landmark wording of one address. A miss usually means the agent asks again. After any misunderstanding the chat offers a "Talk to a person" button, and after three it hands over by itself.
 

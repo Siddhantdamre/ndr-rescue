@@ -58,3 +58,30 @@ test('"did not like it, take it back" is a return, and "if I do not like it?" is
   }
   await tms.stop();
 });
+/** A false STOP loses the parcel, and a missed one breaks a promise, so both are checked. */
+test('STOP is heard, and a bus stop is not a STOP', () => {
+  const stop = (t: string, expecting?: 'landmark') => read(t, { now: new Date('2026-12-21T05:00:00Z'), lang: 'en', addressMode: !!expecting, expecting }).optOut;
+  for (const t of ['बस स्टॉप के सामने','पुणे 411038, बस स्टॉप के पास','near BUS STOP, Andheri','opposite the bus stop','Metro stop ke paas','பஸ் ஸ்டாப் அருகில்','பேருந்து ஸ்டாப்','bas stop ke paas',"don't update my address","don't update the address, same one","please stop by tomorrow and text me","don't stop at the gate, message me when here",'phone band tha, update kar na','my chat app was down, tomorrow','tell him to stop at the second gate and message me','no more delays please','remove this from the box before delivery','stop at the shop and send msg','message mat karna guard ko, seedha aa jao','stop the delivery for today, come tomorrow','full stop','one stop after dadar station','no updates since monday, where is it',"I didn't get any message from the courier",'no contact number is needed','संदेश मिला, कल भेजो','last stop of bus 21']) assert.equal(stop(t), false, t);
+  for (const t of ['STOP','stop','Stop.','please stop','बस स्टॉप','स्टॉप','स्टॉप करो','stop messaging me','stop sending messages','ஸ்டாப்','bas stop karo','Stop it','unsubscribe','मैसेज बंद करो','no more messages','remove my number',"don't message me",'I said STOP','near bus stop, now stop messaging me',"don't send any more updates",'stop all updates','message mat karo','मुझे मैसेज मत करो','stpo','take my number off your list']) assert.equal(stop(t), true, t);
+  for (const t of ['बस स्टॉप', 'bas stop', 'bus stop']) assert.equal(stop(t, 'landmark'), false, t);
+});
+test('a doubled yes is one answer, and a reopened booking asks for nothing', async () => {
+  let at = Date.parse('2026-12-21T05:00:00Z'); const NOW = () => new Date(at), tms = await new MockTms().start(); tms.now = NOW;
+  const svc = new Service({ store: new Store({}), tms: { base: tms.base, limit: 1e9, backoffMs: 5 }, now: NOW, llm: null }); await svc.store.init();
+  const awb = tms.add('CUSTOMER_NOT_REACHABLE', 'en'), c = (await svc.startEval(awb, 'k'))!; await svc.agent.receive(c.id, 'tomorrow evening');
+  await Promise.all([svc.agent.receive(c.id, 'yes'), svc.agent.receive(c.id, 'Yes')]); assert.equal(c.visit!.answer, null); assert.equal(tms.writes.length, 1);
+  at += 60_000; await svc.agent.receive(c.id, 'yes'); assert.equal(c.visit!.answer, 'yes');
+  const again = (await svc.startEval(awb, 'k'))!; assert.equal(again.status, 'resolved'); at += 90 * 3600_000; await svc.silence(); assert.equal(again.messages.length, 1); assert.equal(again.status, 'resolved');
+  await tms.stop();
+});
+test('"a day later" moves the day on the table and skips Sunday', async () => {
+  const NOW = new Date('2026-12-25T05:00:00Z'), tms = await new MockTms().start(); tms.now = () => NOW; // Friday
+  const svc = new Service({ store: new Store({}), tms: { base: tms.base, limit: 1e9, backoffMs: 5 }, now: () => NOW, llm: null }); await svc.store.init();
+  const awb = tms.add('CUSTOMER_NOT_REACHABLE', 'en'), c = (await svc.startEval(awb, 'k'))!; for (const t of ['tomorrow morning', 'no, a day later', 'yes']) await svc.agent.receive(c.id, t);
+  assert.deepEqual(tms.ships.get(awb)!.next, { date: '2026-12-28', slot: 'morning' }); await tms.stop();
+});
+test('"if it is not tomorrow, I do not want it" asks for tomorrow', () => {
+  const says = (t: string) => read(t, { now: new Date('2026-12-21T05:00:00Z'), lang: 'en', addressMode: false });
+  for (const t of ["If it's not tomorrow morning, I don't want it", "if you can't come tomorrow morning then I don't want it", 'agar kal subah nahi aaya to nahi chahiye', 'अगर कल सुबह नहीं आया तो नहीं चाहिए']) { const r = says(t); assert.deepEqual([r.cancel, r.date, r.slot], [false, '2026-12-22', 'morning'], t); }
+  for (const t of ["I don't want it", 'if it is broken I do not want it, cancel', 'nahi chahiye']) assert.equal(says(t).cancel, true, t);
+});
