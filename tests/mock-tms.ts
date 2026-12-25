@@ -24,6 +24,7 @@ export class MockTms {
       const url = new URL(req.url!, 'http://x'), parts = url.pathname.split('/').filter(Boolean);
       const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : {};
       if (parts[1] === 'pincodes') return send(200, { pincode: parts[2], valid: /^\d{6}$/.test(parts[2]), serviceable: /^\d{6}$/.test(parts[2]) && !['999999', '560001', '799001'].includes(parts[2]) });
+      if (parts[1] === 'sandbox' && parts[2] === 'ndr') { const awb = this.add(body.reason_code, body.language); return send(201, { ...this.ships.get(awb)!.ndr, status: 'open' }); }
       if (parts[1] === 'ndr') {
         const awb = url.searchParams.get('awb'), page = Number(url.searchParams.get('page') ?? 1);
         const all = [...this.ships.values()].filter((s) => (awb ? s.awb === awb : s.open)).map((s) => ({ ...s.ndr, status: s.open ? 'open' : 'closed' }));

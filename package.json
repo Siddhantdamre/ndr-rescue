@@ -20,7 +20,8 @@
     "map:build": "node --disable-warning=ExperimentalWarning scripts/build-map.ts",
     "experiments": "node --disable-warning=ExperimentalWarning eval/experiments/all.ts",
     "load": "node --disable-warning=ExperimentalWarning eval/load.ts",
-    "eval:sandbox": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env eval/sandbox.ts"
+    "eval:sandbox": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env eval/sandbox.ts",
+    "eval:learn": "node --disable-warning=ExperimentalWarning eval/learn.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.25.0",

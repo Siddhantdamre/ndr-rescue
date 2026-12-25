@@ -1,5 +1,6 @@
 import { mayNeedChange } from './change.ts';
 import { bookableDates, bookableSlots, SLOT_NAMES } from './dates.ts';
+import { NOTES } from './doorstep.ts';
 import { dayName, say } from './replies.ts';
 import type { Conversation, Lang, Shipment } from './types.ts';
 
@@ -43,5 +44,8 @@ function open(c: Conversation, s: Shipment, now: Date, needsAddress: boolean): C
   const last = c.messages.at(-1)?.text ?? '';
   if (s.reason === 'CUSTOMER_REFUSED' && !d.slot && (c.status === 'waiting' || last.includes(say('ask_redeliver_or_return', l)))) return [w('again'), w('back')];
   const days = (d.slot ? bookableSlots(now).filter((b) => b.slot === d.slot).map((b) => b.date) : bookableDates(now)).map((x) => ({ label: dayName(x, now, l), text: dayName(x, now, l) }));
-  return [...(s.reason === 'COD_NOT_READY' && !s.applied.prepaid && d.prepaid !== false ? [w('online')] : []), ...days, ...(c.laterOffered ? [w('later')] : [])];
+  // What learn.ts would offer first: a whole answer in one tap, so most people need no second question.
+  const h = !d.slot && c.hint && bookableSlots(now).some((b) => b.date === c.hint!.date && b.slot === c.hint!.slot) ? c.hint : null, time = h && `${dayName(h.date, now, l)}, ${SLOT_NAMES[l][h.slot]}`;
+  const again = h ? h.notes.map((id) => NOTES.find((n) => n.id === id)?.label[l]).filter(Boolean) : [], first = h ? [{ label: [time, ...again].join(' · '), text: [time, ...again].join('. ') }] : [];
+  return [...first, ...(s.reason === 'COD_NOT_READY' && !s.applied.prepaid && d.prepaid !== false ? [w('online')] : []), ...days, ...(c.laterOffered ? [w('later')] : [])];
 }

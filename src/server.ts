@@ -48,7 +48,7 @@ export function createApp(svc: Service) {
   // Only the desk, the world map and their map worker (which follows its own policy, not the page's) may load map tiles, and only from the tile hosts.
   const TILES = 'https://tiles.openfreemap.org', WORLD = `${TILES} https://s3.amazonaws.com/elevation-tiles-prod/ https://tiles.maps.eox.at`, HOMES = 'https://overturemaps-extras-us-west-2.s3.us-west-2.amazonaws.com';
   // The desk may reach the street tiles only. Hills and satellite pictures are for the world map and the worker both maps share.
-  const hosts = (path: string) => (path === '/earth-tiles.js' ? HOMES : /^\/(earth(?:\.html)?|vendor\/maplibre-gl-worker\.mjs)$/.test(path) ? WORLD : /^\/ops\/?$/.test(path) ? TILES : null);
+  const hosts = (path: string) => (path === '/earth-tiles.js' ? `${HOMES} ${TILES}` : /^\/(earth(?:\.html)?|vendor\/maplibre-gl-worker\.mjs)$/.test(path) ? WORLD : /^\/ops\/?$/.test(path) ? TILES : null);
   const csp = (maps: string | null) => `default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:${maps ? ` blob: ${maps}; connect-src 'self' ${maps}; worker-src 'self' blob:` : ''}; frame-ancestors 'self'; base-uri 'none'`;
   app.use((_req, res, next) => {
     res.set({ 'content-security-policy': csp(hosts(_req.path)), 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'permissions-policy': 'camera=(), geolocation=(self), microphone=(self)' });
@@ -222,6 +222,13 @@ export function createApp(svc: Service) {
     if (!s || s.tenant !== svc.liveTenant) throw new HttpError(404, 'Unknown shipment');
     res.json({ id: s.conversationId ?? svc.contact(s).id });
   });
+  // ---- what the app has learned: look at it, correct it, switch it off
+  ops.get('/learning', (_req, res) => { res.json({ ...svc.agent.learn.view(), ask: svc.agent.learn.deskDue() }); });
+  ops.post('/learning', async (req, res) => {
+    if (!svc.agent.learn.change(str(req.body?.what, 'what', 20), String(req.body?.phrase ?? '').slice(0, 200))) throw new HttpError(400, 'Unknown change');
+    await svc.store.flush(); res.json({ ok: true });
+  });
+  ops.post('/feedback', async (req, res) => { const g = req.body?.good; svc.agent.learn.deskSays(typeof g === 'boolean' ? g : null, String(req.body?.text ?? '')); await svc.store.flush(); res.json({ ok: true }); });
   let simulating = false;
   ops.post('/simulate', (_req, res) => {
     if (simulating) throw new HttpError(409, 'A simulation is already running');

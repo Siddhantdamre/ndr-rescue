@@ -12,6 +12,7 @@ import { askWhen, dateProblem, opening, readBack, say, showAddress, vars, type K
 import { anything, COURIER_NOTE, situation } from './situations.ts';
 import type { Store } from './store.ts';
 import type { TmsClient } from './tms.ts';
+import { Learner } from './learn.ts';
 import { recordAccount, saysNobodyCame, statement, visitAnswer } from './witness.ts';
 import type { Address, Booking, Conversation, Lang, Message, Outcome, Pending, Shipment } from './types.ts';
 
@@ -29,7 +30,8 @@ export interface AgentDeps { store: Store; outbox: Outbox; client: (tenant: stri
 export class Agent {
   private d: AgentDeps;
   private locks = new Map<string, Promise<unknown>>();
-  constructor(deps: AgentDeps) { this.d = deps; }
+  readonly learn: Learner;
+  constructor(deps: AgentDeps) { this.d = deps; this.learn = new Learner(deps.store, () => this.now()); }
   now() { return this.d.now?.() ?? new Date(); }
 
   /** Serialises work per conversation, so two quick "yes" messages cannot both commit. */
@@ -56,6 +58,7 @@ export class Agent {
     s.conversationId = c.id;
     if (s.applied.optOut) { c.status = 'opted_out'; c.outcome = 'opt_out'; addEvent(this.d.store, s, 'CONTACT_BLOCKED', 'Customer has opted out', 'system'); }
     else {
+      c.hint = this.learn.suggest(c, s);
       this.post(c, 'agent', opening(s, lang, brand.tone, !!s.customer.lang));
       addEvent(this.d.store, s, 'CONVERSATION_STARTED', `${s.reason} (${lang})`, 'agent');
     }
@@ -77,7 +80,8 @@ export class Agent {
       const s = this.shipmentOf(c);
       this.post(c, 'customer', text.slice(0, 2000), via);
       addEvent(this.d.store, s, 'CUSTOMER_REPLIED', via === 'voice' ? 'By voice' : 'By chat', 'customer');
-      const replies = c.status === 'opted_out' ? [] : await this.decide(c, s, text);
+      const before = c.confused, replies = c.status === 'opted_out' ? [] : await this.decide(c, s, text);
+      if (c.confused > before) this.learn.puzzled(c, text);
       const sent = replies.length ? [this.post(c, 'agent', replies.join('\n\n'), via)] : [];
       this.save(c);
       await this.d.store.flush();
@@ -121,6 +125,9 @@ export class Agent {
     const pays = cash(s, c) && !r.discount ? tender(text, s.codAmount) : null;
     // Read the rest without the money words: the "change" in "yes, I have exact change" is coins, not a change of plan.
     if (pays) { const rest = read(withoutMoney(text), { now, lang: c.lang, addressMode: false }); r.affirm = rest.affirm; r.agrees = rest.agrees; r.negate = rest.negate; r.doubt = rest.doubt; r.understood = true; r.noCash = false; if (r.question === 'amount') r.question = null; if (r.address && !r.address.pincode) r.address = null; }
+    // Words that customers or the desk have explained before. They are read as the plain word and confirmed like it.
+    const learned = r.understood ? null : this.learn.meaning(c, text);
+    if (learned) { r = read(learned, { now, lang: c.lang, addressMode: false }); r.lang = c.lang; } else this.learn.explained(c, r);
     if (!r.understood && this.d.llm) r = await assist(this.d.llm, text, r, c, s, now, x);
     if (brandConfig(s.brand).languages.includes(r.lang)) c.lang = r.lang;
     const l = c.lang, v = vars(s);
@@ -201,6 +208,7 @@ export class Agent {
       } else if (r.cancel || r.notOrdered) { c.pending = null; c.draft = {}; }
       else if (!changes && r.agrees && !r.negate) return [...notes, ...(await this.commit(c, s, p, 'agent'))];
       else if (!changes && r.negate) {
+        this.learn.settled(c, false);
         c.pending = null; c.status = 'active';
         // Forget what was rejected, keep nothing half-true. The customer states the change next.
         c.draft = p.address ? { line1: p.address.line1, landmark: p.address.landmark, pincode: p.address.pincode, landmarkAsked: true } : { prepaid: p.prepaid };
@@ -374,6 +382,7 @@ export class Agent {
     for (const step of steps) {
       const res = await step.run();
       if (res.state === 'done') {
+        if (actor === 'agent') { if (step.outcome === 'reattempt') this.learn.booked(c, s, p.booking!); this.learn.settled(c, true); }
         c.outcome = step.outcome; c.resolvedAt ??= this.now().toISOString();
         if (step.outcome === 'reattempt' && hadBooking) c.reschedules++;
         out.push(step.done());
@@ -410,12 +419,13 @@ export class Agent {
   /** Only after the outcome is saved, only once, and in the same message, so it can neither delay a rescue nor add a charge. */
   private askVisit(c: Conversation, actor: 'agent' | 'ops'): string[] {
     if (c.visit || actor === 'ops') return [];
+    if (!saysNobodyCame(c.account) && !this.learn.mayAsk(c, this.shipmentOf(c))) return [];
     c.visit = saysNobodyCame(c.account) ? { answer: 'no', asked: false } : { answer: null, asked: true };
     return c.visit.asked ? [say('ask_visit', c.lang)] : [];
   }
 
   private async optOut(c: Conversation, s: Shipment): Promise<string[]> {
-    c.pending = null; c.draft = {}; c.status = 'opted_out'; c.outcome = 'opt_out'; c.takenBy = null; c.voice = 'none';
+    this.learn.forget(s); c.pending = null; c.draft = {}; c.status = 'opted_out'; c.outcome = 'opt_out'; c.takenBy = null; c.voice = 'none';
     s.applied.optOut = false;
     // Local block first: it holds even if the TMS is down. Eval and demo tenants reuse one phone number, so only live opt-outs apply across shipments.
     if (c.source === 'live') this.d.store.save('optout', s.customer.phoneHash, { id: s.customer.phoneHash, at: this.now().toISOString() });

@@ -1,3 +1,4 @@
+import type { Meaning } from './learn.ts';
 import type { Request } from './situations.ts';
 
 export type Lang = 'en' | 'hi' | 'hinglish' | 'ta';
@@ -68,6 +69,10 @@ export interface Conversation {
   noCalls?: boolean; complaint?: boolean;
   /** Someone is at the door and could not say the door word. */
   atDoor?: boolean;
+  /** The time offered first, chosen by learn.ts. Only a button: it is read and confirmed like anything else. */
+  hint?: Booking & { notes: string[]; habit: boolean };
+  /** Words we did not know, and what the customer turned out to mean. */
+  puzzle?: { phrase: string; means?: Meaning; used?: boolean };
   handoffReason: string | null; takenBy: string | null;
   cost: { outbound: number; llmCalls: number; llmUsd: number };
 }
