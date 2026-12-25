@@ -6,7 +6,7 @@ import { anthropicClient, type LlmClient } from './llm.ts';
 import { addEvent, Outbox } from './outbox.ts';
 import { log, open, phoneHash, seal, sha } from './privacy.ts';
 import { Store, StoreError } from './store.ts';
-import { createSandboxTenant, TmsClient, type RawNdr, type TmsOptions } from './tms.ts';
+import { createSandboxTenant, TmsClient, TmsError, type RawNdr, type TmsOptions } from './tms.ts';
 import type { Conversation, Lang, Reason, Shipment } from './types.ts';
 
 const REASONS: Reason[] = ['CUSTOMER_NOT_REACHABLE', 'ADDRESS_ISSUE', 'FUTURE_DELIVERY_REQUESTED', 'CUSTOMER_REFUSED', 'COD_NOT_READY'];
@@ -162,12 +162,19 @@ export class Service {
       void run();
       this.timers.push(setInterval(() => void run(), seconds * 1000));
     };
-    every('poll', config.pollSeconds, () => this.poll(false));
+    every('poll', config.pollSeconds, async () => { try { await this.poll(false); } catch (e) { if (!(await this.renewSandbox(e))) throw e; } });
     every('outreach', 20, async () => this.outreach());
     every('silence', 10, () => this.silence());
     every('outbox', 15, () => this.drainOutbox());
     // The kick-off call warned that webhooks drop events and pages shift as NDRs close, so everything is re-read now and then.
     this.timers.push(setInterval(() => void this.poll(true).catch(() => {}), 45 * 60_000));
+  }
+  /** The sandbox was reset, so the key we made for ourselves is gone. Make a new one. A key somebody gave us is theirs to replace. */
+  async renewSandbox(e: unknown, make = () => createSandboxTenant('ndr-rescue-pilot')): Promise<boolean> {
+    if (config.tmsKey || !(e instanceof TmsError) || e.status !== 401) return false;
+    this.liveTenant = this.addTenant(await make()); this.sync.total = 0;
+    this.store.save('meta', 'live_tenant', { id: 'live_tenant', value: this.liveTenant });
+    log('sandbox.renewed'); await this.poll(true); return true;
   }
   private halt() { this.halted = true; for (const t of this.timers) clearInterval(t); }
   async stop() { this.halt(); await this.store.close(); }
@@ -224,13 +231,13 @@ export class Service {
   }
   async drainOutbox() {
     const pending = this.store.all('outbox').filter((o) => o.state === 'pending').sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-    for (const item of pending) {
+    for (const item of pending) try {
       const s = this.store.get('shipment', item.shipmentKey);
       if (!s || Date.now() - Date.parse(item.createdAt) < 10_000) continue; // the request that created it may still be trying
       const result = await this.outbox.resume(item, s, this.agent.now());
       const c = item.conversationId ? this.store.get('conversation', item.conversationId) : undefined;
       if (c) await this.agent.settle(c, item.action, result);
-    }
+    } catch (e) { if (e instanceof StoreError) throw e; log('outbox.skipped', { action: item.action, message: (e as Error).message }); } // one bad item must not hold up the bookings behind it
   }
 
   // ---------------------------------------------------------------- demo traffic
@@ -241,7 +248,8 @@ export class Service {
     const free = this.store.all('shipment').filter((s) => s.tenant === this.liveTenant && s.open && !s.conversationId);
     const picked = Array.from({ length: Math.min(count, free.length) }, () => free.splice(Math.floor(Math.random() * free.length), 1)[0]);
     for (const s of picked) {
-      const options = this.samples!.filter((x) => x.reason_code === s.reason && x.customer_turns.length);
+      if (s.conversationId) continue; // the agent wrote to them while the earlier ones were playing
+      const options = this.samples!.filter((x) => x.reason_code === s.reason && x.customer_turns.length); if (!options.length) continue;
       const turns = options[Math.floor(Math.random() * options.length)].customer_turns;
       const c = this.agent.start(s, 'simulated');
       for (const t of turns) { await new Promise((r) => setTimeout(r, 1200 + Math.random() * 1500)); await this.agent.receive(c.id, t); }

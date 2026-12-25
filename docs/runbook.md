@@ -27,6 +27,9 @@ For whoever keeps the pilot running. One web service and one Postgres database.
 
 | Symptom | What the system does | What to do |
 |---|---|---|
+| Database asleep or restarting when the app starts | Opens the pages, holds requests for up to 25 seconds, keeps trying to connect | Nothing |
+| The sandbox was reset (TMS answers 401) | Makes itself a new sandbox key and reads everything again. A key set in `TMS_API_KEY` is never replaced | Nothing, or set a new `TMS_API_KEY` |
+| `outbox.skipped` in the logs | One saved update cannot be finished. The ones behind it carry on | Search the logs for it, open that chat, press **Compare with TMS** |
 | TMS is down | Tells customers it is still saving, retries with the same key | Nothing. Watch `lastPollAt`; the queue drains by itself |
 | Database is down | Answers 503, holds changes in memory, keeps retrying | Restore the database. Do not restart the app first |
 | "I was booked for the wrong day" | | Open the conversation, read the timeline, press **Compare with TMS**. Take over and book the right slot |

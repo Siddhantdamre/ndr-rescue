@@ -177,5 +177,6 @@ A customer's address is never sent to any of these services. When customers open
 - New conversations were written before the rules were changed for them, and first-run scores were kept. They caught "I didn't say yes" being taken as a yes.
 - The mock TMS loses replies to writes that succeeded. Removing the idempotency key there double-books 19%.
 - Playing customer, desk, courier and judge found what tests had missed: a second failed visit was ignored, and the courier's note repeated the customer's complaint about the courier.
+- Reading the finished code line by line found faults no test had hit: one broken item could block the retry queue, and a reset sandbox would have stopped the live demo. `tests/recovery.test.ts` covers them.
 - A cleverer learning method (Thompson sampling) was measured, did worse than the simple one, and was dropped.
 - Not checked: Hindi and Tamil wording by a native speaker, and the live model.

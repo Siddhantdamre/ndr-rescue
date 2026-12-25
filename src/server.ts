@@ -58,13 +58,13 @@ export function createApp(svc: Service, holdMs = 25_000) {
   const str = (v: unknown, name: string, max = 2000) => { if (typeof v !== 'string' || !v.trim()) throw new HttpError(400, `"${name}" must be a non-empty string`); if (v.length > max) throw new HttpError(400, `"${name}" is too long; the limit is ${max} characters`); return v; };
   const texts = (ms: Message[]) => ({ messages: ms.map((m) => ({ text: m.text })) });
 
-  // A database outage keeps this green: a restart would lose the changes still waiting in memory. `unsaved` shows it instead.
   // Just woken: pages open at once, and anything that needs the saved data waits for it instead of failing.
   app.use(['/api', '/healthz'], async (_req, res, next) => {
     if (svc.loaded || !svc.begun) return next();
     let timer: NodeJS.Timeout | undefined; await Promise.race([svc.init(), new Promise((r) => { timer = setTimeout(r, holdMs); })]); clearTimeout(timer);
     if (svc.loaded) return next(); res.set('retry-after', '5').status(503).json({ ok: false, error: 'We are starting up. Please try again in a few seconds.' });
   });
+  // A database outage keeps this green: a restart would lose the changes still waiting in memory. `unsaved` shows it instead.
   app.get('/healthz', (_req, res) => { const ok = !svc.store.superseded; res.status(ok ? 200 : 503).json({ ok, store: svc.store.durable, unsaved: svc.store.unsaved, databaseFailingSince: svc.store.failingSince, evalHooks: config.evalHooks, model: config.anthropicKey ? config.llmModel : null, lastPollAt: svc.sync.lastPollAt, lastError: svc.sync.lastError }); });
 
   // During a deploy the old server hands over to the new one and must not answer from old data.
@@ -180,7 +180,7 @@ export function createApp(svc: Service, holdMs = 25_000) {
   /** What the TMS says right now, next to what we believe. The first thing to open when a reschedule is disputed. */
   ops.get('/conversations/:id/tms', async (req, res) => { const s = svc.agent.shipmentOf(conv(req)); res.json(await svc.client(s.tenant)!.shipment(s.awb)); });
   const act = (path: string, fn: (c: Conversation, req: Request, user: string) => Promise<unknown>) => ops.post(`/conversations/:id/${path}`, async (req, res) => {
-    try { await fn(conv(req), req, res.locals.user as string); } catch (e) { if (e instanceof HttpError || e instanceof TmsError) throw e; throw new HttpError(409, (e as Error).message); }
+    try { await fn(conv(req), req, res.locals.user as string); } catch (e) { if ((e as Error).constructor !== Error) throw e; throw new HttpError(409, (e as Error).message); } // a plain Error is the agent saying no; anything else is a fault, and is logged
     res.json({ ok: true });
   });
   act('take', (c, _r, user) => svc.agent.take(c, user));

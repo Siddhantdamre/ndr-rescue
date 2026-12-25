@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import type { Lang } from './types.ts';
 
 const env = process.env;
-const num = (name: string, fallback: number) => (env[name] ? Number(env[name]) : fallback);
+const num = (name: string, fallback: number) => { const n = Number(env[name]); return env[name]?.trim() && Number.isFinite(n) ? n : fallback; }; // "60s" would become NaN, and a timer set to NaN never rests
 const flag = (name: string, fallback: boolean) => (env[name] === undefined || env[name] === '' ? fallback : ['1', 'true', 'yes'].includes(env[name]!.toLowerCase()));
 
 /** Hosts often offer the address inside a command (psql 'postgresql://...') or in quotes. Take the address out of it. Errors never repeat the value: it holds a password. */

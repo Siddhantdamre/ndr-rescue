@@ -126,25 +126,34 @@ const locale = () => ({ en: 'en-IN', hinglish: 'hi-IN', hi: 'hi-IN', ta: 'ta-IN'
 const spoken = (t) => t.replace(/https?:\S+/g, '').replace(/[^\p{L}\p{M}\p{N}\p{P}\s₹]/gu, '');
 const speak = (t) => new Promise((ok) => { if (!window.speechSynthesis) return ok(); const u = new SpeechSynthesisUtterance(spoken(t)); u.lang = locale(); const v = speechSynthesis.getVoices().find((x) => x.lang.replace('_', '-') === u.lang); if (v) u.voice = v; const limit = setTimeout(ok, 30000); u.onend = u.onerror = () => { clearTimeout(limit); ok(); }; speechSynthesis.cancel(); speechSynthesis.speak(u); });
 const listen = () => new Promise((ok, no) => { const r = new Recognition(); r.lang = locale(); r.onresult = (e) => ok(e.results[0][0].transcript); r.onerror = (e) => (e.error === 'no-speech' ? ok('') : no(new Error(e.error === 'not-allowed' ? 'Please allow the microphone to talk.' : 'Voice is not available right now.'))); r.onend = () => ok(''); r.start(); });
-function incoming() { $('ringTitle').textContent = 'Incoming call'; $('ringText').textContent = state.brand + ' delivery assistant is calling about your order.'; $('answer').hidden = false; $('hang').textContent = 'Decline'; $('ring').showModal(); }
+const RING = {
+  en: ['Incoming call', 'delivery assistant is calling about your order.', 'Answer', 'Decline', 'Hang up', 'On call', 'Listening…', 'Close'],
+  hinglish: ['Call aa rahi hai', 'delivery assistant aapke order ke baare mein call kar raha hai.', 'Uthaiye', 'Kaatiye', 'Call band kijiye', 'Call chalu hai', 'Sun rahe hain…', 'Band kijiye'],
+  hi: ['कॉल आ रही है', 'डिलीवरी सहायक आपके ऑर्डर के बारे में कॉल कर रहा है।', 'उठाइए', 'काटिए', 'कॉल बंद कीजिए', 'कॉल चालू है', 'सुन रहे हैं…', 'बंद कीजिए'],
+  ta: ['அழைப்பு வருகிறது', 'டெலிவரி உதவியாளர் உங்கள் ஆர்டர் பற்றி அழைக்கிறார்.', 'எடுக்கவும்', 'நிராகரி', 'அழைப்பை முடி', 'அழைப்பில்', 'கேட்கிறோம்…', 'மூடு'],
+};
+function incoming() { const w = RING[state.lang]; $('ringTitle').textContent = w[0]; $('ringText').textContent = state.brand + ' ' + w[1]; $('answer').hidden = false; $('answer').textContent = w[2]; $('hang').textContent = w[3]; $('ring').showModal(); }
 async function talk() {
-  inCall = true; $('answer').hidden = true; $('hang').textContent = 'Hang up'; $('ringTitle').textContent = 'On call';
+  inCall = true; $('answer').hidden = true; $('hang').textContent = RING[state.lang][4]; $('ringTitle').textContent = RING[state.lang][5];
   try {
     if (!Recognition) throw new Error('This browser cannot listen. Please use Chrome, or reply in the chat.');
     let line = [...state.messages].reverse().find((m) => m.from !== 'customer')?.text ?? '', silent = 0;
     while (inCall && line) {
       $('ringText').textContent = line; await speak(line); if (!inCall || state.optedOut) break;
-      $('ringText').textContent = 'Listening…'; const heard = await listen(); if (!inCall) break;
+      $('ringText').textContent = RING[state.lang][6]; const heard = await listen(); if (!inCall) break;
       if (!heard) { if (++silent > 1) break; continue; }
       silent = 0; $('ringText').textContent = '“' + heard + '”';
       line = (await send(heard, true)).map((m) => m.text).join('\n');
     }
     hang();
-  } catch (e) { inCall = false; $('ringText').textContent = e.message; $('hang').textContent = 'Close'; }
+  } catch (e) { inCall = false; $('ringText').textContent = e.message; $('hang').textContent = RING[state.lang][7]; }
 }
 function hang() { const answered = inCall || state.voice !== 'ringing'; inCall = false; window.speechSynthesis?.cancel(); if ($('ring').open) $('ring').close(); if (!answered) { state.voice = 'missed'; req('/voice', { status: 'missed' }).catch(() => {}); } }
 $('answer').onclick = async () => { state.voice = 'answered'; inCall = true; await req('/voice', { status: 'answered' }).catch(() => {}); talk(); };
 $('hang').onclick = hang; $('ring').addEventListener('cancel', (e) => { e.preventDefault(); hang(); });
 $('call').onclick = () => { $('ring').showModal(); talk(); };
-const polling = setInterval(() => { if (!document.hidden) refresh(); }, 2000);
+// Quick while somebody is here. A page left open for ten minutes asks once every half minute, to spare their battery and data.
+let touched = Date.now(), ticks = 0; for (const x of ['pointerdown', 'keydown', 'focus']) addEventListener(x, () => { touched = Date.now(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { touched = Date.now(); refresh(); } });
+const polling = setInterval(() => { if (!document.hidden && (Date.now() - touched < 600_000 || inCall || ++ticks % 15 === 0)) refresh(); }, 2000);
 refresh();

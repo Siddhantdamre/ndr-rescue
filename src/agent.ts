@@ -29,12 +29,13 @@ const MAX_CONFUSED = 3, MAX_RESCHEDULES = 2, MAX_PIN_REJECTS = 3;
 
 export interface AgentDeps { store: Store; outbox: Outbox; client: (tenant: string) => TmsClient | null; llm: LlmClient | null; now?: () => Date }
 
+/** "A day later", said about the day we just offered. */
+const ADAY_LATER = /\b(?:a|one|1) day (?:later|after(?! tom))\b|\b(?:the )?next day\b|\bek din (?:baad|aage)\b|एक दिन (?:बाद|आगे)|அடுத்த நாள்|ஒரு நாள் (?:கழித்து|தள்ளி)/i;
+
 /**
  * Flow for each customer message: read it (rules, then the model if the rules are lost), decide, read the outcome back,
  * and write to the TMS only after a yes. Messages for one conversation run one at a time.
  */
-const ADAY_LATER = /\b(?:a|one|1) day (?:later|after(?! tom))\b|\b(?:the )?next day\b|\bek din (?:baad|aage)\b|एक दिन (?:बाद|आगे)|அடுத்த நாள்|ஒரு நாள் (?:கழித்து|தள்ளி)/i;
-
 export class Agent {
   private d: AgentDeps;
   private locks = new Map<string, Promise<unknown>>();
