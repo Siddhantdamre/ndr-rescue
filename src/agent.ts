@@ -2,14 +2,14 @@ import { randomBytes } from 'node:crypto';
 import { choices } from './choices.ts';
 import { cash, changeFor, mayNeedChange, tender, withoutMoney } from './change.ts';
 import { brandConfig } from './config.ts';
-import { bookableSlots, checkDate, showBooking } from './dates.ts';
+import { bookableSlots, checkDate, earliest, istDate, showBooking } from './dates.ts';
 import { answerTo, courierNotes, MAX_NOTES, noteLines, pinFits, pinLink, takeNotes, takePin, whichQuestion } from './doorstep.ts';
 import { aboutWord, doorWord, showWord } from './doorword.ts';
 import { assist, type LlmClient } from './llm.ts';
 import { cityFor, read, type Reading } from './nlu.ts';
 import { addEvent, type Outbox, type WriteResult } from './outbox.ts';
 import { askWhen, dateProblem, opening, readBack, say, showAddress, vars, type Key } from './replies.ts';
-import { anything, COURIER_NOTE, situation } from './situations.ts';
+import { anything, COURIER_NOTE, situation, type Situation } from './situations.ts';
 import type { Store } from './store.ts';
 import type { TmsClient } from './tms.ts';
 import { Learner } from './learn.ts';
@@ -19,6 +19,10 @@ import type { Address, Booking, Conversation, Lang, Message, Outcome, Pending, S
 const id = (n = 9) => randomBytes(n).toString('base64url');
 /** A question the rules cannot place deserves "I cannot answer that", not "I did not understand". */
 const QUESTION = /\?\s*$|^\W*(?:can|could|will|would|do|does|did|is|are|what|when|why|how|which|who|kya|kyu\w*|kaise|kab|kaun\w*|क्या|क्यों|कैसे|कब|कौन|என்ன|எப்படி|ஏன்|எப்போ\S*)(?![\p{L}\p{M}])/iu;
+/** On the desk's list because the customer went quiet, not because a person was promised: when they write, the agent carries on. */
+const SILENT = ['Saved, but no delivery slot chosen', 'No reply after one reminder'];
+/** A returned cash order: nothing was paid, so "when is my refund" has a plain answer. */
+const owedNothing = (s: Shipment) => !!s.applied.rto && s.codAmount > 0 && !s.applied.prepaid;
 const MAX_CONFUSED = 3, MAX_RESCHEDULES = 2, MAX_PIN_REJECTS = 3;
 
 export interface AgentDeps { store: Store; outbox: Outbox; client: (tenant: string) => TmsClient | null; llm: LlmClient | null; now?: () => Date }
@@ -117,9 +121,17 @@ export class Agent {
       if (x.ask) r.question = r.discount ? r.question : null;
       if (x.ask === 'map' && /https?:/.test(text)) r.address = null;
       if (x.request || x.noCalls) r.human = false;
+      if (x.oops) { r.cancel = r.notOrdered = false; r.keep = r.wants = true; }
       if (x.serious === 'courier') { r.abuse = false; r.discount = false; }
     }
-    const asked = q && (q.exact || !(x.ask || x.serious || x.request || r.question || r.date || r.slot || r.address || r.prepaid || r.cancel || r.notOrdered || r.human || r.discount || said.claims.length)) ? q.id : null;
+    // Why they send it back is part of the return, never a "no" to it.
+    if (x.why && c.pending?.rto && !/^\W*(?:no|nahi|nahin|नहीं|இல்லை)(?=\W|$)/u.test(text.toLowerCase())) { r.understood = true; r.negate = false; }
+    else if (x.why === 'mistake' && !c.pending && !s.applied.rto && !s.applied.booking && !r.understood) { r.understood = r.cancel = true; }
+    if (x.why && r.discount && /\b(?:found|got|bought|getting)\b/i.test(text) && !/\?/.test(text)) r.discount = false; // "found it cheaper" is a reason, not a request
+    // Some of our own questions share words with an instruction. "Is it prepaid?" must not switch the payment.
+    if (q?.id === 'paid_how' && x.serious === 'paid') { x.serious = null; r.already = false; }
+    const plainly = !!q && ['paid_how', 'otp_rule', 'desk_reply', 'partial'].includes(q.id) && !x.serious; if (plainly) { r.prepaid = false; r.question = null; x.ask = null; }
+    const asked = q && (q.exact || plainly || !(x.ask || x.serious || x.request || r.question || r.date || r.slot || r.address || r.prepaid || r.cancel || r.notOrdered || r.human || r.discount || said.claims.length)) ? q.id : null;
     if (asked) { r.understood = true; r.offTopic = false; r.negate = r.affirm = r.agrees = false; }
     if (spot.pin && x.ask === 'map') x.ask = null;
     const pays = cash(s, c) && !r.discount ? tender(text, s.codAmount) : null;
@@ -133,6 +145,7 @@ export class Agent {
     const l = c.lang, v = vars(s);
 
     if (r.optOut) return this.optOut(c, s);
+    const missed = !!s.applied.booking && !!checkDate(s.applied.booking.date, s.applied.booking.slot, now); // the booked slot is over, so "nobody came" needs a new one
     const door = s.applied.booking && !c.pending && !r.date && !r.address && doorWord(s) ? aboutWord(text) : null;
     if (door === 'lost') return [this.doorLine(c, s)];
     if (door === 'failed') {
@@ -144,17 +157,28 @@ export class Agent {
       if (answer) {
         c.visit.answer = answer;
         addEvent(this.d.store, s, 'VISIT_ANSWERED', { yes: 'Customer says the courier called or came', no: 'Customer says nobody called or came', unsure: 'Customer is not sure' }[answer], 'customer');
+        if (answer === 'no' && missed) { c.status = 'active'; return [say('noted_dispute', l), say('sorry_trouble', l) + ' ' + askWhen(now, l)]; }
         return [say(answer === 'no' ? 'noted_dispute' : 'visit_thanks', l)];
       }
     }
-    if (c.status === 'waiting' || c.status === 'closed' || c.status === 'needs_human') c.status = c.pending ? 'confirming' : 'active';
+    if (x.serious === 'door') {
+      const due = s.applied.booking?.date === istDate(now);
+      c.pending = null; c.atDoor = true; addEvent(this.d.store, s, 'STRANGER_AT_DOOR', 'Customer says someone at the door wants a code, or asks if the visitor is ours', 'customer');
+      return [say('door_failed', l) + (due ? '' : ' ' + say('door_unbooked', l)), ...(due ? [this.doorLine(c, s)].filter(Boolean) : []), ...this.handoff(c, s, 'At the door now: someone the customer is not sure about')];
+    }
+    // Once a person has been promised, only a real decision brings the agent back. Anything else is answered briefly and stays on the desk's list.
+    if (c.status === 'needs_human' && c.handoffReason && !SILENT.includes(c.handoffReason)) {
+      const decides = r.date || r.slot || r.address || (r.prepaid && !r.discount) || r.cancel || r.notOrdered || r.wrongPerson || r.already || (x.serious && x.serious !== 'loss') || x.foreign || x.anytime || x.oops || x.moved || r.addressOk;
+      if (!decides && !(c.pending && (r.agrees || r.negate))) return this.held(c, s, r, x, asked, now);
+    }
+    if (c.status === 'waiting' || c.status === 'needs_human' || (c.status === 'closed' && !s.applied.rto)) c.status = c.pending ? 'confirming' : 'active';
     // Someone who also says what they want (a day, or "send it back") gets that done; the complaint is kept for the desk.
     const decided = !!(r.date || r.cancel || r.notOrdered);
     if (x.serious === 'courier' && decided) { c.complaint = true; addEvent(this.d.store, s, 'COMPLAINT', 'About the courier', 'customer'); }
     if (x.serious && !decided) {
       c.account = recordAccount(c.account, said);
       if (x.serious === 'courier') c.complaint = true;
-      const lead = { loss: say('sorry_loss', l), courier: say('sorry_courier', l), parcel: '', paid: '' }[x.serious];
+      const lead = { loss: say('sorry_loss', l), courier: say('sorry_courier', l), parcel: say('sorry_parcel', l) + (x.ask === 'replace' ? ' ' + say('answer_replace', l, v) : ''), paid: '' }[x.serious];
       const handed = this.handoff(c, s, { loss: 'A death in the family. Please be gentle', courier: 'Complaint about the courier', parcel: 'Problem with the parcel', paid: 'Customer says it is already paid or delivered' }[x.serious]);
       return x.serious === 'loss' ? [lead] : [lead, ...handed].filter(Boolean);
     }
@@ -175,16 +199,20 @@ export class Agent {
       if (before === undefined || before === 'agrees') notes.push(say('noted_dispute', l));
       addEvent(this.d.store, s, 'COURIER_REPORT_DISPUTED', `${s.reason}: customer says ${said.claims.join(', ').replaceAll('_', ' ')}`, 'customer');
     }
-    if (r.discount) { notes.push(say('no_promise', l)); addEvent(this.d.store, s, 'PROMISE_DECLINED', 'Asked for a discount, refund or free delivery', 'agent'); }
+    if (r.discount) { notes.push(owedNothing(s) ? say('owed_cod', l, v) : say('no_promise', l)); addEvent(this.d.store, s, 'PROMISE_DECLINED', 'Asked for a discount, refund or free delivery', 'agent'); }
 
     if (x.serious === 'courier') notes.push(say('sorry_courier', l));
     if (x.noCalls) { c.noCalls = true; if (c.voice === 'ringing') c.voice = 'none'; notes.push(say('no_calls', l)); }
     if (x.ask === 'trust' && s.applied.booking && doorWord(s)) notes.push(this.doorLine(c, s));
     if (x.ask) notes.push(x.ask === 'map' ? say('ask_typed', l) : say(`answer_${x.ask}`, l, v));
+    else if (x.ill) { notes.push(say('sorry_ill', l)); if (!r.date && !r.slot && !c.pending && !gives && !c.laterOffered) { c.laterOffered = true; return [...notes, askWhen(now, l) + ' ' + say('or_later', l)]; } }
+    else if (x.excuse && !said.claims.length && !c.pending) notes.push(say('no_worries', l));
     else if (x.upset && !said.claims.length && !notes.length) notes.push(say('sorry_trouble', l));
+    if (x.ask === 'replace' && !decided && !s.applied.rto) return [...notes, ...this.handoff(c, s, 'Wants a replacement')];
     const paysNew = !!pays && pays !== c.tender && !(pays === s.codAmount && !c.tender); if (pays) c.tender = pays;
     const fresh = wish.ids.filter((k) => !c.notes?.includes(k)), pinNew = !!spot.pin && spot.pin.code !== c.pin?.code;
     if (fresh.length) { const all = [...(c.notes ?? []), ...fresh]; c.notes = all.slice(0, MAX_NOTES); if (all.length > MAX_NOTES) notes.push(say('notes_full', l, { n: String(MAX_NOTES) })); }
+    if (fresh.includes('hearing')) { c.noCalls = true; if (c.voice === 'ringing') c.voice = 'none'; }
     if (spot.pin) c.pin = spot.pin;
     if (spot.far) notes.push(say('pin_far', l, { km: String(spot.far) }));
     if (asked) notes.push(answerTo(asked, s, c, now));
@@ -193,8 +221,11 @@ export class Agent {
     if (x.moved && !r.address?.line1 && !s.applied.address) c.draft.newAddress = true;
 
     if (s.applied.rto && !c.pending) {
+      if (owedNothing(s) && !r.date && /refund|money|pais[ae]|रिफ|पैस|பண|ரீஃப/iu.test(text)) { c.status = 'closed'; return [say('owed_cod', l, v)]; }
       if (gives || r.wants) return this.handoff(c, s, 'Customer changed their mind after the return was confirmed');
-      return [...notes, say(r.thanks ? 'welcome' : 'done_rto', l, v)];
+      c.status = 'closed';
+      const lead = this.answer(r, s, l); if (lead && r.question !== 'where') notes.push(lead);
+      return notes.length ? notes : [say(r.thanks ? 'welcome' : r.affirm ? 'all_done' : r.understood ? 'done_rto' : 'answer_unknown', l, v)];
     }
 
     // --- a yes or no to the summary we read back
@@ -203,6 +234,7 @@ export class Agent {
       const changes = !!(r.address || (r.date && r.date !== p.booking?.date) || (r.slot && r.slot !== p.booking?.slot) || (r.prepaid && !p.prepaid) || r.noOnline || (asks && p.booking && (x.request || !r.agrees || r.negate)) || (x.moved && !p.address));
       if (p.rto) {
         if (r.date || r.slot || r.prepaid || r.keep) { c.pending = null; }
+        else if (x.why && !r.agrees) { notes.push(say('reason_noted', l)); addEvent(this.d.store, s, 'RETURN_REASON', x.why === 'mistake' ? 'Ordered by mistake' : 'Bought elsewhere, too late or too costly', 'customer'); return [...notes, readBack(p, s, l)]; }
         else if (((r.cancel || r.notOrdered) && !r.doubt) || (r.agrees && !r.negate)) return [...notes, ...(await this.commit(c, s, p, 'agent'))];
         else if (r.negate || r.wants) { c.pending = null; c.status = 'active'; return [...notes, askWhen(now, l)]; }
       } else if (r.cancel || r.notOrdered) { c.pending = null; c.draft = {}; }
@@ -219,8 +251,8 @@ export class Agent {
         c.pending = null;
       } else if (x.later) c.pending = null;
       else {
-        const lead = this.answer(r, s, l) ?? (notes.length || asks ? null : r.offTopic ? say('redirect', l, v) : say('not_understood', l));
-        if (!r.question && !r.offTopic && !notes.length && !asks && ++c.confused >= MAX_CONFUSED) return this.handoff(c, s, 'Could not understand the customer');
+        const lead = this.answer(r, s, l) ?? (notes.length || asks || (r.thanks && !r.negate) ? null : r.offTopic ? say('redirect', l, v) : say('not_understood', l));
+        if (!r.question && !r.offTopic && !r.thanks && !notes.length && !asks && ++c.confused >= MAX_CONFUSED) return this.handoff(c, s, 'Could not understand the customer');
         return [...notes, ...(lead ? [lead] : []), readBack(p, s, l, c.request, this.money(c, s), noteLines(c))];
       }
       if (!c.pending) c.status = 'active';
@@ -248,6 +280,8 @@ export class Agent {
     if (r.slot) c.draft.slot = r.slot;
     // "Any time tomorrow" needs no second question: read back the first open slot of that day.
     else if (x.anytime && c.draft.date && !c.draft.slot) c.draft.slot = bookableSlots(now).find((b) => b.date === c.draft.date)?.slot;
+    // "Anytime" with no day at all: offer the first open slot. It is only booked after the yes.
+    else if (x.anytime && !x.noCalls && !r.negate && text.trim().split(/\s+/).length <= 6 && !r.date && !c.draft.date && !c.draft.slot && !s.applied.booking && !x.later && !r.prepaid && !this.wantsAddress(c, s)) Object.assign(c.draft, earliest(now));
     // "Make it evening" after a booking changes the time and keeps the day, and the other way round.
     if (s.applied.booking && (r.date || r.slot)) c.draft = { ...s.applied.booking, ...c.draft };
     // The landmark helps the courier but must never trap the customer: we ask, ask its name once, then go on without it.
@@ -268,15 +302,17 @@ export class Agent {
     // --- nothing new to act on: answer, steer back, or ask again
     if (s.applied.booking && !Object.keys(c.draft).length) {
       if (r.question === 'where') return [say('answer_where_booked', l, { when: showBooking(s.applied.booking, l) })];
+      if (said.claims.length) { if (!missed) return [...notes, say('already_done', l, { what: this.summary(s, l) })]; c.status = 'active'; return [...notes, say('sorry_trouble', l) + ' ' + askWhen(now, l)]; }
       if (r.negate && !r.affirm) { c.status = 'active'; return [...notes, say('what_change', l)]; }
       const lead = this.answer(r, s, l) ?? (r.thanks ? say('welcome', l) : r.offTopic ? say('redirect', l, v) : null);
       return [...notes, ...(lead ? [lead] : []), say('already_done', l, { what: this.summary(s, l) })];
     }
     const answered = this.answer(r, s, l);
     if (answered || r.thanks || r.affirm || r.wants || r.noCash || r.keep || notes.length || r.noOnline || asks) {
-      const greeting = notes.length || answered || r.negate ? '' : /^\W*(?:hi+|hello|hey|namaste|vanakkam|नमस्ते|வணக்கம்)/iu.test(text) ? say('hello', l) : r.affirm || asks ? say('ack', l) : '';
+      const greeting = notes.length || answered || r.negate ? '' : /^\W*(?:hi+|hello|hey|(?:is )?any ?(?:one|body) (?:there|here)|are you there|koi hai|namaste|vanakkam|नमस्ते|வணக்கம்)/iu.test(text) ? say('hello', l) : r.thanks && !r.affirm ? say('welcome', l) : asks ? say(x.request || fresh.length ? 'noted_wish' : 'ack', l) : r.affirm ? say('ack', l) : '';
       return [...notes, ...(answered ? [answered] : []), [greeting, this.prompt(c, s, now, r)].filter(Boolean).join(' ')];
     }
+    if (x.why) return [...notes, say('ask_redeliver_or_return', l)]; // "too expensive", "got it elsewhere": ask, never assume
     if (r.negate) return [this.prompt(c, s, now, r)];
     if (++c.confused >= MAX_CONFUSED) return this.handoff(c, s, r.offTopic ? 'Customer stays off topic' : 'Could not understand the customer');
     return [say(r.offTopic ? 'redirect' : QUESTION.test(text) ? 'answer_unknown' : 'not_understood', l, v) + ' ' + this.prompt(c, s, now, r)];
@@ -435,6 +471,21 @@ export class Agent {
     return [say('done_opt_out', c.lang)];
   }
 
+  /** Waiting for a person: say so, answer what can be answered, and leave the conversation where the desk can see it. */
+  private held(c: Conversation, s: Shipment, r: Reading, x: Situation, asked: string | null, now: Date): string[] {
+    const l = c.lang, v = vars(s), out: string[] = [];
+    if (c.atDoor) return [say('door_failed', l), say('held', l)];
+    if (x.noCalls) { c.noCalls = true; if (c.voice === 'ringing') c.voice = 'none'; out.push(say('no_calls', l)); }
+    if (!out.length && !asked && !x.ask && !r.question && !r.discount && (r.thanks || r.affirm)) return [say('held_ok', l)];
+    if (r.abuse || x.upset) out.push(say('sorry_trouble', l));
+    if (asked) out.push(answerTo(asked, s, c, now));
+    else if (x.ask && x.ask !== 'options') out.push(x.ask === 'map' ? say('ask_typed', l) : say(`answer_${x.ask}`, l, v));
+    else if (r.discount) out.push(owedNothing(s) ? say('owed_cod', l, v) : say('no_promise', l));
+    else { const a = r.question === 'where' && (s.applied.booking || s.applied.rto) ? null : this.answer(r, s, l); if (a) out.push(a); }
+    const simple = ['Customer asked for a person', 'Could not understand the customer', 'Customer stays off topic'].includes(c.handoffReason!) && !s.applied.booking && !s.applied.rto;
+    return [...out, say('held', l) + (simple ? ' ' + say('held_day', l) : '')];
+  }
+
   handoff(c: Conversation, s: Shipment, reason: string): string[] {
     c.status = 'needs_human'; c.handoffReason = reason; c.confused = 0;
     addEvent(this.d.store, s, 'HANDED_TO_OPS', reason, 'agent');
@@ -496,7 +547,7 @@ export class Agent {
       if (!['waiting', 'active', 'confirming', 'awaiting_slot'].includes(c.status)) return;
       if (c.voice === 'ringing') c.voice = 'missed';
       if (c.status === 'waiting') c.outcome = 'no_reply';
-      c.handoffReason = c.status === 'awaiting_slot' ? 'Saved, but no delivery slot chosen' : 'No reply after one reminder';
+      c.handoffReason = SILENT[c.status === 'awaiting_slot' ? 0 : 1];
       c.status = 'needs_human';
       addEvent(this.d.store, this.shipmentOf(c), 'HANDED_TO_OPS', c.handoffReason, 'system');
       this.save(c);

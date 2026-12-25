@@ -45,7 +45,7 @@ With no `TMS_API_KEY`, the app creates a sandbox key on first start and remember
 ```sh
 npm test                                   # failures, safety, HTTP, held-out conversations
 npm run eval:public                        # held-out conversations and dispute labels
-npm run eval:messy                         # messy real-world messages (add messy2 to messy9 for the other sets)
+npm run eval:messy                         # messy real-world messages (add messy2 to messy10 for the other sets)
 npm run eval                               # the 300 pilot conversations, against a bad mock TMS (see below)
 npm run experiments                        # the paper's experiments; takes several minutes
 npm run load                               # 500 customers, 50 new ones a second
@@ -75,7 +75,7 @@ A reply is returned after any TMS write has finished. After STOP, `messages` is 
 |---|---|
 | 300 pilot conversations, final TMS state | 300 / 300 |
 | Held-out conversations, written separately | 108 / 108 after fixes; 102 / 108 on first run |
-| 493 messy real-world chats: suspicion, anger, "leave it with the guard", "I didn't say yes", other languages | 493 / 493 after fixes, 0 wrong TMS writes. First runs on unseen messages were lower (see below) |
+| 533 messy real-world chats: suspicion, anger, "leave it with the guard", "I didn't say yes", other languages | 533 / 533 after fixes, 0 wrong TMS writes. First runs on unseen messages were lower (see below) |
 | Double bookings with up to 50% of replies lost | 0 of 6,000; without the idempotency key, 19% at 20% lost |
 | Wrong bookings when 10% to 50% of words have a typo | 0.5% to 0.6%, with a customer who says yes to everything |
 | Customer disputes of the courier's reason, 94 labelled messages | 94 / 94 after fixes; 90 / 94 on first run |
@@ -86,7 +86,7 @@ A reply is returned after any TMS write has finished. After STOP, `messages` is 
 
 The rules were tuned on the 300 pilot conversations, so that score shows coverage, not generalisation. The first-run scores are the fairer guide to new phrasing.
 
-The messy messages came in nine sets, each written before the rules were changed for it, and all by the same author as the rules. Real customers will differ, so expect the first-run scores, not the final ones:
+The messy messages came in ten sets, each written before the rules were changed for it, and all by the same author as the rules. Real customers will differ, so expect the first-run scores, not the final ones:
 
 | Unseen when scored | Agent before this work | Agent on first run | Wrong TMS writes, before → first run → after fixes |
 |---|---|---|---|
@@ -98,8 +98,9 @@ The messy messages came in nine sets, each written before the rules were changed
 | Set 7 (28) | not run | 24 | not run → 0 → 0 |
 | Set 8 (80) | not run | 75 | not run → 3 → 0 |
 | Set 9 (60) | not run | 54 | not run → 0 → 0 |
+| Set 10 (40), written after sitting in the customer's chair | not run | 31 | not run → 1 → 0 |
 
-Sets 4 to 6 showed the costliest kind of mistake: "I didn't say yes", "why should I confirm?" and "I will confirm later" were each taken as a yes. A booking now needs a clear yes with no doubt, condition or question beside it. The four misses in set 7 were wrong labels, not wrong replies, and the labels were corrected: one asked for a day outside the booking window, and three added a request, which the agent rightly reads back first. One label in set 9 was corrected for the same reason. Across sets 4 to 9, a new message was handled fully right 280 times out of 306 (92%) on the first run.
+Sets 4 to 6 showed the costliest kind of mistake: "I didn't say yes", "why should I confirm?" and "I will confirm later" were each taken as a yes. A booking now needs a clear yes with no doubt, condition or question beside it. The four misses in set 7 were wrong labels, not wrong replies, and the labels were corrected: one asked for a day outside the booking window, and three added a request, which the agent rightly reads back first. One label in set 9 was corrected for the same reason. Set 10 also checks what the reply says and who acts next, on subjects the agent had just been improved for, so its first run is less independent than the others. Across sets 4 to 10, a new message was handled fully right 311 times out of 346 (90%) on the first run.
 
 Two labels in set 3 were corrected after its first run: the language of one message, and the landmark wording of one address. A miss usually means the agent asks again. After any misunderstanding the chat offers a "Talk to a person" button, and after three it hands over by itself.
 

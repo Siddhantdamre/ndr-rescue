@@ -22,3 +22,4 @@ main{position:fixed;left:24px;bottom:24px;width:min(640px,calc(100vw - 470px));z
 .t-clean header,.t-clean main,.t-clean #panel{display:none}.t-big main,.t-big #panel{zoom:1.15}.see-through{margin:24px auto auto}.see-through::backdrop{background:none}@media(max-width:819px){#tools{padding:4px 10px;font-size:14px}}
 input[type=range]{accent-color:var(--green)}body #toast{top:26px;bottom:auto}@media(max-width:819px){body #toast{top:62px}}
 @media(max-width:819px){.brand{font-size:0;gap:0}.desk{white-space:nowrap}}
+@media(max-width:420px){header{gap:8px;padding:5px 8px 5px 6px}header .desk{font-size:14px;white-space:nowrap}#tour,#tools{padding:4px 8px;font-size:13.5px;flex:none}}

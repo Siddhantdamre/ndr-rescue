@@ -35,9 +35,15 @@ const THEM = rx(`he|she|they|him|courier|delivery|guy|man|boy|person|driver|ride
 const AGAIN = rx(`what|which|forgot\\w*|lost|again|repeat|send|tell me|kya|bhool\\w*|bhul\\w*|dobara|phir|enna|marandh\\w*`, `क्या|भूल\\S*|दोबारा|फिर`, `என்ன|மறந்\\S*|மீண்டும்`);
 const NAMED = rx(`door ?words?|code ?word`, `डोर ?वर्ड`, `டோர் ?வேர்ட்`);
 
+/** "The courier is here": the moment the word is for. */
+const HERE = rx(
+  `(?:courier|delivery (?:boy|man|guy|person|agent)|rider|driver)(?: guy| boy| wala| wale)?(?: (?:is|has|has just|just|now))* (?:here|outside|reached|arrived|come|at (?:my |the |our )?(?:door|gate|house|home))(?: now)?(?= ?$)|(?:courier|delivery) ?(?:wala|wale|boy)? (?:aa gaya|aa gaye|aaya hai|bahar hai|gate (?:pe|par) hai|darwaze (?:pe|par) hai)(?= ?$)`,
+  `(?:कूरियर|डिलीवरी)(?: \\S+)? (?:आ गया|आ गए|आया है|बाहर है|(?:गेट|दरवाजे) पर है)(?= ?$)`, `(?:கூரியர்|டெலிவரி)(?: \\S+)? (?:வந்துட்டார்|வந்துவிட்டார்|வாசலில் இருக்கிறார்)`);
+
 /** After a booking: is someone at the door who cannot say the word, or has the customer lost it? */
 export function aboutWord(text: string): 'failed' | 'lost' | null {
   const t = norm(text).replace(/[^\p{L}\p{M}\p{N}'\s]+/gu, ' ').replace(/\s+/g, ' ').trim();
+  if (HERE.test(t)) return 'lost';
   if (!WORD.test(t)) return null;
   const mine = MINE.test(t) && !THEM.test(t);
   if (NOT.test(t) && !mine) return 'failed';

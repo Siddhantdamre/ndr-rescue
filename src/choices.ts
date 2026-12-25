@@ -33,7 +33,7 @@ function open(c: Conversation, s: Shipment, now: Date, needsAddress: boolean): C
   const l = c.lang, w = (k: keyof typeof W, text = W[k][l]): Choice => ({ label: W[k][l], text });
   if (['opted_out', 'human', 'needs_human', 'syncing'].includes(c.status) || c.messages.at(-1)?.from === 'customer') return [];
   if (c.pending) return c.pending.rto ? [w('yes'), w('keep')] : [w('yes'), ...(c.pending.booking && mayNeedChange(s, c) ? [w('note')] : []), w('change')];
-  if (c.visit?.asked && c.visit.answer === null && ['resolved', 'closed'].includes(c.status)) return [w('came', '1'), w('none', '2'), w('unsure', '3')];
+  if (c.visit?.asked && c.visit.answer === null && ['resolved', 'closed'].includes(c.status) && c.messages.at(-1)?.text.includes(say('ask_visit', l))) return [w('came', '1'), w('none', '2'), w('unsure', '3')];
   if (['resolved', 'closed'].includes(c.status)) return [];
   const d = c.draft;
   if (needsAddress) {

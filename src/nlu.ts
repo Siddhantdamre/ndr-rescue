@@ -23,7 +23,7 @@ export const rx = (latin: string, hindi = '', tamil = '') =>
   new RegExp([latin && `${L}(?:${latin})${R}`, hindi && `${L}(?:${fold(hindi)})${R}`, tamil && `${L}(?:${fold(tamil).replace(/்(?=\||\)|$)/g, '்?')})`].filter(Boolean).join('|'), 'u');
 
 // ---------------------------------------------------------------- language
-const HINGLISH = rx(`ruko|rukiye|haan|han|haa|ji|nahi|nahin|nai|hai|hain|tha|thi|kal|parso|parson|subah|shaam|sham|dopahar|raat|aaj|abhi|bhej|bhejo|bhejna|aao|aana|aa jao|ghar|pe|par|mein|mera|meri|mere|maine|main|mai|mujhe|hum|humko|tum|aap|kya|kyu|kyun|kyon|kab|kahan|kaun|kaise|kitna|kitne|karo|kardo|kar do|karna|karke|chahiye|chaiye|chahie|galat|sahi|theek|thik|bhai|bhaiya|yaar|paas|baad|pehle|wapas|dedo|do na|dunga|lunga|raha|rahe|rahi|bolo|batao|mat|aur|lekin|abhi|jaldi|paisa|paise|bakwas|bekaar|bekar|pagal|chutiya|chutiye|saale|kamine|baje|ka|ki|ke|ko|se|le lo|le jao|nahi|udya|sakali|dupari|sandhyakali|nako|pathva|ye|asli|tumko|aapko|kisne|maang[ea]?|maange|rupaye|ladk[ea]|hafte|karung[ai]|karenge|dungi|denge|lungi|hu|naye|gaye|gaya`);
+const HINGLISH = rx(`ruko|rukiye|haan|han|haa|ji|nahi|nahin|nai|hai|hain|tha|thi|kal|parso|parson|subah|shaam|sham|dopahar|raat|aaj|abhi|bhej|bhejo|bhejna|aao|aana|aa jao|ghar|pe|par|mein|mera|meri|mere|maine|main|mai|mujhe|hum|humko|tum|aap|kya|kyu|kyun|kyon|kab|kahan|kaun|kaise|kitna|kitne|karo|kardo|kar do|karna|karke|chahiye|chaiye|chahie|galat|sahi|theek|thik|bhai|bhaiya|yaar|paas|baad|pehle|wapas|dedo|do na|dunga|lunga|raha|rahe|rahi|bolo|batao|mat|aur|lekin|abhi|jaldi|paisa|paise|bakwas|bekaar|bekar|pagal|chutiya|chutiye|saale|kamine|baje|ka|ki|ke|ko|se|le lo|le jao|nahi|udya|sakali|dupari|sandhyakali|nako|pathva|ye|asli|tumko|aapko|kisne|maang[ea]?|maange|rupaye|ladk[ea]|kabhi|bhi|shukriy?a|dhanya\\w+|accha|achha|acha|arre|arey|hafte|karung[ai]|karenge|dungi|denge|lungi|hu|naye|gaye|gaya`);
 const TANGLISH = rx(`naalai\\w*|nalai\\w*|naalaikk?u|nalaikk?u|innaikk?u|inniki|kaalai\\w*|kalaila|maalai\\w*|saayangalam|sayangalam|sayanthiram|madhiyam|mathiyam|venum|vendum|vendam|venda|venaam|venam|aama|aamam|illa|illai|seri|sari|vaanga|vanga|anuppunga|panna|pannunga|enakku|naan|ippo|epdi|enna|mugavari|veetla|konjam|yaaru|neenga|pann?(?:ren|ringa)|panam|kaasu|katt?iten|katt?itten|eppo|appuram|iruk\\w*|kud(?:unga|uthidunga)`);
 export function detectLang(text: string, current: Lang): Lang {
   const t = norm(text);
@@ -34,7 +34,7 @@ export function detectLang(text: string, current: Lang): Lang {
   const hinglish = words.filter((w) => HINGLISH.test(w)).length;
   if (hinglish >= 2 || (hinglish && (words.length <= 5 || hinglish / words.length > 0.2))) return 'hinglish';
   // A lone "ok", "STOP" or a bare number says nothing about language, so stay with the current one.
-  const neutral = words.every((w) => /^(ha|hmm|y|k|ok|okay|stop|yes|no|sorry|thanks|thank|you|cod|upi|online|cancel|hi|hello|hey|pin|pincode|please|confirm|done|(?:mon|tues|wednes|thurs|fri|satur|sun)day|january|february|march|april|may|june|july|august|september|october|november|december)$/.test(w));
+  const neutral = words.every((w) => /^(ha|hmm|y|k|ok|okay|stop|yes|no|sorry|thanks|thank|you|u|cod|upi|online|cancel|hi|hello|hey|pin|pincode|please|confirm|done|(?:mon|tues|wednes|thurs|fri|satur|sun)day|january|february|march|april|may|june|july|august|september|october|november|december)$/.test(w));
   return neutral || looksLikeAddress(text) && words.length < 12 && !/\b(the|is|it|my|wrong|please|house|full|address)\b/.test(t) ? current : 'en';
 }
 
@@ -78,11 +78,11 @@ const HUMAN = rx(`(?:talk|speak|connect|chat)(?: \\S+){0,3} (?:human|person|agen
 const WRONG_PERSON = rx(`wrong (?:number|person|no)|(?:i am|i'm|im) not (?!(?:there|here|home|in|available|around|free|sure|ready|able|well|ok|okay|interested|happy|busy|satisfied|going|coming)$)\\[?\\w+\\]?$|galat number|kisi aur ka number|who is this order for|thappana number`, `गलत नंबर|रॉन्ग नंबर`, `தவறான எண்|ராங் நம்பர்|தப்பான நம்பர்`);
 const ALREADY = rx(`already (?:paid|received|got|delivered|picked)|(?:have|has been|was) (?:received|delivered)|i (?:have )?paid|(?:mil|aa) (?:gaya|chuka|gayi)(?: hai)?|payment (?:ho gaya|kar diya|done)|pay kar (?:diya|chuka)|kidaichiduchu|vandhuruchu`, `मिल (?:गया|चुका|गई)(?: है)?|भुगतान (?:हो गया|कर दिया)|पेमेंट (?:हो गया|कर दिया)`, `கிடைத்துவிட்டது|கிடைச்சிருச்சு|வந்துவிட்டது|பணம் கட்டிவிட்டேன்|செலுத்திவிட்டேன்`);
 const ASK_AMOUNT = rx(`how much|what(?:'s| is) the (?:amount|price|total|cost)|(?:kitna|kitne|kitni)(?! ba+[jr])(?: \\S+){0,3}|amount (?:kya|kitna)|evlo|evvalavu`, `कितना|कितने(?! बजे)|कितनी(?! बार)`, `எவ்வளவு|எத்தனை ரூபாய்`);
-const ASK_ITEM = rx(`(?:which|what)(?: \\S+){0,2} (?:order|product|item|parcel|package|delivery)|what (?:did i|have i) order\\w*|(?:kaun ?sa|kon ?sa|konsa|kya)(?: \\S+){0,1} (?:order|product|item|parcel|saman|samaan)|kya (?:hai|order)(?: \\S+)? (?:isme|ismein|tha)|enna order|entha order`, `(?:कौन सा|कौनसा|क्या) (?:ऑर्डर|सामान|पार्सल|प्रोडक्ट)|क्या मंगाया`, `என்ன ஆர்டர்|எந்த ஆர்டர்|என்ன பொருள்|எந்த பார்சல்`);
+const ASK_ITEM = rx(`(?:what|whats)(?:'s| is| all is)? (?:inside|in (?:it|this|that|the \\S+))|who (?:sent|has sent|is sending)(?: \\S+){0,2}|(?:who|whom|where) is (?:it|this) from|kis ?ne bheja(?: \\S+)?|(?:isme|ismein|andar)(?: \\S+){0,2} kya (?:hai|h)|(?:isme|ismein|andar) hai kya|kya hai (?:isme|ismein|andar)|ulla enna(?: \\S+)?|yaar anuppin\\w*|(?:which|what)(?: \\S+){0,2} (?:order|product|item|parcel|package|delivery)|what (?:did i|have i) order\\w*|(?:kaun ?sa|kon ?sa|konsa|kya)(?: \\S+){0,1} (?:order|product|item|parcel|saman|samaan)|kya (?:hai|order)(?: \\S+)? (?:isme|ismein|tha)|enna order|entha order`, `किसने भेजा(?: \\S+)?|(?:इसमें|अंदर|इसके अंदर) क्या(?: \\S+)?|(?:कौन सा|कौनसा|क्या) (?:ऑर्डर|सामान|पार्सल|प्रोडक्ट)|क्या मंगाया`, `என்ன ஆர்டர்|எந்த ஆர்டர்|என்ன பொருள்|எந்த பார்சல்`);
 const ASK_WHO = rx(`who (?:are you|is this|r u)|are you (?:a )?(?:bot|robot|real|human|ai|genuine|legit)|is this (?:a )?(?:bot|real|genuine|legit|scam)|(?:kaun|kon) (?:ho|hai|bol)(?: \\S+){0,2}|yaaru? (?:neenga|nee|idhu|ithu|pes\\w+)`, `(?:कौन|कोन) (?:हो|हैं|है|बोल)\\S*(?: \\S+)?`, `யார் நீங்க|நீங்கள் யார்|யார் பேசு`);
 const ASK_WHERE = rx(`where(?:'s| is)(?: \\S+){0,2} (?:order|parcel|package|delivery|it|courier)|(?:order )?status|track\\w*|when will (?:it|you|my)(?: \\S+){0,4}|kab (?:aayega|aaega|ayega|milega|tak|aaoge)(?: \\S+)?|(?:order|parcel) kahan? (?:hai|tak)|eppo varum|enga irukku`, `कब (?:आएगा|आयेगा|मिलेगा|तक)|कहां है|कहाँ है`, `எப்போது வரும்|எப்ப வரும்|எங்கே இருக்கு|எங்கே`);
 const OFF_TOPIC = rx(`cricket|score|match|ipl|football|weather|news|movie|film|song|joke|recipe|homework|stock|share market|bitcoin|election|politics|(?:good|best|accha|achha|acha) (?:phone|mobile|laptop)|phone (?:batao|suggest)|recommend|horoscope|girlfriend|who won|kaun jeeta|capital of|write (?:a|me)|poem`, `मैच|क्रिकेट|स्कोर|मौसम|फिल्म|गाना|चुटकुला|समाचार|अच्छा (?:फोन|फ़ोन|मोबाइल)(?: \\S+)?`, `மேட்ச்|கிரிக்கெட்|ஸ்கோர்|வானிலை|படம்|பாட்டு|ஜோக்|நல்ல (?:போன்|ஃபோன்|மொபைல்)|செய்திகள்`);
-const THANKS = rx(`thanks?|thank you|thank u|thx|ty|tysm|dhanyawaa?d|shukriya|nandri|welcome|bye|good (?:morning|night|day)|hi|hello|hey|namaste|vanakkam`, `धन्यवाद|शुक्रिया|नमस्ते|थैंक यू`, `நன்றி|வணக்கம்`);
+const THANKS = rx(`thanks?|thank you|thank u|thx|ty|tysm|dhanyawaa?d|shukriya|nandri|welcome|bye|(?:is )?any ?(?:one|body) (?:there|here)|are you there|(?:you|u) there|koi hai(?: kya)?|good (?:morning|night|day)|hi|hello|hey|namaste|vanakkam`, `धन्यवाद|शुक्रिया|नमस्ते|थैंक यू`, `நன்றி|வணக்கம்`);
 
 const AFFIRM = rx(`yes|yess+|yeah|yea|yep|yup|ya|yah|y|ok|okay|okey|k|kk|okk+|correct|right|sure|confirm|confirmed|done|fine|perfect|great|good|absolutely|exactly|definitely|agreed?|go ahead|please do|proceed|sounds good|(?:that|this|it) works|works for me|looks good|haan|haa+n?|han|ha|hn|ji|jee|sahi|theek|thik|tik|teek|bilkul|pakka|chalega|zaroor|kar do|kardo|aama|aamaa|aamam|ama|seri|sari|correct ah`, `हां|हा|जी|सही|ठीक|बिल्कुल|बिलकुल|पक्का|ओके|कर दो|कर दीजिए|चलेगा|जरूर|यस|कन्फर्म`, `ஆம்|ஆமா|சரி|ஓகே|ஓக்கே|உறுதி|கண்டிப்பா|எஸ்`);
 const NEGATE = rx(`no|nope|nah|na|not|wrong|incorrect|isn'?t|don'?t|dont|never|nahi|nahin|nai|nhi|galat|mat|illa|illai|thappu|thavaru|change|badlo|badal\\w*|edit`, `नहीं|नही|ना|गलत|मत|बदल\\S*`, `இல்லை|இல்ல|தவறு|தப்பு|மாற்ற|மாத்து`);
@@ -231,6 +231,11 @@ const END = String.raw`(?=\s*(?:[,;।\n]|\.(?:\s|$)|$|\b(?:and|aur|pin|pincode|
 const NO_LANDMARK = /\b(?:no|koi|without)\s+landmark(?:\s+(?:nahi|nahin|nhi)(?:\s+hai)?)?\b|कोई लैंडमार्क नहीं(?: है)?/giu;
 export interface ParsedAddress extends AddressParts { badPin?: string }
 /** Local extraction only. Addresses are never sent to a model. `expecting` lets a bare answer fill the field we asked for. */
+const onlyTime = (v: string, now: Date) => { const w = norm(v).match(/[\p{L}\p{M}\p{N}]+/gu) ?? [], w2 = parseWhen(v, now); return !!(w2.date || w2.slot) && w.every((x) => /^(?:\d{1,2}|day|after|around|before|at|by|in|the|on|am|pm|baje|ke|baad|ko|se|tak|mein|me|please|pls|come|aao|aana)$/.test(x) || !!parseWhen(x, now).date || !!parseWhen(x, now).slot); };
+/** "Yes" to "is there a landmark?" is an answer, not the name of a place. */
+const bareYes = (v: string) => { const w = norm(v).match(/[\p{L}\p{M}']+/gu) ?? []; return w.length > 0 && w.length <= 4 && w.every((x) => AFFIRM.test(x) || /^(?:there|is|one|hai|h|he|a|है|இருக்கு|உள்ளது)$/.test(x)); };
+/** A question, or the little words left over from "the pincode is …", is not part of an address. */
+const notPlace = (v: string) => /\?\s*$/.test(v) || /^\W*(?:what|why|how|who|when|where|which|can|could|do|does|did|is|are|kya|kyu\w*|kaise|kab|kaun)\s/i.test(v) || (norm(v).match(/[\p{L}\p{M}\p{N}']+/gu) ?? []).every((w) => /^(?:the|my|is|a|it|its|it's|this|that|mera|meri|hai|h|ye|yeh|ka|ki|please|pls|sorry|ok|okay|and|aur|है|मेरा|any|anytime|time|day|asap|soon|hello|hi|hey|there|bhai|sir|madam|thanks|thank|you|yes|no|haan|nahi|i|dont|don't|know|pata|पता|மாதிரி|தெரியாது|தெரியல|हाँ|हां|नहीं|ஆம்|இல்லை|சரி)$/.test(w));
 export function parseAddress(input: string, expecting?: 'line1' | 'landmark' | 'pincode'): ParsedAddress {
   const out: ParsedAddress = {};
   let t = input.normalize('NFC').replace(/[०-९]/g, (d) => String(d.charCodeAt(0) - 0x966)).replace(/[௦-௯]/g, (d) => String(d.charCodeAt(0) - 0xbe6))
@@ -273,12 +278,12 @@ export function parseAddress(input: string, expecting?: 'line1' | 'landmark' | '
     return /\d/.test(rest) || (looksLikeAddress(rest) && /,/.test(rest));
   });
   let line = strip(keep.join(', ').replace(TIMEISH, ' ').replace(/\s*,(?:\s*,)*\s*/g, ', ').replace(/\s+/g, ' '));
-  if (!line && expecting === 'line1' && sentences.length) line = strip(sentences.join(', '));
+  if (!line && expecting === 'line1' && sentences.length && !notPlace(sentences.join(' '))) line = strip(sentences.join(', '));
   const isPinOnly = !/[\p{L}]{2,}/u.test(line) && !/\d/.test(line);
   if (line && !isPinOnly && (looksLikeAddress(line) || /^\S*\d/.test(line) || expecting === 'line1') && line.length >= 3) out.line1 = line.slice(0, 200);
   if (expecting === 'landmark' && !out.landmark && out.line1 === undefined) {
     const v = strip(t.replace(/\s+/g, ' '));
-    if (v.length > 2 && !NEGATE.test(norm(v))) out.landmark = v.slice(0, 120);
+    if (v.length > 2 && !NEGATE.test(norm(v)) && !bareYes(v) && !notPlace(v)) out.landmark = v.slice(0, 120);
   } else if (expecting === 'landmark' && !out.landmark && out.line1) { out.landmark = out.line1; delete out.line1; }
   return out;
 }
@@ -313,11 +318,13 @@ export function read(text: string, ctx: ReadContext): Reading {
   const place = text.replace(/\b(?:dlv[a-z0-9]{5,}|[a-z]{2,6}\d{6,}\w*)/gi, ' ');
   if (ctx.addressMode || ctx.expecting || mentionsAddress || (looksLikeAddress(place) && /\d{3}\s?\d{3}/.test(place))) {
     const p = parseAddress(place, ctx.expecting);
+    if (ctx.expecting === 'landmark' && p.landmark && !p.line1 && !p.pincode && onlyTime(p.landmark, ctx.now)) delete p.landmark; // "tomorrow morning" is not a place
     if (p.line1 || p.landmark || p.pincode || p.badPin) address = p;
   }
   // House numbers, "2nd Cross" and "Sector 21" must not be read as dates, so dates are looked for outside the address.
   let whenText = text;
   if (address?.line1) for (const part of address.line1.split(/,\s*/).concat(address.landmark ?? '')) if (part) whenText = whenText.replace(part, ' ');
+  if (address?.landmark) whenText = whenText.replace(/\S+ (?=(?:market|bazaa?r|school|cafe|club|mall|haat|mandi)(?![\p{L}]))/giu, ' '); // "Sunday market" is a place
   if (address?.pincode) whenText = whenText.replace(address.pincode, ' ');
   if (address?.badPin) whenText = whenText.replace(address.badPin, ' ');
   // "Online nahi, cash dunga kal subah": the no belongs to paying online, not to tomorrow.
@@ -344,9 +351,9 @@ export function read(text: string, ctx: ReadContext): Reading {
   const positive = t.replace(/no (?:problem|issue|worries|prob)|koi (?:baat|dikkat|problem) nahi/g, ' yes ');
   const thumbs = /[👍✅👌🙏]/u.test(text);
   // The word "yes" is there, but it is not a yes: "I didn't say yes", "ok wait". A yes books a delivery, so doubt means asking again.
-  const unsaid = UNSAID.test(t), affirm = !unsaid && !HOLD_ON.test(t) && !ASKING.test(t) && (AFFIRM.test(positive) || thumbs || BARE_HO.test(lone));
+  const unsaid = UNSAID.test(t), affirm = ctx.expecting === 'landmark' && bareYes(text) || !unsaid && !HOLD_ON.test(t) && !ASKING.test(t) && (AFFIRM.test(positive) || thumbs || BARE_HO.test(lone) || /^s+$/.test(lone));
   const doubt = unsaid || YES_BUT.test(t) || HOLD_ON.test(t) || ASKING.test(t) || DOUBT.test(t), yesless = positive.replace(EVERY_YES, ' ').match(/[\p{L}\p{M}']+/gu) ?? [];
-  const agrees = affirm && !doubt && (thumbs || OPENS.test(positive) || yesless.filter((w) => !AROUND.has(w)).length <= 1);
+  const agrees = affirm && !doubt && (thumbs || /^s+$/.test(lone) || OPENS.test(positive) || yesless.filter((w) => !AROUND.has(w)).length <= 1);
   const negate = !unsaid && NEGATE.test(positive) || /[👎❌]/u.test(text);
   const addressOk = !address?.line1 && mentionsAddress && affirm && !negate || /same address|address (?:is )?(?:correct|right|sahi|same)|wahi address/.test(t) && !/not (?:correct|right)|nahi/.test(t);
   const noLandmark = (ctx.addressMode && text.search(NO_LANDMARK) >= 0) || ctx.expecting === 'landmark' && !address?.landmark && !address?.line1 && (NEGATE.test(t) || /^(?:none|nothing|nil|skip|na)$/.test(t));

@@ -15,7 +15,7 @@ Which brand is this order from? = This order is from {brand}. Dellivery is the c
 Ye order kis brand ka hai? = Ye order {brand} ka hai. Dellivery courier hai.
 यह ऑर्डर किस ब्रांड का है? = यह ऑर्डर {brand} का है। Dellivery कूरियर है।
 இந்த ஆர்டர் எந்த பிராண்ட்? = இந்த ஆர்டர் {brand}-இடமிருந்து. Dellivery கூரியர் நிறுவனம்.
-paid_how | (?:is (?:it|this) )(?:cod|cash on delivery|prepaid)(?: \S+){0,3}|(?:cod|prepaid) hai kya
+paid_how | (?:is|was) (?:it|this|(?:this|the|my) (?:order|parcel)) (?:already )?(?:cod|cash on delivery|prepaid|paid)(?: \S+){0,3}|(?:cod|prepaid) hai kya
 Is this order paid already? = {payment}
 Kya is order ka payment ho chuka hai? = {payment}
 क्या इस ऑर्डर का भुगतान हो चुका है? = {payment}
@@ -51,7 +51,7 @@ Is order par kaunsa phone number hai? = Is order ka number {phone4} par khatam h
 इस ऑर्डर पर कौन सा फ़ोन नंबर है? = इस ऑर्डर का नंबर {phone4} पर खत्म होता है। इस चैट में बस इतना ही रखा जाता है।
 இந்த ஆர்டரில் எந்த எண் உள்ளது? = இந்த ஆர்டரின் எண் {phone4} என முடிகிறது. இந்தச் சாட்டில் அவ்வளவுதான் வைக்கப்படுகிறது.
 # failed | The failed visit | Jo delivery nahi hui | जो डिलीवरी नहीं हुई | நடக்காத டெலிவரி
-why_failed | why (?:did|was)(?: \S+){0,3} (?:fail|failed|not delivered)|(?:delivery|parcel) (?:kyu\w*|kyon) (?:fail|nahi)(?: \S+)?
+why_failed | what(?:'s| is| was) (?:wrong|the (?:problem|issue|matter))(?: \S+){0,4}|kya (?:problem|dikkat|galat) (?:hai|thi|hui)|why (?:did|was)(?: \S+){0,3} (?:fail|failed|not delivered)|(?:delivery|parcel) (?:kyu\w*|kyon) (?:fail|nahi)(?: \S+)?
 Why did the delivery fail? = The courier recorded: {why}. If that is not what happened, please tell me.
 Delivery kyun nahi hui? = Courier ne likha hai: {why}. Agar aisa nahi hua to bataiye.
 डिलीवरी क्यों नहीं हुई? = कूरियर ने लिखा है: {why}। अगर ऐसा नहीं हुआ तो बताइए।
@@ -71,7 +71,7 @@ What happens if I do not reply? = I remind you once. After that a person looks a
 Agar main reply na karun to kya hoga? = Main ek baar yaad dilaunga. Uske baad hamari team dekhegi, aur parcel {brand} ko wapas ja sakta hai.
 अगर मैं जवाब न दूँ तो क्या होगा? = मैं एक बार याद दिलाऊँगा। उसके बाद हमारी टीम देखेगी, और पार्सल {brand} को वापस जा सकता है।
 நான் பதில் சொல்லாவிட்டால் என்ன ஆகும்? = நான் ஒருமுறை நினைவூட்டுவேன். பிறகு எங்கள் குழு பார்க்கும், பார்சல் {brand}-க்குத் திரும்பலாம்.
-hold_long | how long (?:will|can|do) (?:you|the hub|they) (?:keep|hold)(?: \S+){0,3}
+hold_long | (?:can|could|will|please)(?: you)? (?:hold|keep) (?:it|this|my \S+)(?: (?:for|till|until)(?: \S+){0,4})?|(?:kitne din|kab tak) (?:rakh|ruk)\w*(?: \S+){0,2}|how long (?:will|can|do) (?:you|the hub|they) (?:keep|hold)(?: \S+){0,3}
 How long will you keep my parcel? = I do not have that limit here. The latest day I can book is {lastday}, so choosing a day now is the safe way.
 Parcel kitne din rakhenge? = Ye limit mere paas nahi hai. Sabse door ka din {lastday} hai, isliye abhi din chunna sahi rahega.
 पार्सल कितने दिन रखेंगे? = यह सीमा मेरे पास नहीं है। सबसे आगे का दिन {lastday} है, इसलिए अभी दिन चुनना सही रहेगा।
@@ -199,7 +199,7 @@ What is the courier's name? = I do not have the name here. That is why you get a
 Courier ka naam kya hai? = Naam mere paas nahi hai. Isiliye door word milta hai: aane wale se wahi poochiye.
 कूरियर का नाम क्या है? = नाम मेरे पास नहीं है। इसीलिए डोर वर्ड मिलता है: आने वाले से वही पूछिए।
 கூரியரின் பெயர் என்ன? = பெயர் என்னிடம் இல்லை. அதனால்தான் கதவுச் சொல் தருகிறோம்: வருபவரிடம் அதைக் கேளுங்கள்.
-courier_phone | (?:courier|delivery (?:boy|person|agent)|driver)(?:'?s)?(?: ka)? (?:phone |mobile |contact )?(?:number|no)(?: \S+){0,2}
+courier_phone | (?:delivery|courier) wale? (?:ka|ke) (?:phone |mobile )?(?:number|no)(?: \S+){0,2}|(?:his|their|the) (?:phone |mobile |contact )?number (?:please|pls)|(?:give|send|share)(?: me)? (?:his|their|the (?:courier|driver|delivery \S+)'?s?) (?:phone |mobile |contact )?number|(?:courier|delivery (?:boy|person|agent)|driver)(?:'?s)?(?: ka)? (?:phone |mobile |contact )?(?:number|no)(?: \S+){0,2}
 Can I have the courier's phone number? = I do not have it here. Ask for a call before the visit and I add that to the courier's note.
 Courier ka phone number milega? = Mere paas nahi hai. Aane se pehle call chahiye to bataiye, main note mein likh dunga.
 कूरियर का फ़ोन नंबर मिलेगा? = मेरे पास नहीं है। आने से पहले कॉल चाहिए तो बताइए, मैं नोट में लिख दूँगा।
@@ -220,7 +220,7 @@ Are you a real person? = I am an automated assistant. Reply “talk to a person�
 Kya aap insaan hain? = Main automatic assistant hoon. Kabhi bhi “kisi se baat karni hai” likhiye, hamari team aa jayegi.
 क्या आप इंसान हैं? = मैं ऑटोमैटिक सहायक हूँ। कभी भी “किसी से बात करनी है” लिखिए, हमारी टीम आ जाएगी।
 நீங்கள் மனிதரா? = நான் தானியங்கி உதவியாளர். “ஒருவரிடம் பேச வேண்டும்” என்று எழுதினால் எங்கள் குழு வரும்.
-desk_reply | how (?:long|soon)(?: \S+){0,4} (?:person|team|human|someone|desk)(?: \S+){0,3}
+desk_reply | when (?:will|does|can)(?: \S+){0,2} (?:reply|respond|answer|contact me|get back)(?: \S+){0,3}|(?:kab|kitni der)(?: \S+){0,3} (?:reply|jawab)(?: \S+){0,2}|how (?:long|soon)(?: \S+){0,4} (?:person|team|human|someone|desk)(?: \S+){0,3}
 How soon will a person reply? = I cannot promise a time. Your chat is in the desk's queue as soon as you ask, and you will see the reply here.
 Team kab reply karegi? = Time ka vaada nahi kar sakta. Aap bolte hi chat team ki list mein chali jaati hai, jawab yahin dikhega.
 टीम कब जवाब देगी? = समय का वादा नहीं कर सकता। आप कहते ही चैट टीम की सूची में चली जाती है, जवाब यहीं दिखेगा।
