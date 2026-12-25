@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { Agent } from './agent.ts';
 import { brandConfig, config } from './config.ts';
-import { inHours, istDate } from './dates.ts';
+import { inHours, istDate, weekday } from './dates.ts';
 import { anthropicClient, type LlmClient } from './llm.ts';
 import { addEvent, Outbox } from './outbox.ts';
 import { log, open, phoneHash, seal, sha } from './privacy.ts';
@@ -13,6 +13,10 @@ const REASONS: Reason[] = ['CUSTOMER_NOT_REACHABLE', 'ADDRESS_ISSUE', 'FUTURE_DE
 const LANGS: Record<string, Lang> = { en: 'en', hi: 'hi', hinglish: 'hinglish', ta: 'ta', english: 'en', hindi: 'hi', tamil: 'ta' };
 const SANDBOX_BATCH = 60, SANDBOX_TRICKLE = 3;
 const minutesSince = (iso: string, now: number) => (now - Date.parse(iso)) / 60_000;
+
+/** The scripted customers say "tomorrow". When that is a Sunday nothing is delivered, so they ask for Monday instead. */
+const RELATIVE: [number, RegExp, string][] = [[2, /day after tomorrow/i, 'Monday'], [1, /(?<!day after )tomorrow/i, 'Monday'], [2, /\bparso\b/i, 'somvaar'], [1, /\bkal\b/i, 'somvaar'], [1, /कल/, 'सोमवार'], [1, /நாளை/, 'திங்கட்கிழமை']];
+export const workingDay = (text: string, now: Date) => RELATIVE.reduce((t, [days, word, monday]) => weekday(istDate(now, days)) === 0 ? t.replace(word, monday) : t, text);
 
 export interface ServiceOptions { store?: Store; tms?: TmsOptions; llm?: LlmClient | null; now?: () => Date }
 
@@ -260,7 +264,7 @@ export class Service {
       const options = this.samples!.filter((x) => x.reason_code === s.reason && x.customer_turns.length); if (!options.length) continue;
       const turns = options[Math.floor(Math.random() * options.length)].customer_turns;
       const c = this.agent.start(s, 'simulated');
-      for (const t of turns) { await new Promise((r) => setTimeout(r, 1200 + Math.random() * 1500)); await this.agent.receive(c.id, t); }
+      for (const t of turns) { await new Promise((r) => setTimeout(r, 1200 + Math.random() * 1500)); await this.agent.receive(c.id, workingDay(t, this.agent.now())); }
     }
   }
 }

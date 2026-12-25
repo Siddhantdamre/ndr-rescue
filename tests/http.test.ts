@@ -6,7 +6,7 @@ process.env.EVAL_HOOKS = '1';
 const { createApp } = await import('../src/server.ts');
 const { Service } = await import('../src/service.ts');
 const { Store } = await import('../src/store.ts');
-const { MockTms } = await import('./mock-tms.ts');
+const { evening, MockTms } = await import('./mock-tms.ts');
 const { config } = await import('../src/config.ts');
 const { locate } = await import('../src/geo.ts');
 console.log = () => {};
@@ -66,7 +66,7 @@ test('the 3D street hears of a booking only once the TMS holds it', async () => 
   const awb = tms.add('CUSTOMER_NOT_REACHABLE');
   const { body } = await call('POST', '/api/eval/conversations', { awb, tms_api_key: 'k' });
   const link = '/api/chat/' + svc.store.get('conversation', body.conversation_id)!.token, say = (text: string) => call('POST', `/api/eval/conversations/${body.conversation_id}/messages`, { text });
-  await say('tomorrow evening');
+  await say(evening.en);
   const before = (await call('GET', link)).body; assert.equal(before.status, 'confirming'); assert.equal(before.booking, null);
   await say('yes');
   const after = (await call('GET', link)).body; assert.equal(after.status, 'resolved'); assert.equal(after.booking.slot, 'evening');

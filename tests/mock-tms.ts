@@ -71,3 +71,8 @@ export class MockTms {
     return awb;
   }
 }
+
+/** An evening that can be booked, in the customer's words. Nothing is delivered on a Sunday, so on a Saturday they ask for Monday. */
+export const evening = new Date(Date.now() + 5.5 * 3_600_000).getUTCDay() === 6
+  ? { en: 'Monday evening', hinglish: 'somvaar shaam', hi: 'सोमवार शाम', ta: 'திங்கட்கிழமை மாலை' }
+  : { en: 'tomorrow evening', hinglish: 'kal shaam', hi: 'कल शाम', ta: 'நாளை மாலை' };

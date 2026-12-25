@@ -1,4 +1,5 @@
 import type { Page } from './chrome.ts';
+import { evening } from '../mock-tms.ts';
 import { every } from './chrome.ts';
 
 const panel = "document.getElementById('tool-panel')?.innerText", input = "document.querySelector('.compose form input')", clip = "(await navigator.clipboard.readText()).replaceAll('\\r', '')", cls = (c: string) => `document.body.classList.contains('${c}')`;
@@ -26,7 +27,7 @@ const CHECKS: Record<string, string | [string, string]> = {
 
 export async function desk(page: Page, a: { tms: any; svc: any; config: any; base: string }, say: (t: string) => void) {
   // Customers in every state the desk meets: asked for a person, complaining, with a stranger at the door, quiet, and settled.
-  const chats: [string, string, string[]][] = [['CUSTOMER_NOT_REACHABLE', 'en', ['Give it to my neighbour in flat 4 please', 'I want to talk to a person']], ['ADDRESS_ISSUE', 'en', ['The delivery boy was rude and abused me']], ['CUSTOMER_NOT_REACHABLE', 'hi', ['कल शाम', 'हाँ', 'वह शब्द नहीं जानता']], ['ADDRESS_ISSUE', 'ta', []], ['COD_NOT_READY', 'hinglish', ['kal shaam', 'haan']], ['CUSTOMER_REFUSED', 'ta', []]], ids: string[] = [];
+  const chats: [string, string, string[]][] = [['CUSTOMER_NOT_REACHABLE', 'en', ['Give it to my neighbour in flat 4 please', 'I want to talk to a person']], ['ADDRESS_ISSUE', 'en', ['The delivery boy was rude and abused me']], ['CUSTOMER_NOT_REACHABLE', 'hi', [evening.hi, 'हाँ', 'वह शब्द नहीं जानता']], ['ADDRESS_ISSUE', 'ta', []], ['COD_NOT_READY', 'hinglish', [evening.hinglish, 'haan']], ['CUSTOMER_REFUSED', 'ta', []]], ids: string[] = [];
   for (const [reason, lang, texts] of chats) { const awb = a.tms.add(reason, lang), c = await a.svc.startEval(awb, 'k'); ids.push(c.id); for (const t of texts) await a.svc.agent.receive(c.id, t); }
   const all = a.svc.store.all('conversation'); for (const c of all) if (c.lastCustomerAt) c.lastCustomerAt = new Date(Date.parse(c.lastCustomerAt) - 40 * 60000).toISOString();
   await page.go('/ops'); await page.until('!!window.ndrTools?.desk');

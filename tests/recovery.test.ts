@@ -1,21 +1,24 @@
 // Faults found by reading the code rather than by a failing run: each would have stopped the app until a person noticed.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { test } from 'node:test';
 import { config } from '../src/config.ts';
+import { checkDate } from '../src/dates.ts';
 import { createApp } from '../src/server.ts';
-import { keepAwake, Service } from '../src/service.ts';
+import { read } from '../src/nlu.ts';
+import { keepAwake, Service, workingDay } from '../src/service.ts';
 import { Store } from '../src/store.ts';
 import { TmsError } from '../src/tms.ts';
 import type { Conversation } from '../src/types.ts';
-import { MockTms } from './mock-tms.ts';
+import { evening, MockTms } from './mock-tms.ts';
 const lines: string[] = []; console.log = (x: string) => { lines.push(x); }; config.worker = false;
 const setup = async () => { const tms = await new MockTms().start(), svc = new Service({ store: new Store({}), tms: { base: tms.base, limit: 1e9, maxAttempts: 1, backoffMs: 1 }, llm: null }); await svc.init(); return { tms, svc }; };
 
 test('one broken item in the retry queue does not hold up the bookings behind it', async () => {
   const { tms, svc } = await setup(), chats: Conversation[] = [];
-  for (let i = 0; i < 2; i++) { const c = (await svc.startEval(tms.add('CUSTOMER_NOT_REACHABLE'), 'k'))!; await svc.agent.receive(c.id, 'any time tomorrow'); chats.push(c); }
+  for (let i = 0; i < 2; i++) { const c = (await svc.startEval(tms.add('CUSTOMER_NOT_REACHABLE'), 'k'))!; await svc.agent.receive(c.id, evening.en); chats.push(c); }
   tms.chaos.down = true; for (const c of chats) { await svc.agent.receive(c.id, 'yes'); assert.equal(c.status, 'syncing'); } tms.chaos.down = false;
   const items = svc.store.all('outbox').filter((o) => o.state === 'pending'); assert.equal(items.length, 2);
   items.forEach((o, i) => { o.createdAt = new Date(Date.now() - 60_000 + i * 1000).toISOString(); });
@@ -56,4 +59,10 @@ test('in our own sandbox, weeks of running do not bury the desk; a real feed kee
     for (let i = 0; i < 8; i++) svc.outreach(); const first = svc.store.all('conversation').length;
     for (const c of svc.store.all('conversation')) c.createdAt = '2026-01-01T06:00:00Z'; for (let i = 0; i < 8; i++) svc.outreach(); await tms.stop(); return [first, svc.store.all('conversation').length - first]; };
   try { assert.deepEqual(await run(''), [60, 3]); assert.deepEqual(await run('theirs'), [60, 60]); } finally { config.tmsKey = ''; }
+});
+test('the scripted customers never ask for a Sunday, whatever day the desk presses the button', () => {
+  const scripts: { customer_turns: string[] }[] = JSON.parse(readFileSync(new URL('../eval/data/demo.json', import.meta.url), 'utf8')); let days = 0;
+  for (let d = 21; d < 28; d++) { const now = new Date(`2026-12-${d}T05:00:00Z`);
+    for (const t of scripts.flatMap((x) => x.customer_turns)) { const { date } = read(workingDay(t, now), { now, lang: 'en', addressMode: false }); if (date) { days++; assert.equal(checkDate(date, undefined, now), null, `${d} December: ${t}`); } } }
+  assert.ok(days >= 70, String(days));
 });

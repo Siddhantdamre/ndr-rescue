@@ -10,7 +10,7 @@
   "scripts": {
     "start": "node --disable-warning=ExperimentalWarning src/server.ts",
     "dev": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env --watch src/server.ts",
-    "test": "node --disable-warning=ExperimentalWarning --test --test-concurrency=4 \"tests/*.test.ts\"",
+    "test": "node --disable-warning=ExperimentalWarning --test --test-force-exit --test-concurrency=4 \"tests/*.test.ts\"",
     "features": "node --disable-warning=ExperimentalWarning scripts/list-features.ts",
     "test:browser": "node --disable-warning=ExperimentalWarning tests/browser/run.ts",
     "typecheck": "tsc --noEmit",

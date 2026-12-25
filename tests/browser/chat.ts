@@ -1,4 +1,5 @@
 import type { Page } from './chrome.ts';
+import { evening } from '../mock-tms.ts';
 import { every } from './chrome.ts';
 
 const panel = "(document.getElementById('tool-panel')?.innerText ?? '')", clip = "(await navigator.clipboard.readText()).replaceAll('\\r', '')", style = (sel: string, what: string) => `getComputedStyle(document.querySelector('${sel}')).${what}`;
@@ -10,7 +11,7 @@ const CHECKS: Record<string, string | [string, string]> = {
   find: `(() => { const f = document.querySelector('#tool-panel[open] form'); if (f) { f.querySelector('input').value = state.order.awb; f.requestSubmit(); return false; } return [...document.querySelectorAll('.m')].some((m) => m.style.outline); })()`, plan: ["$('log').scrollTop = 0", "$('log').scrollTop > 0"], top: ["$('log').scrollTop = 1e6", "$('log').scrollTop === 0"],
 };
 export async function chat(page: Page, a: { tms: any; svc: any }, say: (t: string) => void) {
-  const TALK: Record<string, string[]> = { en: ['My door is at 18.994100, 72.826900', 'tomorrow evening', 'yes'], hinglish: ['Mera darwaza yahan hai: 18.994100, 72.826900', 'kal shaam', 'haan'], hi: ['मेरा दरवाज़ा यहाँ है: 18.994100, 72.826900', 'कल शाम', 'हाँ'], ta: ['என் கதவு இங்கே: 18.994100, 72.826900', 'நாளை மாலை', 'ஆம்'] }; let bad = 0;
+  const TALK: Record<string, string[]> = { en: ['My door is at 18.994100, 72.826900', evening.en, 'yes'], hinglish: ['Mera darwaza yahan hai: 18.994100, 72.826900', evening.hinglish, 'haan'], hi: ['मेरा दरवाज़ा यहाँ है: 18.994100, 72.826900', evening.hi, 'हाँ'], ta: ['என் கதவு இங்கே: 18.994100, 72.826900', evening.ta, 'ஆம்'] }; let bad = 0;
   for (const [lang, texts] of Object.entries(TALK)) {
     const awb = a.tms.add('CUSTOMER_NOT_REACHABLE', lang), c = await a.svc.startEval(awb, 'k'); Object.assign(a.svc.agent.shipmentOf(c).address, { city: 'Mumbai', pincode: '400013' }); for (const t of texts) await a.svc.agent.receive(c.id, t);
     await page.go('/c/' + c.token, [390, 800]); await page.until('!!window.ndrTools?.chat && !!state?.booking');
