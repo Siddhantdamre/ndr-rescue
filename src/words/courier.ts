@@ -5,7 +5,7 @@
  */
 export const COURIER_LINES = String.raw`
 # way | Finding the door | Ghar tak pahunchna | घर तक पहुँचना | வீட்டைக் கண்டுபிடிக்க
-gate_main|use the main gate|Use the main gate|Main gate se aaiye|मुख्य गेट से आइए|மெயின் கேட் வழியாக வாருங்கள்|(?:come|enter)(?: \S+){0,3} main gate|main gate se (?:aana|aao|aa jana)
+gate_main|use the main gate|Use the main gate|Main gate se aaiye|मुख्य गेट से आइए|மெயின் கேட் வழியாக வாருங்கள்|(?:come|enter|stop|wait|use)(?: \S+){0,3} main gate|main gate (?:pe|par) (?:ruk\w*|aana|aao)|main gate se (?:aana|aao|aa jana)
 gate_back|use the back gate|Use the back gate|Peeche wale gate se aaiye|पीछे वाले गेट से आइए|பின் கேட் வழியாக வாருங்கள்|(?:come|enter|use)(?: \S+){0,3} (?:back|rear) (?:gate|door|entrance)|peeche (?:wale )?gate se (?:aana|aao)
 gate_side|use the side entrance|Use the side entrance|Side wale darwaze se aaiye|बगल वाले दरवाज़े से आइए|பக்கவாட்டு வாசல் வழியாக வாருங்கள்|side (?:gate|door|entrance) (?:se|please|only)
 lane_walk|vehicle cannot enter the lane, walk in from the main road|The van cannot enter my lane, please walk in|Gali mein gaadi nahi aayegi, paidal aaiye|गली में गाड़ी नहीं आएगी, पैदल आइए|என் தெருவுக்குள் வண்டி வராது, நடந்து வாருங்கள்|(?:lane|gali|street) (?:is )?(?:too )?(?:narrow|small|chhoti|patli)

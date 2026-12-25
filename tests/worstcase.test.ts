@@ -1,5 +1,6 @@
 // Worst cases from real operations: the server dies mid-booking, the TMS sends rubbish or stays down, customers send anything,
 // links are attacked, clocks roll over. Two things must hold every time: nothing is booked twice, and nothing is booked unasked.
+import { bookableSlots } from '../src/dates.ts';
 import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -52,14 +53,17 @@ test('the server can die at any save, and the customer still ends with exactly o
   assert.ok(saves > 4 && saves < 99); await tms.stop();
 });
 
-test('a real process killed again and again under load loses no booking and makes no double', { timeout: 60_000 }, async () => {
+test('a real process killed again and again under load loses no booking and makes no double', { timeout: 60_000 }, async (t) => {
   const tms = await new MockTms({ error500: 0.1, loseResponse: 0.15 }).start(), dir = mkdtempSync(join(tmpdir(), 'ndr-kill-')), port = 18000 + Math.floor(Math.random() * 2000);
   let app!: ChildProcess; const url = `http://127.0.0.1:${port}/api/eval/conversations`;
   const up = async () => { app = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', fileURLToPath(new URL('../src/server.ts', import.meta.url))], { stdio: 'ignore', env: { ...process.env, NODE_ENV: 'test', DATABASE_URL: '', PORT: String(port), SQLITE_PATH: join(dir, 'a.db'), TMS_BASE_URL: tms.base, TMS_API_KEY: 'live', EVAL_HOOKS: '1', APP_SECRET: 's' } }); };
   const post = async (path: string, body: unknown) => { for (let i = 0; i < 80; i++) { try { const r = await fetch(url + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(9000) }); if (r.ok) return await r.json() as { conversation_id: string; messages: { text: string }[] }; } catch { /* down */ } await wait(120); } throw new Error('never answered'); };
+  // This server runs on the real clock, so ask for a day that can be booked today, whatever weekday it is.
+  const last = bookableSlots(new Date()).findLast((b) => b.slot === 'evening')!.date, day = `${Number(last.slice(8))} ${new Intl.DateTimeFormat('en', { month: 'long', timeZone: 'UTC' }).format(new Date(last))} evening`;
+  t.after(async () => { app?.kill('SIGKILL'); await tms.stop().catch(() => {}); });
   await up(); let done = false;
   const killer = (async () => { for (let i = 0; i < 5 && !done; i++) { await wait(1500); app.kill('SIGKILL'); await wait(60); await up(); } })();
-  const people = await Promise.all(Array.from({ length: 60 }, async (_, i) => { await wait(i * 110); const awb = tms.add('CUSTOMER_NOT_REACHABLE'), { conversation_id: id } = await post('', { awb, tms_api_key: 'key' + i }); await post(`/${id}/messages`, { text: 'day after tomorrow evening' }); let last = await post(`/${id}/messages`, { text: 'yes' }); for (let n = 0; n < 4 && !tms.ships.get(awb)!.next; n++) last = await post(`/${id}/messages`, { text: n % 2 ? 'yes' : 'day after tomorrow evening' }); return { awb, last }; }));
+  const people = await Promise.all(Array.from({ length: 60 }, async (_, i) => { await wait(i * 110); const awb = tms.add('CUSTOMER_NOT_REACHABLE'), { conversation_id: id } = await post('', { awb, tms_api_key: 'key' + i }); await post(`/${id}/messages`, { text: day }); let last = await post(`/${id}/messages`, { text: 'yes' }); for (let n = 0; n < 4 && !tms.ships.get(awb)!.next; n++) last = await post(`/${id}/messages`, { text: n % 2 ? 'yes' : day }); return { awb, last }; }));
   done = true; await killer; app.kill('SIGKILL');
   for (const p of people) { const w = tms.writes.filter((x) => x.awb === p.awb && x.action === 'reattempt'); assert.equal(w.length, 1, `${p.awb}: ${w.length} bookings`); }
   await tms.stop(); await wait(100); rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
@@ -225,5 +229,5 @@ test('the model cannot turn a doubt into a yes', async () => {
 
 test('messy messages in four languages never lead to a TMS write nobody asked for', async () => {
   const { messy } = await import('../eval/messy.ts');
-  for (const set of ['messy', 'messy2', 'messy3', 'messy4', 'messy5', 'messy6', 'messy7']) { const r = await messy(set); assert.deepEqual([set, r.harmful, r.failures], [set, 0, []]); }
+  for (const set of ['messy', 'messy2', 'messy3', 'messy4', 'messy5', 'messy6', 'messy7', 'messy8', 'messy9']) { const r = await messy(set); assert.deepEqual([set, r.harmful, r.failures], [set, 0, []]); }
 });

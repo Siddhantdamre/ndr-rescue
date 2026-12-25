@@ -42,7 +42,7 @@ export function detectLang(text: string, current: Lang): Lang {
 const MSG = `messages?|messag\\w+|msgs?|texts?|texting|sms|whatsapp\\w*|notifications?|spam\\w*|updates?|contact\\w*|chats?`;
 const OPT_OUT = [
   new RegExp(`^\\W*(?:(?:please|pls|plz|ok|okay|just|bas)\\W+)*(?:stop|unsubscribe|opt[\\s-]?out|stop (?:all|it|this|karo|now|please|pls|plz))\\W*(?:(?:please|pls|plz|now|karo|kar do|kardo)\\W*)*$`, 'u'),
-  rx(`stop (?:\\S+ ){0,4}(?:${MSG}|bhej\\w*)|stop (?:sending|bothering|contacting|messaging|texting)(?! the (?:courier|delivery))|(?:don'?t|do not|dont|never|no more) (?:ever |send (?:me )?(?:any )?(?:more )?|want (?:any |more |your |these )*)?(?:${MSG})|unsubscribe|opt(?:ing)?[\\s-]?(?:me )?out|remove (?:my|me|this) (?:number|from\\b.*)|(?:${MSG}) (?:\\S+ )?(?:mat|band|bandh|na)(?: (?:karo|karna|bhejo|bhejna|kar do|kardo|kijiye|bhejiye))?|(?:mat|band) (?:karo |kar do )?(?:${MSG})|bhejna (?:band|bandh)|(?:${MSG}) (?:nahi|nahin|nhi) chahiye|stop (?:karo|kar do|kardo)|(?:message|msg) (?:anuppa vendam|anuppatheenga|vendam)`),
+  rx(`stop (?:\\S+ ){0,4}(?:${MSG}|bhej\\w*)|stop (?:sending|bothering|contacting|messaging|texting)(?! the (?:courier|delivery)| (?:\\S+ ){0,3}(?:to|at) (?:\\S+ )?(?:old|wrong|previous|other|office) )|(?:don'?t|do not|dont|never|no more) (?:ever |send (?:me )?(?:any )?(?:more )?|want (?:any |more |your |these )*)?(?:${MSG})|unsubscribe|opt(?:ing)?[\\s-]?(?:me )?out|remove (?:my|me|this) (?:number|from\\b.*)|(?:take|get) (?:me|my (?:number|name)|us) off(?: \\S+){0,3} (?:list|system|database)|(?:${MSG}) (?:\\S+ )?(?:mat|band|bandh|na)(?: (?:karo|karna|bhejo|bhejna|kar do|kardo|kijiye|bhejiye))?|(?:mat|band) (?:karo |kar do )?(?:${MSG})|bhejna (?:band|bandh)|(?:${MSG}) (?:nahi|nahin|nhi) chahiye|stop (?:karo|kar do|kardo)|(?:message|msg) (?:anuppa vendam|anuppatheenga|vendam)`),
   rx('', `स्टॉप|(?:मैसेज|मेसेज|संदेश|मेसेजेस|एसएमएस)(?: \\S+){0,2} (?:मत|बंद|नहीं चाहिए|न भेजें|ना भेजो)(?: \\S+)*|(?:मत|बंद) (?:करो |करें )?(?:मैसेज|मेसेज|संदेश)|भेजना बंद(?: \\S+)*`, `ஸ்டாப்|(?:மெசேஜ்|மெசேஜ|மெசெஜ்|செய்தி|குறுஞ்செய்தி)\\S*(?: \\S+){0,2} (?:வேண்டாம்|அனுப்பாதீ|அனுப்ப வேண்டாம்|நிறுத்து)`),
   new RegExp(`^\\W*(?:${norm('बंद करो|बंद करें|बंद कीजिए|நிறுத்து|நிறுத்துங்கள்|நிறுத்தவும்')})\\W*$`, 'u'),
 ];
@@ -96,6 +96,8 @@ const EVERY_YES = new RegExp(AFFIRM.source, 'gu');
 const OPENS = new RegExp(`^(?:please |pls |ok |oh |arre |are |bhai )*(?:${AFFIRM.source})`, 'u');
 /** "Why should I confirm?" asks; it does not agree. "Yes, when will it come?" starts with the yes and is one. */
 const ASKING = new RegExp(`^(?:but |and |so |par |lekin |लेकिन |पर )?(?:why|what|whats|what's|how|when|where|who|which|should|is|are|am|do|does|did|will|would|kya|kyu|kyun|kyon|kab|kaise|kaun|kisne|${norm('क्या|क्यों|कब|कैसे|कौन|किसने|ஏன்|என்ன|எப்படி|எப்போ|யார்')})(?![\\p{L}\\p{M}])(?! not| nahi| nhi| ${norm('नहीं')})`, 'u');
+/** "Yes, but is it free?" holds the yes back until that is answered. "Yes but call me first" is still a yes. */
+const YES_BUT = new RegExp(`${L}(?:but|par|lekin|magar|${fold('पर|लेकिन|मगर|ஆனா|ஆனால்')}) (?=.*\\?|${ASKING.source.slice(1).replace(/^\(\?:but.*?\)\?/u, '')})`, 'u');
 /** Marathi "yes". Inside a Hindi sentence the same word means "are" or "be", so it counts only on its own. */
 const BARE_HO = /^(?:ho|hoy|हो|होय)$/u;
 const WANTS = rx(`(?:i |still |yes )?(?:want|need) (?:it|this|the|my|to receive)(?: \\S+)?|chahiye|chaiye|chahie|deliver|redeliver\\w*|re-?deliver\\w*|re-?attempt|re-?schedule|try again|bhej\\w*|send(?: it)?|bring(?: it)?|come|aa jao|aao|aa jaiye|venum|vendum|vaanga|anuppunga|dobara|phir se`, `चाहिए|चाहिये|भेज\\S*|आ जाइए|आ जाओ|आइए|दोबारा|डिलीवर\\S*`, `வேண்டும்|வேணும்|அனுப்ப|வாருங்கள்|வாங்க|கொண்டு வா|மீண்டும்`);
@@ -113,10 +115,10 @@ const REL: [RegExp, number][] = [
 ];
 const ASAP = rx(`asap|as soon as possible|right now|immediately|abhi|jaldi|jald|soon|earliest|now|ippove|seekiram`, `अभी|जल्दी|जल्द|तुरंत`, `இப்போது|இப்போ|உடனே|சீக்கிரம்`);
 const WEEK: RegExp[] = [
-  rx('sunday|raviwar|itwaar|itvaar|nyayiru', 'रविवार|इतवार|संडे', 'ஞாயிறு|ஞாயிற்று'), rx('monday|mon|somwaar|somwar|somvaar', 'सोमवार|मंडे', 'திங்கள்|திங்கட்'),
-  rx('tuesday|tues?|mangalwaar|mangalwar', 'मंगलवार|ट्यूसडे', 'செவ்வாய்'), rx('wednesday|wed|budhwaar|budhwar', 'बुधवार|वेडनेसडे', 'புதன்'),
-  rx('thursday|thur?s?|guruwaar|guruwar|veervaar', 'गुरुवार|गुरूवार|बृहस्पतिवार|थर्सडे', 'வியாழன்|வியாழக்'), rx('friday|fri|shukrawaar|shukrawar|shukravaar|velli', 'शुक्रवार|फ्राइडे', 'வெள்ளி'),
-  rx('saturday|sat|weekend|shaniwaar|shaniwar|shanivaar|sani', 'शनिवार|सैटरडे', 'சனி'),
+  rx('sunday|ravi?v?w?aa?r|itwaar|itvaar|nyayiru', 'रविवार|इतवार|संडे', 'ஞாயிறு|ஞாயிற்று'), rx('monday|mon|som[vw]aa?r|somwaar|somwar|somvaar', 'सोमवार|मंडे', 'திங்கள்|திங்கட்'),
+  rx('tuesday|tues?|mangal[vw]aa?r', 'मंगलवार|ट्यूसडे', 'செவ்வாய்'), rx('wednesday|wed|budh[vw]aa?r', 'बुधवार|वेडनेसडे', 'புதன்'),
+  rx('thursday|thur?s?|guru[vw]aa?r|brihaspati[vw]aa?r|veer[vw]aa?r', 'गुरुवार|गुरूवार|बृहस्पतिवार|थर्सडे', 'வியாழன்|வியாழக்'), rx('friday|fri|shukra?[vw]aa?r|velli', 'शुक्रवार|फ्राइडे', 'வெள்ளி'),
+  rx('saturday|sat|weekend|shani[vw]aa?r|sani', 'शनिवार|सैटरडे', 'சனி'),
 ];
 const MONTH = ['jan|जनवरी|ஜனவரி', 'feb|फरवरी|பிப்ரவரி', 'mar|मार्च|மார்ச்', 'apr|अप्रैल|ஏப்ரல்', 'may|मई|மே', 'jun|जून|ஜூன்', 'jul|जुलाई|ஜூலை', 'aug|अगस्त|ஆகஸ்ட்', 'sep|सितंबर|செப்டம்பர்', 'oct|अक्टूबर|அக்டோபர்', 'nov|नवंबर|நவம்பர்', 'dec|दिसंबर|டிசம்பர்'].map(norm);
 
@@ -143,9 +145,9 @@ function explicitDate(c: string, now: Date): string | null {
 }
 
 const SLOT_RX: [RegExp, Slot][] = [
-  [rx(`morning|mornin|subah|subh|savere|kaalai\\w*|kalaila|forenoon|before noon|sakali`, `सुबह|सवेरे|सकाळ\\S*`, `காலை`), 'morning'],
-  [rx(`afternoon|after noon|noon|lunch ?time|(?:post|after) lunch|lunch ke baa?d|dupari|dopahar|dopehar|dupahar|dophar|madhiyam|mathiyam|madhyanam`, `दोपहर|दुपहर|दुपार\\S*`, `மதிய|மத்தியான|பிற்பகல்`), 'afternoon'],
-  [rx(`evening|evng|eve|night|tonight|shaam|sham|saam|raat|maalai\\w*|saa?yangalam|saa?yanth?h?iram|sandhyakali|after (?:work|office|college|school)|(?:office|kaam) ke baa?d`, `शाम|सायं|रात|संध्याकाळ\\S*`, `மாலை|சாயங்காலம்|சாயந்திரம்|இரவு`), 'evening'],
+  [rx(`mornings?|mornin|subah|subh|savere|kaalai\\w*|kalaila|forenoon|before noon|sakali`, `सुबह|सवेरे|सकाळ\\S*`, `காலை`), 'morning'],
+  [rx(`afternoons?|after noon|noon|lunch ?time|(?:post|after) lunch|lunch ke baa?d|dupari|dopahar|dopehar|dupahar|dophar|madhiyam|mathiyam|madhyanam`, `दोपहर|दुपहर|दुपार\\S*`, `மதிய|மத்தியான|பிற்பகல்`), 'afternoon'],
+  [rx(`evenings?|evng|eve|nights?|tonight|shaam|sham|saam|raat|maalai\\w*|saa?yangalam|saa?yanth?h?iram|sandhyakali|after (?:work|office|college|school)|(?:office|kaam) ke baa?d`, `शाम|सायं|रात|संध्याकाळ\\S*`, `மாலை|சாயங்காலம்|சாயந்திரம்|இரவு`), 'evening'],
 ];
 /** "Back from work around 8", "in office till 7", "ghar 8 baje ke baad aata hu": the hour is when they get home, so it is a pm hour. */
 const HOME_AT = /(?:back|return\w*|reach home|get home|come home)(?: \S+){0,5} \d|(?:office|work|busy|out|away|meeting|class)(?: \S+){0,4} (?:till|until) \d|\d{1,2} (?:baje |bje )?(?:tak (?:office|bahar|busy|kaam)|(?:ke )?ba+d (?:hi )?(?:aa?t|ghar|milu|pahuch|pahunch))|not (?:at )?home (?:till|until) \d/u;
@@ -170,11 +172,15 @@ function findSlots(c: string, homeLate = false): Slot[] {
   return [h < 12 ? 'morning' : h < 16 ? 'afternoon' : 'evening'];
 }
 
+const TIME_WORDS = ['morning', 'afternoon', 'evening', 'tomorrow', 'dopahar', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
+/** "Evning", "aftrnoon", "thrusday": one slip in a word that decides the booking. "Before noon" is the morning, although it names noon. */
+const tidyTime = (t: string) => t.replace(/[a-z]{5,}/g, (w) => (TIME_WORDS.includes(w) ? w : TIME_WORDS.find((x) => x[0] === w[0] && Math.abs(x.length - w.length) < 2 && oneSlip(w, x)) ?? w))
+  .replace(/(\d{1,2}) ?(?:to|till|until|-) ?(\d{1,2})(?=.{0,25}after (?:that|it)\b)(.{0,25})after (?:that|it)\b/, '$3after $2').replace(/\b(?:before|by|till|until) (?:noon|lunch|afternoon)\b|\b(?:dopahar|lunch|dupari) (?:se|ke|chya) (?:pehle|pahle|aadhi)\b/g, 'morning').replace(new RegExp(`(?:${fold('दोपहर')}) से (?:पहले)`, 'gu'), fold('सुबह')).replace(new RegExp(`${fold('மதிய')}\\S* ${fold('முன்')}\\S*`, 'gu'), fold('காலை'));
 const LEADING_NO = new RegExp(`^(?:(?:no|nope|nahi|nahin|nhi|${norm('नहीं|नही|இல்லை|இல்ல')})[\\s,.]+)+`, 'u');
 interface When { date?: string; slot?: Slot; conflict: boolean; excluded: string[] }
 export function parseWhen(text: string, now: Date): When {
   // "day aftr tomorrow" must not be read as "tomorrow": the leftover word would still look like a clear answer.
-  let t = norm(text).trim().replace(new RegExp(`(\\p{L}+) (\\p{L}+) (?=(?:${TOMORROW})(?!\\p{L}))`, 'gu'), (all, a, b) => (oneSlip(a, 'day') && oneSlip(b, 'after') ? 'day after ' : all));
+  let t = tidyTime(norm(text).trim()).replace(new RegExp(`(\\p{L}+) (\\p{L}+) (?=(?:${TOMORROW})(?!\\p{L}))`, 'gu'), (all, a, b) => (oneSlip(a, 'day') && oneSlip(b, 'after') ? 'day after ' : all));
   // "nahi subah" / "no, morning" rejects the old time and names the new one, unlike "kal nahi".
   const lead = t.match(LEADING_NO);
   if (lead) { const tail = t.slice(lead[0].length); if ([...REL.map(([r]) => r), ...SLOT_RX.map(([r]) => r), ...WEEK].some((r) => tail.search(r) === 0)) t = tail; }
@@ -314,6 +320,8 @@ export function read(text: string, ctx: ReadContext): Reading {
   if (address?.line1) for (const part of address.line1.split(/,\s*/).concat(address.landmark ?? '')) if (part) whenText = whenText.replace(part, ' ');
   if (address?.pincode) whenText = whenText.replace(address.pincode, ' ');
   if (address?.badPin) whenText = whenText.replace(address.badPin, ' ');
+  // "Online nahi, cash dunga kal subah": the no belongs to paying online, not to tomorrow.
+  if (NO_ONLINE.test(norm(whenText))) whenText = norm(whenText).replace(new RegExp(`${NO_ONLINE.source}`, 'gu'), ', ');
   let when = parseWhen(whenText, ctx.now);
 
   const keep = KEEP.test(t);
@@ -337,7 +345,7 @@ export function read(text: string, ctx: ReadContext): Reading {
   const thumbs = /[👍✅👌🙏]/u.test(text);
   // The word "yes" is there, but it is not a yes: "I didn't say yes", "ok wait". A yes books a delivery, so doubt means asking again.
   const unsaid = UNSAID.test(t), affirm = !unsaid && !HOLD_ON.test(t) && !ASKING.test(t) && (AFFIRM.test(positive) || thumbs || BARE_HO.test(lone));
-  const doubt = unsaid || HOLD_ON.test(t) || ASKING.test(t) || DOUBT.test(t), yesless = positive.replace(EVERY_YES, ' ').match(/[\p{L}\p{M}']+/gu) ?? [];
+  const doubt = unsaid || YES_BUT.test(t) || HOLD_ON.test(t) || ASKING.test(t) || DOUBT.test(t), yesless = positive.replace(EVERY_YES, ' ').match(/[\p{L}\p{M}']+/gu) ?? [];
   const agrees = affirm && !doubt && (thumbs || OPENS.test(positive) || yesless.filter((w) => !AROUND.has(w)).length <= 1);
   const negate = !unsaid && NEGATE.test(positive) || /[👎❌]/u.test(text);
   const addressOk = !address?.line1 && mentionsAddress && affirm && !negate || /same address|address (?:is )?(?:correct|right|sahi|same)|wahi address/.test(t) && !/not (?:correct|right)|nahi/.test(t);
