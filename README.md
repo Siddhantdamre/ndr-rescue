@@ -73,7 +73,7 @@ The 300 pilot conversations came with the client brief and are not ours to publi
 
 ## Deploy
 
-`Dockerfile` runs anywhere. `render.yaml` is a Render blueprint. Set `DATABASE_URL` to a Postgres database so data survives deploys, `APP_SECRET`, and `EVAL_HOOKS=1`. Run one instance only. `render.yaml` uses the free plan, which sleeps after 15 idle minutes: the first request is then slow and reminders wait until it wakes. For a real pilot, use a plan that does not sleep.
+`Dockerfile` runs anywhere. `render.yaml` is a Render blueprint. Set `DATABASE_URL` to a Postgres database so data survives deploys, `APP_SECRET`, and `EVAL_HOOKS=1`. Run one instance only. `render.yaml` uses the free plan. Render stops a free server after 15 idle minutes, and a stopped one sometimes answers 502 before it starts, so the app visits its own address every 5 minutes (`KEEP_AWAKE_MINUTES`, 0 turns it off). That uses about 744 of the 750 free hours a month, so keep no other free web service in the same Render workspace. For a real pilot, use a paid plan.
 
 ## Test hooks
 

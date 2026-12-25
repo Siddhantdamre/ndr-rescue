@@ -16,7 +16,7 @@ import { locate } from './geo.ts';
 import { inr, metrics, RESCUED, viewOf } from './metrics.ts';
 import { cityFor } from './nlu.ts';
 import { hmac, log } from './privacy.ts';
-import { Service } from './service.ts';
+import { keepAwake, Service } from './service.ts';
 import { StoreError } from './store.ts';
 import { TmsError } from './tms.ts';
 import type { Conversation, Message, Pending, Shipment } from './types.ts';
@@ -301,6 +301,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   if (process.env.NODE_ENV === 'production' && !process.env.APP_SECRET) { console.error('APP_SECRET must be set in production'); process.exit(1); }
   const svc = new Service();
   void svc.init();
+  keepAwake(config.publicUrl, config.keepAwakeMinutes);
   const server = createApp(svc).listen(config.port, () => log('server.ready', { port: config.port, evalHooks: config.evalHooks, store: svc.store.durable }));
   let stopping = false;
   // Let running requests finish, save what is left, then leave. The host allows 30 seconds.

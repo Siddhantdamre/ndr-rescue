@@ -30,6 +30,8 @@ export const config = {
   sqlitePath: env.SQLITE_PATH || 'data/ndr.db',
   worker: flag('WORKER', true),
   pollSeconds: num('POLL_SECONDS', 60),
+  // Free hosting stops a server nobody has visited for 15 minutes, and does not always start it again. One visit to ourselves every few minutes prevents that. 0 turns it off.
+  keepAwakeMinutes: num('KEEP_AWAKE_MINUTES', env.RENDER_EXTERNAL_URL ? 5 : 0),
   outreachDailyCap: num('OUTREACH_DAILY_CAP', 60),
   reminderMinutes: num('REMINDER_MINUTES', 120),
   handoffMinutes: num('HANDOFF_MINUTES', 120),

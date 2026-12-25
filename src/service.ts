@@ -11,11 +11,17 @@ import type { Conversation, Lang, Reason, Shipment } from './types.ts';
 
 const REASONS: Reason[] = ['CUSTOMER_NOT_REACHABLE', 'ADDRESS_ISSUE', 'FUTURE_DELIVERY_REQUESTED', 'CUSTOMER_REFUSED', 'COD_NOT_READY'];
 const LANGS: Record<string, Lang> = { en: 'en', hi: 'hi', hinglish: 'hinglish', ta: 'ta', english: 'en', hindi: 'hi', tamil: 'ta' };
+const SANDBOX_BATCH = 60, SANDBOX_TRICKLE = 3;
 const minutesSince = (iso: string, now: number) => (now - Date.parse(iso)) / 60_000;
 
 export interface ServiceOptions { store?: Store; tms?: TmsOptions; llm?: LlmClient | null; now?: () => Date }
 
 const words = (v: unknown, other = '') => (typeof v === 'string' && v.trim() ? v : typeof v === 'number' ? String(v) : other);
+/** Visits our own public address, so that the host counts a visitor. A failed visit is only logged; the next one comes soon. */
+export function keepAwake(url: string, minutes: number, visit: typeof fetch = fetch): NodeJS.Timeout | null {
+  if (!url.startsWith('http') || !(minutes > 0)) return null;
+  return setInterval(() => { visit(url + '/healthz', { signal: AbortSignal.timeout(30_000) }).then(async (r) => { await r.arrayBuffer(); if (!r.ok) log('awake.refused', { status: r.status }); }).catch((e: Error) => log('awake.failed', { message: e.message })); }, minutes * 60_000).unref();
+}
 /** Owns the moving parts: tenants, NDR intake, outreach, reminders and the outbox worker. */
 export class Service {
   readonly store: Store; readonly agent: Agent; readonly outbox: Outbox;
@@ -204,8 +210,10 @@ export class Service {
   outreach(now = new Date()) {
     if (inHours(config.quietHours, now)) return;
     const today = istDate(now);
-    const live = this.store.all('conversation').filter((c) => c.source === 'live' && istDate(new Date(c.createdAt)) === today).length;
-    const room = Math.min(20, config.outreachDailyCap - live);
+    const all = this.store.all('conversation').filter((c) => c.source === 'live'), live = all.filter((c) => istDate(new Date(c.createdAt)) === today).length;
+    // Nobody lives in our own sandbox, so after the first batch only a trickle goes out. Weeks of messages nobody can answer would bury the real chats on the desk.
+    const cap = !config.tmsKey && all.length >= SANDBOX_BATCH ? Math.min(SANDBOX_TRICKLE, config.outreachDailyCap) : config.outreachDailyCap;
+    const room = Math.min(20, cap - live, !config.tmsKey && all.length < SANDBOX_BATCH ? SANDBOX_BATCH - all.length : Infinity);
     if (room <= 0) return;
     const queue = this.store.all('shipment').filter((s) => s.tenant === this.liveTenant && s.open && !s.conversationId && brandConfig(s.brand).pilot)
       .sort((a, b) => b.attemptedAt.localeCompare(a.attemptedAt)).slice(0, room);

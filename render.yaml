@@ -3,7 +3,7 @@ services:
     name: ndr-rescue
     runtime: docker
     region: singapore
-    # Free instances sleep after 15 idle minutes, which stops reminders and makes the first request slow. Use starter for a real pilot.
+    # Free instances stop after 15 idle minutes, so the app visits itself (KEEP_AWAKE_MINUTES). Use starter for a real pilot.
     plan: free
     healthCheckPath: /healthz
     envVars:

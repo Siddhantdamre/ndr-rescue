@@ -14,7 +14,7 @@ For whoever keeps the pilot running. One web service and one Postgres database.
 | `unsaved` | `0`, or briefly more | Changes held in memory. **Do not restart** while this is above 0 |
 | `lastPollAt` | Under 5 minutes old | The TMS is not answering. `lastError` says why |
 
-`.github/workflows/uptime.yml` checks these twice an hour, and GitHub emails the repo's owner when a check fails.
+`.github/workflows/uptime.yml` checks these on a schedule (GitHub often runs it hours late), and GitHub emails the repo's owner when a check fails. Its log says what the site answered.
 
 ## Deploy and roll back
 
@@ -27,6 +27,7 @@ For whoever keeps the pilot running. One web service and one Postgres database.
 
 | Symptom | What the system does | What to do |
 |---|---|---|
+| 502 with `x-render-routing: no-deploy` | Render stopped the free server and has not started it again. The app prevents this by visiting itself every 5 minutes | Reload a few times. If it stays, press **Manual Deploy** in Render. A paid plan ends it |
 | Database asleep or restarting when the app starts | Opens the pages, holds requests for up to 25 seconds, keeps trying to connect | Nothing |
 | The sandbox was reset (TMS answers 401) | Makes itself a new sandbox key and reads everything again. A key set in `TMS_API_KEY` is never replaced | Nothing, or set a new `TMS_API_KEY` |
 | `outbox.skipped` in the logs | One saved update cannot be finished. The ones behind it carry on | Search the logs for it, open that chat, press **Compare with TMS** |

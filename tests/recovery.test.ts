@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net';
 import { test } from 'node:test';
 import { config } from '../src/config.ts';
 import { createApp } from '../src/server.ts';
-import { Service } from '../src/service.ts';
+import { keepAwake, Service } from '../src/service.ts';
 import { Store } from '../src/store.ts';
 import { TmsError } from '../src/tms.ts';
 import type { Conversation } from '../src/types.ts';
@@ -43,4 +43,17 @@ test('a fault behind a desk button is logged with a reference; a refusal is expl
 test('a mistyped number in the settings falls back instead of polling without rest', () => {
   const run = (v: string) => execFileSync(process.execPath, ['--input-type=module', '-e', `import { config } from ${JSON.stringify(new URL('../src/config.ts', import.meta.url).href)}; console.log(config.pollSeconds)`], { env: { ...process.env, POLL_SECONDS: v } }).toString().trim();
   assert.deepEqual(['1m', '', '30'].map(run), ['60', '60', '30']);
+});
+test('a hosted server visits itself so that the free host does not stop it, and a failed visit does no harm', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] }); const seen: string[] = [];
+  const timer = keepAwake('https://x.example', 5, (async (u: string) => { seen.push(u); if (seen.length === 2) throw new Error('refused'); return new Response('{}', { status: seen.length === 3 ? 502 : 200 }); }) as unknown as typeof fetch);
+  t.mock.timers.tick(20 * 60_000); await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual(seen, Array(4).fill('https://x.example/healthz')); assert.ok(lines.some((x) => x.includes('awake.failed')) && lines.some((x) => x.includes('awake.refused')));
+  clearInterval(timer!); assert.equal(keepAwake('', 5), null); assert.equal(keepAwake('https://x.example', 0), null);
+});
+test('in our own sandbox, weeks of running do not bury the desk; a real feed keeps its daily cap', async () => {
+  const run = async (key: string) => { config.tmsKey = key; const { tms, svc } = await setup(); for (let i = 0; i < 200; i++) tms.add('COD_NOT_READY'); svc.liveTenant = svc.addTenant('k'); await svc.poll(true);
+    for (let i = 0; i < 8; i++) svc.outreach(); const first = svc.store.all('conversation').length;
+    for (const c of svc.store.all('conversation')) c.createdAt = '2026-01-01T06:00:00Z'; for (let i = 0; i < 8; i++) svc.outreach(); await tms.stop(); return [first, svc.store.all('conversation').length - first]; };
+  try { assert.deepEqual(await run(''), [60, 3]); assert.deepEqual(await run('theirs'), [60, 60]); } finally { config.tmsKey = ''; }
 });
