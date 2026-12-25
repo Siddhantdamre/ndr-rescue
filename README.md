@@ -31,7 +31,7 @@ Built for India AI Open, Round 2, Forward Deployed Engineer.
 
 ## Try it
 
-**Live:** https://ndr-rescue-oapc.onrender.com (free hosting: if nobody has visited for 15 minutes, the first page takes about a minute)
+**Live:** https://ndr-rescue-oapc.onrender.com (free hosting, kept awake; if the host happens to be restarting it, reload after a minute)
 
 **In a hurry?** Press **Tour** on the first page. It follows one parcel from failed delivery to booked slot, then to the desk and the world map, in about two minutes.
 
