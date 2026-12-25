@@ -35,3 +35,12 @@ test('building tiles keep every shape, mark guessed heights as guesses, and drop
     for (const x of feats) { const o: Record<string, unknown> = {}; for (const [h, t] of x.fields()) { if (h === 2) { const tags = x.block(); while (tags.at < tags.end) o[k[tags.int()]] = v[tags.int()]; } else x.skip(t); } got.push(o); } } }
   assert.equal(got.length, 3); assert.ok(out.length < 700); assert.deepEqual([got[0].h, got[0].e, got[0].s, got[0].n], [21.5, 0, 'o', 'Tower']); assert.deepEqual([got[1].h, got[1].e, got[1].s], [12.8, 0, 'm']); assert.deepEqual([got[2].e, got[2].s], [1, 'g']); assert.ok((got[2].h as number) >= 3);
 });
+test('place names: junk and closed ones are left out, unsure ones are marked, and nothing is named twice', () => {
+  const box = { importScripts() {}, pmtiles: {}, TextDecoder, TextEncoder, Uint8Array, DataView, fetch: () => Promise.reject(new Error('offline')), Math, Map, Error, console }; vm.createContext(box);
+  vm.runInContext(readFileSync(new URL('../public/earth-tiles.js', import.meta.url), 'utf8') + ';globalThis.trim = trim; globalThis.already = already;', box);
+  const { trim, already } = box as never as { trim(b: ArrayBuffer, z: number, y: number, known?: unknown): Uint8Array; already(b: ArrayBuffer): Map<string, unknown[]> }, at = (x: number, y: number) => [9, zig(x), zig(y)], keys = ['@name', 'confidence', 'operating_status', 'basic_category', 'phones'];
+  const place = (name: string, confidence: number, x: number, extra = {}) => ({ props: { '@name': name, confidence, basic_category: 'shop', ...extra }, geom: at(x, 100) });
+  const osm = Uint8Array.from(layer('poi', ['name'], [{ props: { name: 'Café Moti' }, geom: at(100, 100) }])), known = already(osm.buffer as ArrayBuffer); assert.equal(known.size, 1);
+  const out = trim(Uint8Array.from(layer('place', keys, [place('CAFE MOTI', 0.9, 110), place('Cafe Moti', 0.9, 3000), place('Ram Stores', 0.8, 500, { phones: '+919999999999' }), place('ram stores', 0.7, 505), place('Old Mill', 0.9, 700, { operating_status: 'permanently_closed' }), place('Safurdcrordspo', 0.1, 800), place('Maybe Tailor', 0.3, 900)])).buffer as ArrayBuffer, 14, 7000, known), said = new TextDecoder().decode(out);
+  for (const yes of ['Cafe Moti', 'Ram Stores', 'Maybe Tailor']) assert.ok(said.includes(yes), yes); for (const no of ['CAFE MOTI', 'ram stores', 'Old Mill', 'Safurd', '9999999999']) assert.ok(!said.includes(no), no);
+});

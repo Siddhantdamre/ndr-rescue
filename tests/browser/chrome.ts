@@ -41,7 +41,7 @@ export async function chrome() {
 export async function app() {
   process.env.EVAL_HOOKS = '1';
   const { createApp } = await import('../../src/server.ts'), { Service } = await import('../../src/service.ts'), { Store } = await import('../../src/store.ts'), { MockTms } = await import('../mock-tms.ts'), { config } = await import('../../src/config.ts');
-  const say = console.log; console.log = () => {}; const tms = await new MockTms().start(), svc = new Service({ store: new Store({}), tms: { base: tms.base, limit: 1e9, backoffMs: 5 }, llm: null }); await svc.store.init();
+  const say = console.log; console.log = () => {}; const tms = await new MockTms().start(), svc = new Service({ store: new Store({}), tms: { base: tms.base, limit: 1e9, backoffMs: 5 }, llm: null }); await svc.store.init(); svc.liveTenant = svc.addTenant('live');
   const server = createApp(svc).listen(0, '127.0.0.1'); await new Promise((r) => server.once('listening', r));
   return { say, tms, svc, config, base: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, async close() { server.closeAllConnections(); server.close(); await svc.stop(); await tms.stop(); } };
 }

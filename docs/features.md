@@ -6,9 +6,9 @@ This file is written by `npm run features` from the lists the app runs on.
 |---|---|
 | Wishes the agent passes to the courier | 130 |
 | Questions the agent answers | 51 |
-| Tools on the four pages | 167 |
+| Tools on the four pages | 168 |
 | Same tool on another page, counted once | −23 |
-| **Different things** | **325** |
+| **Different things** | **326** |
 
 How to read the number: a wish is one instruction a customer can give by tap or in their own words, and it reaches the courier's TMS note after a clear yes. A question is one thing they can ask about their own order. 10 of the desk's tools are ready-made replies. Every entry has its own check: `npm test` sends each wish and question through the whole agent in four languages, and `npm run test:browser` clicks each tool in Chrome.
 
@@ -343,6 +343,7 @@ How to read the number: a wish is one instruction a customer can give by tap or 
 - Dark desk: easier on the eyes at night
 - Stronger contrast: darker text and clearer lines
 - Full screen: hides the browser’s own bars
+- What it has learned: times customers choose, new words, and a switch to turn it off
 - Keyboard shortcuts: all keys on one page (?)
 
 ## Tools: Customer’s phone

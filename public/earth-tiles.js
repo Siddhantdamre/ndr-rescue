@@ -1,4 +1,4 @@
-// Runs beside the page. Fetches one map tile of buildings or house numbers from Overture's open world file,
+// Runs beside the page. Fetches one map tile of buildings, house numbers or named places from Overture's open world file,
 // keeps only what the map draws, and hands it back small. Without this step each tile is mostly source notes.
 /* global pmtiles, importScripts */
 importScripts('/vendor/pmtiles.js');
@@ -51,9 +51,23 @@ function measure(b) {
   while (r.at < r.end) { const c = r.int(), op = c & 7, k = c >>> 3; if (op === 7) { sum += x * sy - sx * y; area += sum / 2; sum = 0; continue; } for (let i = 0; i < k; i++) { const px = x, py = y; x += z(); y += z(); if (op === 1) { sx = x; sy = y; } else sum += px * y - x * py; cx += x; cy += y; n++; } }
   return { area: Math.abs(area), x: cx / n, y: cy / n };
 }
-const SHOWN = { building: 'building', building_part: 'part', address: 'number' };
+const SHOWN = { building: 'building', building_part: 'part', address: 'number', place: 'place' };
+const same = (s) => String(s).normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+/** Names the street map already shows, with where they are, so no shop is written twice. */
+function already(input) {
+  const out = new Map(), top = new Reader(new Uint8Array(input));
+  for (const [f, t] of top.fields()) {
+    if (f !== 3) { top.skip(t); continue; } const layer = top.block(), keys = [], raw = [], feats = []; let name = '';
+    for (const [g, u] of layer.fields()) { if (g === 1) name = text.decode(layer.block().bytes); else if (g === 2) feats.push(layer.block()); else if (g === 3) keys.push(text.decode(layer.block().bytes)); else if (g === 4) raw.push(layer.block()); else layer.skip(u); }
+    if (name !== 'poi') continue;
+    for (const r of feats) { let tags = null, m = null; for (const [g, u] of r.fields()) { if (g === 2) tags = r.block(); else if (g === 4) m = measure(r.block().bytes); else r.skip(u); }
+      while (m && tags && tags.at < tags.end) { const k = keys[tags.int()], v = raw[tags.int()]; if (/^name(:latin|:en|_en)?$/.test(k)) { const n = same(value(new Reader(v.b, v.at, v.end))); if (n) out.set(n, [...(out.get(n) ?? []), m]); } } }
+  }
+  return out;
+}
+const near = (list, m, reach) => !!list?.some((o) => Math.hypot(o.x - m.x, o.y - m.y) < reach);
 /** The same shapes with four small facts each: height, base, whether the height is known, and a number to vary the looks. */
-function trim(input, z, y) {
+function trim(input, z, y, known = new Map()) {
   const out = new Writer(), top = new Reader(new Uint8Array(input)), lat = Math.atan(Math.sinh(Math.PI * (1 - (2 * (y + 0.5)) / 2 ** z)));
   for (const [f, t] of top.fields()) {
     if (f !== 3) { top.skip(t); continue; }
@@ -68,9 +82,15 @@ function trim(input, z, y) {
       let tags = null, type = 3, geom = null; const p = {};
       for (const [g, u] of r.fields()) { if (g === 2) tags = r.block(); else if (g === 3) type = r.int(); else if (g === 4) geom = r.block().bytes; else r.skip(u); }
       if (!geom) continue;
-      while (tags && tags.at < tags.end) { const k = keys[tags.int()], v = tags.int(); if (/^(height|num_floors|min_height|min_floor|has_parts|is_underground|number|@name|@geometry_source)$/.test(k)) p[k] = read(v); }
+      while (tags && tags.at < tags.end) { const k = keys[tags.int()], v = tags.int(); if (/^(height|num_floors|min_height|min_floor|has_parts|is_underground|number|@name|@geometry_source|confidence|operating_status|basic_category)$/.test(k)) p[k] = read(v); }
       const facts = []; let m = null;
       if (name === 'address') { if (!p.number) continue; facts.push(['n', String(p.number).slice(0, 8)]); }
+      else if (name === 'place') {
+        // Overture says how sure it is of each place. Below 0.2 is mostly noise, closed ones are gone, and unsure ones are marked (u = 1).
+        const sure = +p.confidence || 0, n = same(p['@name'] ?? ''); if (!n || sure < 0.2 || /closed/.test(p.operating_status) || (sure < 0.5 && !p.basic_category)) continue;
+        m = measure(geom); if (near(known.get(n), m, 80 / metre)) continue; known.set(n, [...(known.get(n) ?? []), m]);
+        facts.push(['n', String(p['@name']).slice(0, 60)], ['q', Math.round(sure * 10)], ['u', sure < 0.5 ? 1 : 0], ['k', String(p.basic_category ?? '').slice(0, 40)]);
+      }
       else {
         if (p.is_underground || p.has_parts) continue;
         m = measure(geom); const size = m.area * metre * metre, vary = Math.abs(Math.round(m.x * 7 + m.y * 13)) % 60, known = +p.height > 0 || +p.num_floors > 0;
@@ -88,8 +108,13 @@ function trim(input, z, y) {
   }
   return out.done;
 }
-const FACTS = ['h', 'b', 'e', 'v', 's', 'n'];
+const FACTS = ['h', 'b', 'e', 'v', 's', 'n', 'q', 'u', 'k'];
+let streets = null;
+/** The street map's own tile for the same square. The page has it already, so it comes from the browser's store. If it fails, nothing is lost but the check for doubles. */
+async function shown(z, x, y) {
+  try { streets ??= fetch('https://tiles.openfreemap.org/planet').then((r) => r.json()).then((d) => d.tiles[0]); const r = await fetch((await streets).replace('{z}', z).replace('{x}', x).replace('{y}', y), { signal: AbortSignal.timeout(8000) }); return r.ok ? already(await r.arrayBuffer()) : undefined; } catch { streets = null; return undefined; }
+}
 if (typeof self !== 'undefined' && self.postMessage) self.onmessage = async ({ data: { id, theme, z, x, y } }) => {
-  try { const t = await (await file(theme)).getZxy(z, x, y), small = t ? trim(t.data, z, y).slice() : new Uint8Array(); self.postMessage({ id, data: small.buffer }, [small.buffer]); }
+  try { const [t, known] = await Promise.all([file(theme).then((f) => f.getZxy(z, x, y)), theme === 'places' ? shown(z, x, y) : undefined]), small = t ? trim(t.data, z, y, known).slice() : new Uint8Array(); self.postMessage({ id, data: small.buffer }, [small.buffer]); }
   catch (e) { self.postMessage({ id, error: e.message }); }
 };

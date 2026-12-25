@@ -39,13 +39,16 @@ export function toolbox({ page, list, run, flip = {}, title = 'Tools', button, r
   async function go(id) {
     if (d.open) d.close();
     try {
+      const used = mine.get('used:' + page) ?? {}; used[id] = (used[id] ?? 0) + 1; mine.set('used:' + page, used);
       let said; if (flip[id]) { const on = !state[id]; said = await flip[id](on); state[id] = on; mine.set(`${page}:${id}`, on || null); said ??= `${list.find((x) => x.id === id).name}: ${on ? 'on' : 'off'}.`; } else said = await run[id]();
       if (said) toast(said); return said ?? '';
     } catch (e) { const said = e?.message || 'That did not work.'; toast(said); return 'Error: ' + said; }
   }
   function draw() {
     const words = find.value.toLowerCase().split(/\s+/).filter(Boolean), out = []; let group = '';
-    for (const x of list) {
+    // Learned from use, kept in this browser: what this person opens most comes first.
+    const used = mine.get('used:' + page) ?? {}, most = words.length ? [] : list.filter((x) => used[x.id] > 1).sort((a, b) => used[b.id] - used[a.id]).slice(0, 5).map((x) => ({ ...x, group: 'You use these most' }));
+    for (const x of [...most, ...list]) {
       if (!words.every((w) => `${x.name} ${x.note} ${x.group}`.toLowerCase().includes(w))) continue; if (x.group !== group) out.push(el('h3', '', group = x.group));
       const b = el('button', 'tool', el('b', '', x.name), x.key ? el('kbd', '', x.key === ' ' ? 'Space' : x.key) : null, el('small', '', x.note)); b.type = 'button'; b.dataset.id = x.id; if (flip[x.id]) b.setAttribute('aria-pressed', String(!!state[x.id])); b.onclick = () => go(x.id); out.push(b);
     }

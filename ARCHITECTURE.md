@@ -64,9 +64,18 @@ Two tables hold 130 wishes for the courier (`src/words/courier.ts`) and 51 quest
 - Answers are fixed texts filled with facts from the shipment. The model writes none of them.
 - A door pin comes from coordinates, a Plus Code, a full Google Maps link or a tap on the map. It is refused when it is too far from the pincode in the address, which catches a pin of the wrong city.
 
+## What it learns
+
+`learn.ts` changes what is **offered**, never what is **done**. It has no way to write to the TMS, and a suggestion is only a button whose text goes through the same reading, read-back and yes as anything typed.
+
+- **Times.** A small contextual bandit. The context is the failure reason, the arms are the slots and days that can be booked, and the reward is a confirmed booking. Every booking shows what the customer wanted, even when another time was offered, so it counts choices directly and explores with one offer in 20. Old bookings fade (about the last 200 count), so a habit that changes is relearned. Thompson sampling was tried first and did worse in `eval/learn.ts`, because it kept exploring what the bookings had already answered.
+- **Returning customers.** The last slot and up to two courier wishes, stored under the phone hash for 180 days. STOP deletes them.
+- **New words.** When a short message is not understood and the next one makes it clear, the pair is remembered once the customer says yes. It is used after three different customers agree, or when the desk approves it, and dropped when customers reject it. It can only mean a slot, a day or paying online: never a yes, a cancellation or a STOP. Demo visitors cannot switch a word on, and test and scripted chats neither teach nor use anything.
+- **Asking.** A customer gets the question about the visit at most once in 30 days, and the desk gets one question a month.
+
 ## The world map
 
-`/earth` shows any place on Earth and finds the way to a door. `earth-tiles.js` is a worker that reads building tiles from Overture's newest monthly file, straight from its public store, and cuts them down to what the map draws. If that fails, the plainer buildings of OpenFreeMap stay. `routes.ts` asks the shared OSRM server for a route, one request a second at most, and remembers the answer. Only the page `/earth` and its workers may reach the outside map hosts; the content policy blocks them everywhere else.
+`/earth` shows any place on Earth and finds the way to a door. `earth-tiles.js` is a worker that reads building, house number and place name tiles from Overture's newest monthly file, straight from its public store, and cuts them down to what the map draws. If that fails, the plainer buildings of OpenFreeMap stay. `routes.ts` asks the shared OSRM server for a route, one request a second at most, and remembers the answer. Only the page `/earth` and its workers may reach the outside map hosts; the content policy blocks them everywhere else.
 
 The map shows what somebody has mapped. Most heights in India are estimates, and the page says so.
 
@@ -75,6 +84,10 @@ The map shows what somebody has mapped. Most heights in India are estimates, and
 Each page has a list of tools and one function for each id: `desk-tools.js`, `chat-tools.js`, `earth-tools.js`, `world/tools.js`. `tools.js` draws the panel and handles search, keys and remembered settings; `handy.js` holds the sums and file formats. Stars, notes and settings stay in the browser and never reach the server. `npm run features` writes [docs/features.md](docs/features.md) from the same lists, and a test fails if the two differ.
 
 `npm run test:browser` starts the app with a mock TMS, opens each page in the Chrome on this computer and uses every tool. A tool without a check fails. It is not part of CI, because the world map needs the open tile servers.
+
+## The tour
+
+`tour.js` holds the steps as data: what to point at, two sentences, and either a button that does it or a condition that moves on by itself. It blocks nothing, keeps its place while the visitor changes page, and is offered once. `npm run test:browser tour` follows it on a laptop and a phone size, checks that the ring surrounds its target, and that exactly one booking reached the TMS.
 
 ## The 3D street
 
@@ -113,6 +126,7 @@ Documents are held in memory and written through to one table, `docs(kind, id, d
 | `outbox` | Idempotency key as id, action, payload, state, attempts |
 | `tenant` | TMS key, encrypted with AES-256-GCM |
 | `optout` | Phone hash |
+| `meta` | The live tenant, what the app has learned, and per phone hash the last habit and the last time we asked for feedback |
 
 ## TMS client
 

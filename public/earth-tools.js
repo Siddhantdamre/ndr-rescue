@@ -71,6 +71,8 @@ export function start(ctx) {
   }
   function landmarks() {
     const d = door(), seen = new Map(); for (const f of map.querySourceFeatures('openmaptiles', { sourceLayer: 'poi' })) { const p = f.properties, name = p['name:latin'] ?? p.name; if (!name || f.geometry.type !== 'Point') continue; const [lon, lat] = f.geometry.coordinates, far = metresApart(d, { lat, lon }); if (far < 1500 && !(seen.get(name)?.far <= far)) seen.set(name, { name, kind: String(p.subclass ?? p.class ?? '').replaceAll('_', ' '), lat, lon, far, way: heading({ lat, lon }, d) }); }
+    // Places the street map does not know. Unsure ones are left out here, because a courier would look for them.
+    for (const f of map.querySourceFeatures('named', { sourceLayer: 'place' })) { const p = f.properties; if (p.u || f.geometry.type !== 'Point') continue; const [lon, lat] = f.geometry.coordinates, far = metresApart(d, { lat, lon }); if (far < 1500 && !(seen.get(p.n)?.far <= far)) seen.set(p.n, { name: p.n, kind: String(p.k ?? '').replaceAll('_', ' '), lat, lon, far, way: heading({ lat, lon }, d) }); }
     return [...seen.values()].sort((a, b) => a.far - b.far);
   }
   function streets() {

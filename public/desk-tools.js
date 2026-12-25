@@ -1,4 +1,5 @@
 // The desk's tools. ops.js is a plain script, so its names (current, view, api, hooks, chatNow, rowsNow…) can be used here directly.
+import { deskTour, learned, monthly } from './tour.js';
 import { cover, csv, table, tally } from './handy.js';
 import { aloud, ask, copy, el, full, keys, mine, panel, print, rows, save, toast, toolbox } from './tools.js';
 
@@ -80,6 +81,7 @@ tight | Fit more rows | Smaller rows, so more customers fit on the screen
 dark | Dark desk | Easier on the eyes at night
 sharp | Stronger contrast | Darker text and clearer lines
 full | Full screen | Hides the browser’s own bars
+learned | What it has learned | Times customers choose, new words, and a switch to turn it off
 keys | Keyboard shortcuts | All keys on one page | ?
 `);
 
@@ -169,7 +171,7 @@ if (typeof document !== 'undefined') {
     print_list: () => print(`NDR call sheet, ${new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'long' })}`, el('p', '', `${listRows().length} customers`), rows(listRows().map((r) => ['☐ ' + r.name, r.awb, `${r.city} ${r.pincode}`, `${r.item}, ${rupees(r.amount)}${r.cod ? ' cash' : ' paid'}`, NAMES.reason[r.reason], '____________']))),
     handover: async () => { const t = await ask('Shift notes', mine.get('shift', ''), { long: true, hint: 'Kept in this browser until you change them. Copy them for a colleague on another computer.' }); if (t === null) return ''; mine.set('shift', t); return t ? copy(t, 'Kept, and copied so you can paste it to a colleague.') : 'Shift notes cleared.'; },
     mine_today: () => { const t = seenUrgent().day === today() ? seenUrgent() : {}; panel('Today, from this browser', rows([['Conversations opened', (t.opened ?? []).length], ['With an answer from the desk', (t.answered ?? []).length], ['Settled', (t.settled ?? []).length], ['Starred', stars().length]])); },
-    now: async () => { await refresh(); return 'Up to date.'; }, cover: () => { const d = el('div', '', el('p', '', 'The desk is covered. Press any key or click to return.')); d.id = 'covered'; const off = (e) => { e.preventDefault(); e.stopImmediatePropagation(); d.remove(); removeEventListener('keydown', off, true); }; d.onclick = off; setTimeout(() => addEventListener('keydown', off, true), 50); document.body.append(d); }, full, keys: () => keys(LIST),
+    learned, now: async () => { await refresh(); return 'Up to date.'; }, cover: () => { const d = el('div', '', el('p', '', 'The desk is covered. Press any key or click to return.')); d.id = 'covered'; const off = (e) => { e.preventDefault(); e.stopImmediatePropagation(); d.remove(); removeEventListener('keydown', off, true); }; d.onclick = off; setTimeout(() => addEventListener('keydown', off, true), 50); document.body.append(d); }, full, keys: () => keys(LIST),
   };
   const flip = {
     theirs: cls('only-theirs'), wide: cls('wide-chat'), bell: (on) => { if (on) tone(); }, notify: async (on) => { if (on && (await Notification.requestPermission()) !== 'granted') throw new Error('The browser did not allow pop-ups for this site.'); }, badge: () => { setTimeout(() => refresh().catch(() => {}), 50); }, late: () => { setTimeout(() => refresh().catch(() => {}), 50); },
@@ -179,5 +181,7 @@ if (typeof document !== 'undefined') {
   setInterval(() => { const all = mine.get('later', []), due = all.filter((x) => x.at <= Date.now()); if (!due.length || $('app').hidden) return; mine.set('later', all.filter((x) => x.at > Date.now())); for (const x of due) { const b = el('button', 'primary', 'Open'); b.onclick = () => { document.getElementById('tool-panel').close(); setTab('chats'); openRow({ id: x.id }); }; panel('You asked to be reminded', el('p', '', x.name), el('p', '', b)); } }, 5000);
   // A link from a colleague opens the same conversation, once they are signed in.
   const linked = setInterval(() => { const id = location.hash.slice(1); if (!id) return clearInterval(linked); if ($('app').hidden) return; clearInterval(linked); history.replaceState(null, '', location.pathname); if (/^[\w-]{4,60}$/.test(id)) openRow({ id }); }, 400);
+  hooks.learned = () => learned().catch((e) => toast(e.message)); if (!current) detailKey = '';
   if ($('source').value) refresh().catch(() => {});
+  deskTour(); const due = setInterval(() => { if ($('app').hidden) return; clearInterval(due); monthly().catch(() => {}); }, 2000);
 }

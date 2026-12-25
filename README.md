@@ -16,6 +16,8 @@ Built for India AI Open, Round 2, Forward Deployed Engineer.
 
 **Live:** https://ndr-rescue-oapc.onrender.com (free hosting: if nobody has visited for 15 minutes, the first page takes about a minute)
 
+**In a hurry?** Press **Tour** on the first page. It follows one parcel from failed delivery to booked slot, then to the desk and the world map, in about two minutes.
+
 1. Open `/` for the 3D street. It is a real one: Sector 17C Road, Gurugram, with 2,037 building outlines, the roads, parks and water from OpenStreetMap. Building heights are estimated, and the hub, the desk and the delivery are staged. Drag to look around, scroll to move closer, and use the route bar or arrow keys to visit the hub, the van, the doorstep, the customer and the desk. **Two stories** shows one failed visit as the courier recorded it and as the customer tells it. **Pattern** shows a stretch where neighbours agree that nobody came; its answers are made up.
    Then pick a failure reason and a language, press **Fail a delivery**, and chat as the customer. This creates a real NDR in the TMS sandbox. If you say that nobody came, the street shows both accounts. When the TMS accepts a slot, the street plays that visit at the booked time of day. A browser without WebGL gets the same form and opens the plain chat.
    Once the slot is booked, the chat shows a **door word**. Reply "he does not know the word" to see what happens when a stranger is at the door.
@@ -24,7 +26,7 @@ Built for India AI Open, Round 2, Forward Deployed Engineer.
    - Password: `rescue-demo-2026`
 3. Press **Simulate customers** to play eight scripted customers against sandbox shipments. They are labelled "Simulated".
 4. Open a conversation, press **Take over**, reply, book a slot or correct the address, then press **Compare with TMS**.
-5. Press **Tools** (or Ctrl + K) on the desk, the street or the world map, and **+** in the chat, to see what else each page can do. [The full list](docs/features.md) counts 325 different things: 181 the customer can say or ask, and 144 tools.
+5. Press **Tools** (or Ctrl + K) on the desk, the street or the world map, and **+** in the chat, to see what else each page can do. [The full list](docs/features.md) counts 326 different things: 181 the customer can say or ask, and 145 tools. **What it has learned**, under the desk's numbers, shows what the app picked up from customers' choices.
 6. Open **Map** to see every failed delivery by pincode over real streets and 3D buildings. Filter by who is waiting, disputed or rescued, and open a pincode's conversations from it.
 7. Press **Dispute the courier** in the top row to see where customers contradict the failure reason.
 
@@ -43,7 +45,7 @@ With no `TMS_API_KEY`, the app creates a sandbox key on first start and remember
 ```sh
 npm test                                   # failures, safety, HTTP, held-out conversations
 npm run eval:public                        # held-out conversations and dispute labels
-npm run eval:messy                         # messy real-world messages (add messy2 to messy7 for the other sets)
+npm run eval:messy                         # messy real-world messages (add messy2 to messy9 for the other sets)
 npm run eval                               # the 300 pilot conversations, against a bad mock TMS (see below)
 npm run experiments                        # the paper's experiments; takes several minutes
 npm run load                               # 500 customers, 50 new ones a second
@@ -73,29 +75,31 @@ A reply is returned after any TMS write has finished. After STOP, `messages` is 
 |---|---|
 | 300 pilot conversations, final TMS state | 300 / 300 |
 | Held-out conversations, written separately | 108 / 108 after fixes; 102 / 108 on first run |
-| 353 messy real-world chats: suspicion, anger, "leave it with the guard", "I didn't say yes", other languages | 353 / 353 after fixes, 0 wrong TMS writes. First runs on unseen messages were lower (see below) |
+| 493 messy real-world chats: suspicion, anger, "leave it with the guard", "I didn't say yes", other languages | 493 / 493 after fixes, 0 wrong TMS writes. First runs on unseen messages were lower (see below) |
 | Double bookings with up to 50% of replies lost | 0 of 6,000; without the idempotency key, 19% at 20% lost |
 | Wrong bookings when 10% to 50% of words have a typo | 0.5% to 0.6%, with a customer who says yes to everything |
 | Customer disputes of the courier's reason, 94 labelled messages | 94 / 94 after fixes; 90 / 94 on first run |
 | Reply time with 50 new customers a second, on a laptop with a mock TMS | 95% within 165 ms; 500 of 500 booked once. At 200 a second: 95% within 1.4 s, 2,000 of 2,000 booked once |
-| Every tool on every page, used in a real Chrome (`npm run test:browser`) | 167 / 167 on the last run; the phone tools in all four languages |
+| Every tool on every page, used in a real Chrome (`npm run test:browser`) | 168 / 168 on the last run; the phone tools in all four languages, and the guided tour on a laptop and a phone |
+| First one-tap time is the one the customer wants, 1,200 **made-up** customers with hidden habits (`npm run eval:learn`) | 4% if it always offers the earliest time; 56% after learning, where the best possible is about 55%. After every habit changes it falls to 3% and returns to 56%. 0 wrong bookings |
 | Estimated cost per rescued shipment | ₹0.65 with no model calls |
 
 The rules were tuned on the 300 pilot conversations, so that score shows coverage, not generalisation. The first-run scores are the fairer guide to new phrasing.
 
-The messy messages came in seven sets, each written before the rules were changed for it, and all by the same author as the rules. Real customers will differ, so expect the first-run scores, not the final ones:
+The messy messages came in nine sets, each written before the rules were changed for it, and all by the same author as the rules. Real customers will differ, so expect the first-run scores, not the final ones:
 
 | Unseen when scored | Agent before this work | Agent on first run | Wrong TMS writes, before → first run → after fixes |
 |---|---|---|---|
 | Set 2 (64) | 27 | 49 | 0 → not counted → 0 |
 | Set 3 (50) | 17 | 28 | 2 → 2 → 0 |
-
 | Set 4 (72) | not run | 68 | not run → 1 → 0 |
 | Set 5 (36) | not run | 33 | not run → 1 → 0 |
 | Set 6 (30), nearly all doubtful answers to "is this correct?" | not run | 26 | not run → 4 → 0 |
 | Set 7 (28) | not run | 24 | not run → 0 → 0 |
+| Set 8 (80) | not run | 75 | not run → 3 → 0 |
+| Set 9 (60) | not run | 54 | not run → 0 → 0 |
 
-Sets 4 to 6 showed the costliest kind of mistake: "I didn't say yes", "why should I confirm?" and "I will confirm later" were each taken as a yes. A booking now needs a clear yes with no doubt, condition or question beside it. The four misses in set 7 were wrong labels, not wrong replies, and the labels were corrected: one asked for a day outside the booking window, and three added a request, which the agent rightly reads back first.
+Sets 4 to 6 showed the costliest kind of mistake: "I didn't say yes", "why should I confirm?" and "I will confirm later" were each taken as a yes. A booking now needs a clear yes with no doubt, condition or question beside it. The four misses in set 7 were wrong labels, not wrong replies, and the labels were corrected: one asked for a day outside the booking window, and three added a request, which the agent rightly reads back first. One label in set 9 was corrected for the same reason. Across sets 4 to 9, a new message was handled fully right 280 times out of 306 (92%) on the first run.
 
 Two labels in set 3 were corrected after its first run: the language of one message, and the landmark wording of one address. A miss usually means the agent asks again. After any misunderstanding the chat offers a "Talk to a person" button, and after three it hands over by itself.
 
@@ -119,6 +123,9 @@ Cost counts every outbound message at ₹0.145, a rate published by a WhatsApp r
 | Beyond the brief | **Show my door:** the customer taps their building on a 3D map (or sends coordinates, a Plus Code or a full Google Maps link), and the exact spot goes into the courier's note. A pin too far from the address is refused | Done. Short `maps.app.goo.gl` links are not opened |
 | Beyond the brief | **130 wishes for the courier** ("don't ring the bell", "lift is broken") and **51 questions** about the order, in four languages, by tap or typed. Lists: `src/words/` | Done; every one is tested in every language. Hindi and Tamil wording not yet checked by a native speaker |
 | Beyond the brief | Tools for the desk, the phone and the maps: private notes, ready-made replies in the customer's language, spreadsheets, calendar entries, measuring, landmarks | Done; [listed here](docs/features.md). The times in calendar entries assume morning 9–12, afternoon 12–4 and evening 4–8 |
+| Beyond the brief | **Learns from choices:** which time to offer first, what a returning customer likes, and words it did not know. The desk can see it, correct it or switch it off | Done. It only changes what is offered; every plan is still read back and needs a yes. How much it helps real customers is unknown |
+| Beyond the brief | Asks for feedback rarely: a customer at most once in 30 days, the desk at most once a month | Done |
+| Beyond the brief | Guided tour on the street, the desk and the world map | Done, in English |
 | Beyond the brief | World map at `/earth`: buildings anywhere they are mapped, road routes from any start to a door, turn by turn, and a drive to it | Done; needs the open services listed below |
 | Beyond the brief | Map of failed deliveries on real streets and 3D buildings | Done; needs openfreemap.org, and the lists work without it |
 | Bonus | Pincode serviceability check; replies in Hindi and Tamil script | Done |
@@ -133,7 +140,7 @@ Map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributor
 
 The world map also uses:
 
-- Buildings and house numbers: [Overture Maps](https://docs.overturemaps.org/attribution), which joins OpenStreetMap, Google Open Buildings and Microsoft outlines. Shapes and places are real. Where nobody recorded a height, the map estimates one from the size of the building and says so. Places nobody has mapped stay empty.
+- Buildings, house numbers and names of shops, schools and temples: [Overture Maps](https://docs.overturemaps.org/attribution), which joins OpenStreetMap, Google Open Buildings and Microsoft outlines. Shapes and places are real. Where nobody recorded a height, the map estimates one from the size of the building and says so. Names Overture is unsure of are paler and show only close up; closed places and names it hardly trusts are left out. Places nobody has mapped stay empty.
 - Hills: [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/). Satellite pictures from far away: [EOxCloudless](https://cloudless.eox.at) by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2016 & 2017).
 - Search: [Photon](https://photon.komoot.io). Routes: OSRM at [routing.openstreetmap.de](https://routing.openstreetmap.de). Both are free shared services, so our server asks for each visitor, keeps the answers and limits the pace. A busy pilot should run its own.
 - Google's photorealistic 3D is not built in: it covers selected cities only and needs a billed key. Links open the same spot in Google Maps, Street View and Google Earth instead.

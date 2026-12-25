@@ -165,3 +165,4 @@ try { await document.fonts.load('700 40px "Anek Latin"').catch(() => {}); await 
 catch (e) { console.warn('3D view unavailable:', e.message); document.body.classList.add('flat'); }
 go(Object.hasOwn(STOPS, location.hash.slice(1)) && location.hash !== '#visit' ? location.hash.slice(1) : 'area');
 if (world) (await import('/world/tools.js')).start({ THREE, world, STOPS, ORDER, go, still, stop: () => current });
+(await import('/tour.js')).street(go);

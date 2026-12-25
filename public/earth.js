@@ -54,7 +54,7 @@ async function makeStyle() {
   const roof = { ...b, id: 'roofs', paint: {} }, foot = { type: 'fill', source: 'openmaptiles', 'source-layer': 'building', minzoom: 14.5, filter: ['!', ['has', 'hide_3d']] };
   const both = (l) => ['building', 'part'].map((k) => ({ ...l, id: `${l.id}-${k}`, source: 'homes', 'source-layer': k, minzoom: 14.4, paint: {} }));
   const from = (theme) => ({ type: 'vector', tiles: [`homes://${theme}/{z}/{x}/{y}`], minzoom: 14, maxzoom: 14, attribution: theme === 'buildings' ? '<a href="https://docs.overturemaps.org/attribution" target="_blank" rel="noopener">Overture Maps</a> (Google Open Buildings, Microsoft)' : '' });
-  style.sources.homes = from('buildings'); style.sources.numbers = from('addresses');
+  style.sources.homes = from('buildings'); style.sources.numbers = from('addresses'); style.sources.named = from('places');
   style.layers = style.layers.filter((l) => l !== b);
   const first = style.layers.findIndex((l) => l.type === 'symbol'), names = style.layers.findLastIndex((l) => l['source-layer'] === 'transportation_name');
   // Street names lie on the road, so buildings may hide them. Names of places stay on top.
@@ -64,8 +64,10 @@ async function makeStyle() {
   style.layers.splice(labels, 0, { id: 'path-glow', type: 'line', source: 'trip', filter: ['==', ['get', 'k'], 'road'], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#0b7a4b', 'line-width': ['interpolate', ['exponential', 1.6], ['zoom'], 13, 3, 18, 13], 'line-opacity': 0.85 } });
   style.layers.splice(labels, 0, { id: 'path-walk', type: 'line', source: 'trip', filter: ['==', ['get', 'k'], 'walk'], layout: { 'line-cap': 'round' }, paint: { 'line-color': '#1457c0', 'line-width': 5, 'line-dasharray': [0.1, 2] } });
   // House numbers where a city publishes them, and named shops and landmarks, because that is how people find a door.
-  const label = (id, source, layer, field, minzoom, size) => ({ id, type: 'symbol', source, 'source-layer': layer, minzoom, layout: { 'text-field': field, 'text-size': size, 'text-font': ['Noto Sans Regular'], 'text-max-width': 8, 'text-padding': 3 } });
-  style.layers.push({ ...label('landmark', 'openmaptiles', 'poi', ['coalesce', ['get', 'name:latin'], ['get', 'name']], 16, 12), filter: ['<', ['coalesce', ['get', 'rank'], 99], 26] }, label('number', 'numbers', 'number', ['get', 'n'], 17, 11.5), label('number-osm', 'openmaptiles', 'housenumber', ['get', 'housenumber'], 17, 11.5));
+  const label = (id, source, layer, field, minzoom, size) => ({ id, type: 'symbol', source, 'source-layer': layer, minzoom, layout: { 'text-field': field, 'text-size': size, 'text-font': ['Noto Sans Regular'], 'text-max-width': 8, 'text-padding': 3, ...(id === 'shop' ? { 'symbol-sort-key': ['-', 10, ['get', 'q']] } : {}) } });
+  style.layers.push({ ...label('landmark', 'openmaptiles', 'poi', ['coalesce', ['get', 'name:latin'], ['get', 'name']], 16, 12), filter: ['<', ['coalesce', ['get', 'rank'], 99], ['step', ['zoom'], 26, 17, 120, 18, 1e6]] },
+    // Shops, schools and temples from Overture that the street map does not know. Unsure ones are paler and only show close up.
+    { ...label('shop', 'named', 'place', ['get', 'n'], 16, 12), filter: ['>=', ['zoom'], ['case', ['==', ['get', 'u'], 1], 18, 16]] }, { ...label('peak', 'openmaptiles', 'mountain_peak', ['concat', '▲ ', ['coalesce', ['get', 'name:latin'], ['get', 'name']], ['case', ['has', 'ele'], ['concat', '\n', ['to-string', ['get', 'ele']], ' m'], '']], 11, 12), filter: ['has', 'name'] }, label('number', 'numbers', 'number', ['get', 'n'], 17, 11.5), label('number-osm', 'openmaptiles', 'housenumber', ['get', 'housenumber'], 17, 11.5));
   style.layers.push({ id: 'van', type: 'fill-extrusion', source: 'van', paint: { 'fill-extrusion-color': ['get', 'c'], 'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-base': ['get', 'b'], 'fill-extrusion-vertical-gradient': false } });
   for (const id of ['trip', 'van', 'chosen']) style.sources[id] = { type: 'geojson', data: { type: 'FeatureCollection', features: [] } };
   style.projection = { type: 'globe' };
@@ -89,7 +91,7 @@ function paint(l) {
   if (id === 'roofs') return { 'fill-extrusion-color': ['match', any(5), 0, c.roof[0], 1, c.roof[1], 2, c.roof[2], c.roof[3]], 'fill-extrusion-height': grow(['+', tall, 0.7]), 'fill-extrusion-base': grow(tall), 'fill-extrusion-opacity': 1 };
   if (id === 'shadow') { const [, az] = c.angle, a = ((az + 180) * Math.PI) / 180, m = (k) => [Math.sin(a) * k, -Math.cos(a) * k]; return { 'fill-color': c.shade, 'fill-opacity': 0.26, 'fill-antialias': false, 'fill-translate-anchor': 'map', 'fill-translate': ['interpolate', ['exponential', 2], ['zoom'], 14, ['literal', m(1)], 19, ['literal', m(32)]] }; }
   if (id === 'shade') return { 'line-color': c.shade, 'line-opacity': 0.28, 'line-width': ['interpolate', ['exponential', 2], ['zoom'], 14.5, 2, 19, 40], 'line-blur': ['interpolate', ['exponential', 2], ['zoom'], 14.5, 2, 19, 40] };
-  if (l.type === 'symbol') return { 'text-color': light === 'day' || light === 'sunset' ? ['step', ['zoom'], '#ffffff', 12, c.text] : c.text, 'text-halo-color': light === 'day' || light === 'sunset' ? ['step', ['zoom'], '#14241dcc', 12, c.halo] : c.halo, 'text-halo-width': 1.6 };
+  if (l.type === 'symbol') return { 'text-color': light === 'day' || light === 'sunset' ? ['step', ['zoom'], '#ffffff', 12, c.text] : c.text, 'text-halo-color': light === 'day' || light === 'sunset' ? ['step', ['zoom'], '#14241dcc', 12, c.halo] : c.halo, 'text-halo-width': 1.6, ...(id === 'shop' ? { 'text-opacity': ['case', ['==', ['get', 'u'], 1], 0.62, 1] } : {}) };
   if (from === 'water') return { 'fill-color': c.water };
   if (from === 'waterway') return { 'line-color': c.water };
   if (id === 'landcover_ice') return { 'fill-color': light === 'night' ? '#33415f' : '#f4f8fb' };
@@ -312,4 +314,5 @@ try {
     });
   }
   open(true);
+  if (!PICK) (await import('/tour.js')).mapTour();
 } catch (e) { console.warn('World map unavailable:', e.message); map = null; tell('The map didn’t load', 'Check the connection and reload the page. The delivery street and the desk still work without it.'); }

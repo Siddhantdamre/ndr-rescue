@@ -53,7 +53,8 @@ function overview() {
     el('div', 'todos', go('Waiting for us', m.urgent, 'They wrote. The agent passed them on.', pick('urgent'), 'hot'), go('No reply', m.silent, 'Reminded once. Try a phone call.', pick('silent')), go('Not contacted', m.queue, 'New failed deliveries.', () => { setTab('queue'); list().catch(fail); })),
     m.handoffs.length ? el('section', '', el('h3', '', 'Why they are waiting'), el('ul', 'why', ...m.handoffs.map(([why, n]) => el('li', '', el('b', '', String(n)), why)))) : null,
     el('section', '', el('h3', '', 'From first message to rescue'), bar('Contacted', m.contacted, m.contacted), bar('Replied', m.replied, m.contacted), bar('Resolved', m.resolved, m.contacted), bar('Rescued', m.rescued, m.contacted)),
-    reasons.length ? el('section', '', el('h3', '', 'Rescued, by failure reason'), ...reasons.map(([k, x]) => bar(NAMES.reason[k], x.rescued, x.contacted))) : null));
+    reasons.length ? el('section', '', el('h3', '', 'Rescued, by failure reason'), ...reasons.map(([k, x]) => bar(NAMES.reason[k], x.rescued, x.contacted))) : null,
+    hooks.learned ? (() => { const b = el('button', 'learned-link', 'What it has learned'); b.type = 'button'; b.onclick = () => hooks.learned(); return b; })() : null));
 }
 
 /** Opens the disputed conversations, with the places and reasons they cluster in beside them. */
