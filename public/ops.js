@@ -182,10 +182,12 @@ $('brand').append(new Option('All brands', '')); $('source').append(...Object.en
 $('more').onclick = () => { const f = $('filters'); f.hidden = !f.hidden; $('more').setAttribute('aria-expanded', String(!f.hidden)); };
 let typing; $('list').addEventListener('input', () => { clearTimeout(typing); typing = setTimeout(() => refresh().catch(fail), 200); });
 $('sim').onclick = async () => { try { fail(); await api('ops/simulate', {}); } catch (e) { fail(e); } };
-const refresh = () => Promise.all([metrics(), list(), detail()]);
+const refresh = async () => { if (!$('app').hidden) await Promise.all([metrics(), list(), detail()]); };
 let timer;
 /** After a sign-in, a failure here must be shown: the login was accepted, so silence would look like a wrong password. */
 async function start(signedIn = false) {
+  // Ask first, so a visitor who has not signed in causes no refused requests.
+  if (!signedIn && (await fetch('/api/login').then((r) => r.json()).catch(() => ({}))).signedIn === false) return showLogin();
   try { await metrics(); } catch (e) {
     if (!signedIn) return;
     throw new Error(e.message === 'Please sign in' ? 'The password is right, but this browser did not keep the sign-in cookie. Allow cookies for this site, or use another browser window.' : `Signed in, but the desk did not load: ${e.message}`);

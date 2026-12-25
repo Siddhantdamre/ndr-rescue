@@ -64,7 +64,7 @@ test('a real process killed again and again under load loses no booking and make
   await up(); let done = false;
   const killer = (async () => { for (let i = 0; i < 5 && !done; i++) { await wait(1500); app.kill('SIGKILL'); await wait(60); await up(); } })();
   const people = await Promise.all(Array.from({ length: 60 }, async (_, i) => { await wait(i * 110); const awb = tms.add('CUSTOMER_NOT_REACHABLE'), { conversation_id: id } = await post('', { awb, tms_api_key: 'key' + i }); await post(`/${id}/messages`, { text: day }); let last = await post(`/${id}/messages`, { text: 'yes' }); for (let n = 0; n < 4 && !tms.ships.get(awb)!.next; n++) last = await post(`/${id}/messages`, { text: n % 2 ? 'yes' : day }); return { awb, last }; }));
-  done = true; await killer; app.kill('SIGKILL');
+  done = true; await killer; const gone = new Promise((r) => app.once('exit', r)); if (app.kill('SIGKILL')) await gone; // Windows keeps the files locked until it is gone
   for (const p of people) { const w = tms.writes.filter((x) => x.awb === p.awb && x.action === 'reattempt'); assert.equal(w.length, 1, `${p.awb}: ${w.length} bookings`); }
   await tms.stop(); await wait(100); rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 });

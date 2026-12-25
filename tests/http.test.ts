@@ -32,6 +32,7 @@ test('eval hooks keep the published contract', async () => {
 });
 test('the console needs a login, and a forged cookie fails', async () => {
   assert.equal((await call('GET', '/api/ops/metrics')).status, 401);
+  assert.equal((await call('GET', '/api/login')).body.signedIn, false);
   assert.equal((await call('POST', '/api/login', { user: config.opsUser, password: 'nope' })).status, 401);
   cookie = 'ops=' + Buffer.from(config.opsUser).toString('base64url') + '.9999999999999.' + 'a'.repeat(64);
   assert.equal((await call('GET', '/api/ops/metrics')).status, 401);

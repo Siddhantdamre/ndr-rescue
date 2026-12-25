@@ -134,7 +134,7 @@ export function createApp(svc: Service, holdMs = 25_000) {
     const user = Buffer.from(u, 'base64url').toString();
     return same(sig, hmac(`session:${user}:${exp}`)) ? user : null;
   };
-  app.get('/api/login', (_req, res) => { res.json(config.opsPassword.trim() === TEST_PASSWORD ? { user: config.opsUser, password: TEST_PASSWORD } : {}); });
+  app.get('/api/login', (req, res) => { res.json({ signedIn: !!userOf(req), ...(config.opsPassword.trim() === TEST_PASSWORD ? { user: config.opsUser, password: TEST_PASSWORD } : {}) }); });
   app.post('/api/login', throttle(10, 60), (req, res) => {
     // Copying a login often adds a space at either end, and phones capitalise the first letter of an email.
     const user = str(req.body?.user, 'user', 100).trim().toLowerCase(), known = same(user, config.opsUser.trim().toLowerCase());
