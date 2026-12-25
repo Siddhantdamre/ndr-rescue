@@ -41,3 +41,4 @@ ol{list-style:none;margin:0;padding:0;font-size:13.5px}ol li{border-left:2px sol
 @media(max-width:760px){#sim .wide{display:none}header{gap:6px}}
 /* On a phone the name, the warning and the reply box stay in view; the shipment details come after the chat. */
 @media(max-width:760px){.reading #detail:has(.head){display:flex;flex-direction:column;overflow:visible}.msg:last-child{scroll-margin-bottom:250px}.reading main{overflow-y:auto}#detail>*{flex:none}.head{position:sticky;top:0;z-index:3;padding:8px 12px}.head .acts{margin-left:0;width:100%}.why-now{position:sticky;top:102px;z-index:2}.compose{position:sticky;bottom:0;z-index:2;padding:8px 12px}.compose form{gap:6px}.side{order:1}}
+#login .test { background: none; border: 1px solid var(--line, #d9ddd8); color: inherit; }

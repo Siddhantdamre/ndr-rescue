@@ -229,5 +229,5 @@ test('the model cannot turn a doubt into a yes', async () => {
 
 test('messy messages in four languages never lead to a TMS write nobody asked for', async () => {
   const { messy } = await import('../eval/messy.ts');
-  for (const set of ['messy', 'messy2', 'messy3', 'messy4', 'messy5', 'messy6', 'messy7', 'messy8', 'messy9', 'messy10']) { const r = await messy(set); assert.deepEqual([set, r.harmful, r.failures], [set, 0, []]); }
+  for (const set of ['messy', 'messy2', 'messy3', 'messy4', 'messy5', 'messy6', 'messy7', 'messy8', 'messy9', 'messy10', 'messy11', 'messy12', 'messy13']) { const r = await messy(set); assert.deepEqual([set, r.harmful, r.failures], [set, 0, []]); }
 });

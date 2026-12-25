@@ -26,7 +26,12 @@ async function api(path, body) {
   const d = await r.json().catch(() => ({ error: `The server is waking up (${r.status}). Please try again in a minute.` })); if (r.status === 401 && path !== 'login') { showLogin(); }
   if (!r.ok) throw new Error(d.error); return d;
 }
-const showLogin = () => { $('login').hidden = false; $('app').hidden = true; };
+const showLogin = () => { $('login').hidden = false; $('app').hidden = true; offerTest(); };
+/** The public demo says how to get in. A desk with its own password shows nothing here. */
+async function offerTest() {
+  const f = $('login'), t = await fetch('/api/login').then((r) => r.json()).catch(() => ({})); if (!t.password || f.querySelector('.test')) return;
+  const b = el('button', 'test', 'Fill in the test login'); b.type = 'button'; b.onclick = () => { f.user.value = t.user; f.password.value = t.password; f.querySelector('button:not(.test)').focus(); }; f.append(b);
+}
 $('login').show.onchange = (e) => { $('login').password.type = e.target.checked ? 'text' : 'password'; };
 $('login').onsubmit = async (e) => { e.preventDefault(); const f = e.target, err = f.querySelector('.error'), go = f.querySelector('button'); err.textContent = ''; go.disabled = true; go.textContent = 'Signing in…';
   try { await api('login', { user: f.user.value, password: f.password.value }); await start(true); } catch (x) { err.textContent = x instanceof TypeError ? 'Could not reach the server. Please try again in a minute.' : x.message; }

@@ -93,6 +93,12 @@ const FINAL = rx(`cancel\\w*|return|refund|never|kabhi nahi|bilkul nahi`, `र�
 const NO_CALLS = rx(
   `(?:don'?t|do not|dont|stop|please no)(?: \\S+)? (?:call\\w*|phon\\w*|ring\\w*)(?! (?:it|this|that|before))(?: me)?|no (?:phone )?calls? (?:please|pls|plz|just)|(?:call|phone|fon) (?:mat|na) (?:kar\\w*|kr\\w*)|(?:call|phone) pann?a (?:vendaa?m|venaa?m)|(?:call|phone) pannaa?dh?\\w*|(?:i am|i'm|im) (?:deaf|mute|hard of hearing)|(?:can'?t|cannot|can not) (?:hear|speak|talk on)(?: \\S+){0,3}|(?:sun|bol) nahi (?:sakt|paat)\\w*`,
   `(?:कॉल|फोन) (?:मत|न|ना) कर\\S*|(?:सुन|बोल) नहीं (?:सकत|पात)\\S*`, `காது கேட்காது|(?:கால்|போன்|ஃபோன்) (?:பண்ணாத|பண்ண வேண்டாம்|செய்யாத|செய்ய வேண்டாம்)`);
+/** "Deliver it to my office" is another address. Booking the slot alone would send the courier to the old one. */
+const ELSEWHERE = rx(
+  `(?:deliver|send|bring|drop|ship|come)(?: (?:it|this|parcel|order|the|my|tomorrow|today|please|directly))* (?:to|at) (?:my |the |our )?(?:(?:office|work ?place|work|shop)(?! (?:time|timings?|hours?))|(?:parents|mom|mother|dad|father|brother|sister|friend|uncle|aunt|cousin)(?:'?s)? (?:house|home|place|address|office|flat))|(?:office|daftar|dukaan|dukan|shop) (?:pe|par|mein|me|ke address pe)(?: (?!hu|hoon|hun|hai|tha|thi|rahu)[^\\s,]+){0,3} (?:bhej|deliver|de do|de dena|la(?:o|na|ana)|laana|aa jao|aana|aao)\\w*`,
+  `(?:ऑफिस|ऑफ़िस|दफ्तर|दफ़्तर|दुकान) (?:पर|में|के पते पर)(?: (?!हूँ|हूं|था|थी|है)[^\\s,]+){0,3} (?:भेज|डिलीवर|दे दो|दे देना|ला|आ जा|आइ)\\S*`,
+  `(?:ஆபீஸ|ஆபிஸ|அலுவலக)\\S*(?: \\S+){0,3} (?:அனுப்ப|கொண்டு|டெலிவரி|வாங்க|வாருங்கள்)\\S*`);
+const NOT_THERE = rx(`(?:not|don'?t|dont|never)(?: \\S+){0,4} (?:office|work|shop)|(?:office|shop|dukaan) (?:pe|par|mein|me) (?:mat|nahi|nahin)`, `(?:ऑफिस|दफ्तर|दुकान) (?:पर|में) (?:मत|नहीं)`, `(?:ஆபீஸ|அலுவலக)\\S* வேண்டாம்`);
 const MOVED = rx(
   `(?:shifted|moved) (?:to|house|home|from|out|into|recently|last)|(?:have|has|'ve|am|are|we|i) (?:recently |now |just )?(?:shifted|moved)|(?:new|different|another|other|changed?) (?:my |the |delivery )*(?:house|address|home|flat|place)|address (?:has |is |was )?chang\\w*|shift (?:ho|kar) \\w+|nay[ae] (?:ghar|makan|address|pat[ae])|doosr[ae] (?:address|pat[ae]|ghar)|(?:address|pata) (?:change|badal)\\w*(?: \\S+)?|puthu veedu|veedu maari\\w*`,
   `शिफ्ट हो \\S+|नए घर|नया (?:पता|घर)|दूसरे (?:पते|घर)|पता बदल\\S*`, `புது வீடு|புது வீட்டு|வீடு மாறி|(?:புதிய|புது|வேற|வேறு) முகவரி`);
@@ -109,7 +115,7 @@ export function situation(text: string): Situation {
   const noCalls = NO_CALLS.test(t), oops = OOPS.test(t), request = first(REQUEST);
   return {
     ask: first(ASK), serious: DOOR.test(t) ? 'door' : LOSS.test(t) ? 'loss' : COURIER.test(t) ? 'courier' : PARCEL.test(t) ? 'parcel' : PAID.test(t) ? 'paid' : null,
-    request: noCalls && request === 'call_first' ? null : request, later: LATER.test(t) && !FINAL.test(t), anytime: ANYTIME.test(t), noCalls, moved: MOVED.test(t), upset: UPSET.test(t) || /[😡🤬😠😤😞😢😭👎]/u.test(text), oops, ill: ILL.test(t), excuse: EXCUSE.test(t), why: oops ? null : MISTAKE.test(t) ? 'mistake' : WHY.test(t) ? 'other' : null,
+    request: noCalls && request === 'call_first' ? null : request, later: LATER.test(t) && !FINAL.test(t), anytime: ANYTIME.test(t), noCalls, moved: MOVED.test(t) || ELSEWHERE.test(t) && !NOT_THERE.test(t), upset: UPSET.test(t) || /[😡🤬😠😤😞😢😭👎]/u.test(text), oops, ill: ILL.test(t), excuse: EXCUSE.test(t), why: oops ? null : MISTAKE.test(t) ? 'mistake' : WHY.test(t) ? 'other' : null,
     foreign: SCRIPTS.find(([, r]) => (text.match(r)?.length ?? 0) >= 3)?.[0] ?? null,
   };
 }

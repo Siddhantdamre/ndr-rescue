@@ -15,12 +15,14 @@ export function databaseUrl(raw = ''): string {
   return url;
 }
 
+/** Published in the README so that judges can sign in. Set OPS_PASSWORD to anything else and the sign-in page stops offering it. */
+export const TEST_PASSWORD = 'rescue-demo-2026';
 export const config = {
   port: num('PORT', 8080),
   publicUrl: (env.PUBLIC_URL || env.RENDER_EXTERNAL_URL || '').replace(/\/$/, ''),
   appSecret: env.APP_SECRET || 'dev-only-secret-change-me',
   opsUser: env.OPS_USER || 'ops@dellivery.test',
-  opsPassword: env.OPS_PASSWORD || 'rescue-demo-2026',
+  opsPassword: env.OPS_PASSWORD || TEST_PASSWORD,
   tmsBase: (env.TMS_BASE_URL || 'https://d2fx6o52qv8n2b.cloudfront.net').replace(/\/$/, ''),
   tmsKey: env.TMS_API_KEY || '',
   evalHooks: flag('EVAL_HOOKS', false),

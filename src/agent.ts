@@ -8,7 +8,7 @@ import { bookableSlots, checkDate, earliest, istDate, showBooking } from './date
 import { answerTo, courierNotes, MAX_NOTES, noteLines, pinFits, pinLink, takeNotes, takePin, whichQuestion } from './doorstep.ts';
 import { aboutWord, doorWord, showWord, spokenWord } from './doorword.ts';
 import { assist, type LlmClient } from './llm.ts';
-import { cityFor, read, type Reading } from './nlu.ts';
+import { cityFor, read, type Reading, mergeLine } from './nlu.ts';
 import { addEvent, type Outbox, type WriteResult } from './outbox.ts';
 import { askWhen, dateProblem, opening, readBack, say, showAddress, vars, type Key } from './replies.ts';
 import { anything, COURIER_NOTE, situation, type Situation } from './situations.ts';
@@ -65,7 +65,7 @@ export class Agent {
     if (s.applied.optOut) { c.status = 'opted_out'; c.outcome = 'opt_out'; addEvent(this.d.store, s, 'CONTACT_BLOCKED', 'Customer has opted out', 'system'); }
     else {
       c.hint = this.learn.suggest(c, s);
-      this.post(c, 'agent', opening(s, lang, brand.tone, !!s.customer.lang));
+      this.post(c, 'agent', opening(s, lang, brand.tone, !!s.customer.lang, this.now()));
       addEvent(this.d.store, s, 'CONVERSATION_STARTED', `${s.reason} (${lang})`, 'agent');
     }
     this.save(c);
@@ -115,6 +115,8 @@ export class Agent {
     if (x.noCalls) said.claims = said.claims.filter((k) => k !== 'no_call'); // "no calls please" is a wish, not a report
     // "Not now" is only a delay when they name no day; a day, or a denial that they asked for a delay, says more.
     if (r.date || r.slot || said.claims.length) x.later = false;
+    // "Did not like it, take it back" is a decision. "If I do not like it, can I return it?" is a question.
+    if (x.ask === 'return_later' && r.cancel && !/\?|\b(?:if|agar|to|after|baad|later|kya|can|ho sak\w*)\b|अगर|बाद|क्या|तो /i.test(text)) x.ask = null;
     if (x.ask === 'map' && r.address?.line1 && !/https?:/.test(text)) x.ask = null;
     if (anything(x)) {
       r.understood = true;
@@ -344,7 +346,7 @@ export class Agent {
   /** Merges address parts and checks the pincode with the TMS before anything is read back. Returns a reply if there is a problem. */
   private async takeAddress(c: Conversation, s: Shipment, r: Reading): Promise<string[] | null> {
     const a = r.address ?? {}, d = c.draft, l = c.lang;
-    if (a.line1) { d.line1 = a.line1; }
+    if (a.line1) d.line1 = mergeLine(d.line1, a.line1, !d.pincode && !r.negate);
     if (a.landmark) d.landmark = a.landmark;
     if (r.noLandmark) d.landmarkAsked = true;
     if (a.badPin) { d.pincode = undefined; return this.rejectPin(c, s, 'bad_pincode', a.badPin); }

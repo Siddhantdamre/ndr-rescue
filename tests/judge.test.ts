@@ -1,0 +1,60 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { mergeLine, parseAddress, read } from '../src/nlu.ts';
+import { situation } from '../src/situations.ts';
+import { Service } from '../src/service.ts';
+import { Store } from '../src/store.ts';
+import { MockTms } from './mock-tms.ts';
+
+/** Found by testing this as a judge would: chats nobody had tried, and a parcel opened a second time. */
+const HOME = 'Flat 501, Shanti Heights, Baner Road, Pune 411045';
+test('the words around an address do not end up in it', () => {
+  for (const p of ['The correct one is', 'Right address is', 'It should be', 'ok note down,', 'Kindly deliver to', 'Sahi wala hai', 'mera naya pata hai', 'naya pata', 'we have moved to', "I've shifted to", 'The new address is', "here's my address:", 'My new address is', 'new address -', 'Sorry, it must be'])
+    assert.equal(parseAddress(`${p} ${HOME}`).line1, 'Flat 501, Shanti Heights, Baner Road, Pune', p);
+  assert.equal(parseAddress('नया पता है मकान नंबर 12, गांधी नगर, जयपुर 302015').line1, 'मकान नंबर 12, गांधी नगर, जयपुर');
+});
+test('places that start with "New" keep their name', () => {
+  for (const a of ['New Friends Colony, Block C 12, Delhi', 'New Town, Action Area 1, Kolkata', 'New Market Road 14, Mumbai']) assert.equal(parseAddress(a + ' 400013').line1, a);
+  assert.match(parseAddress('नया बाजार, मकान 4, अजमेर 305001').line1!, /^नया बाजार/);
+});
+test('"maine order kiya hi nahi" is an order nobody placed, and "order kiya, nahi mila" is not', () => {
+  const says = (t: string) => read(t, { now: new Date('2026-12-21T05:00:00Z'), lang: 'hinglish', addressMode: false });
+  for (const t of ['maine ye order kiya hi nahi', 'order kiya to nahi', 'maine order kiya nahi']) assert.equal(says(t).notOrdered, true, t);
+  for (const t of ['order kiya tha, nahi mila', 'maine order kiya nahi mila abhi tak']) assert.equal(says(t).notOrdered, false, t);
+});
+test('a parcel that is already settled opens by saying so, and can still be changed', async () => {
+  const NOW = new Date('2026-12-21T05:00:00Z'), tms = await new MockTms().start(); tms.now = () => NOW;
+  const make = async () => { const s = new Service({ store: new Store({}), tms: { base: tms.base, limit: 1e9, backoffMs: 5 }, now: () => NOW, llm: null }); await s.store.init(); return s; };
+  const svc = await make(), a = tms.add('CUSTOMER_NOT_REACHABLE', 'en'), b = tms.add('CUSTOMER_REFUSED', 'hi');
+  const one = (await svc.startEval(a, 'k'))!; for (const t of ['tomorrow evening', 'yes']) await svc.agent.receive(one.id, t);
+  const two = (await svc.startEval(b, 'k'))!; for (const t of ['वापस ले जाओ', 'हाँ']) await svc.agent.receive(two.id, t);
+  for (const s of [svc, await make()]) { // the same server, and one that has never seen these parcels
+    const again = (await s.startEval(a, 'k'))!; assert.match(again.messages[0].text, /already booked for Tuesday, 22 December, evening/); assert.match(again.messages[0].text, /STOP/);
+    assert.match((await s.startEval(b, 'k'))!.messages[0].text, /पहले|रद्द हो चुका/);
+  }
+  const c = (await svc.startEval(a, 'k'))!; for (const t of ['wednesday morning', 'yes']) await svc.agent.receive(c.id, t);
+  assert.deepEqual(tms.ships.get(a)!.next, { date: '2026-12-23', slot: 'morning' }); await tms.stop();
+});
+test('another place needs its own address, and "I am in the office" does not', () => {
+  for (const t of ['Deliver it to my office tomorrow', "send it to my brother's house", 'office pe bhej do kal', 'ऑफिस में भेज दीजिए', 'ஆபீஸுக்கு அனுப்புங்கள்', 'please bring the parcel to the shop']) assert.equal(situation(t).moved, true, t);
+  for (const t of ['I am in office till 6, come after that', 'office me hu, shaam ko bhejo', "don't deliver to my office", 'come after office hours', 'ऑफिस में हूँ, शाम को आइए', 'come to my home']) assert.equal(situation(t).moved, false, t);
+});
+test('a corrected house number keeps the street, and a street sent later joins the flat', () => {
+  assert.equal(mergeLine('12 Lake Road, Mumbai', '21 Lake Road', false), '21 Lake Road, Mumbai');
+  assert.equal(mergeLine('Flat 201, Rose Villa, Pune', 'Flat 301', false), 'Flat 301, Rose Villa, Pune');
+  assert.equal(mergeLine('Flat 3C, Rose Villa', 'MG Road, Pune', true), 'Flat 3C, Rose Villa, MG Road, Pune');
+  assert.equal(mergeLine('12 Lake Road, Mumbai', '7 Hill View, Kothrud, Pune', true), '7 Hill View, Kothrud, Pune');
+});
+test('"address is right" is told apart from "make the address right"', () => {
+  const ok = (t: string) => read(t, { now: new Date('2026-12-21T05:00:00Z'), lang: 'en', addressMode: true }).addressOk;
+  for (const t of ['pata to sahi hai, courier aaya hi nahi', 'address is correct', 'पता तो सही है']) assert.equal(ok(t), true, t);
+  for (const t of ['address sahi karo', 'address is not correct', 'pata sahi nahi hai', 'address correct karna hai', 'address sahi hai kya?']) assert.equal(ok(t), false, t);
+});
+test('"did not like it, take it back" is a return, and "if I do not like it?" is a question', async () => {
+  const NOW = new Date('2026-12-21T05:00:00Z'), tms = await new MockTms().start(); tms.now = () => NOW;
+  const svc = new Service({ store: new Store({}), tms: { base: tms.base, limit: 1e9, backoffMs: 5 }, now: () => NOW, llm: null }); await svc.store.init();
+  for (const [lang, text, want] of [['hinglish', 'pasand nahi aaya, wapas kar do', true], ['hi', 'पसंद नहीं आया, वापस ले जाओ', true], ['hinglish', 'pasand nahi aaya to wapas kar sakte hain?', false], ['hi', 'पसंद नहीं आया तो वापस कर सकते हैं क्या', false], ['en', 'if I do not like it can I return it', false]] as const) {
+    const c = (await svc.startEval(tms.add('CUSTOMER_REFUSED', lang === 'hinglish' ? null : lang), 'k'))!; await svc.agent.receive(c.id, text); assert.equal(!!c.pending?.rto, want, text);
+  }
+  await tms.stop();
+});

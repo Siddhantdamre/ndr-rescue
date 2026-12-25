@@ -8,7 +8,7 @@ import { changeFor } from './change.ts';
 import { findPlaces } from './places.ts';
 import { findRoute, readPoint } from './routes.ts';
 import { metresApart } from '../public/pluscode.js';
-import { config } from './config.ts';
+import { config, TEST_PASSWORD } from './config.ts';
 import { bookableSlots } from './dates.ts';
 import { courierNotes, LANGS, NOTE_GROUPS, NOTES, noteLines, pinLink, QUESTION_GROUPS, QUESTIONS } from './doorstep.ts';
 import { doorWord, showWord } from './doorword.ts';
@@ -128,6 +128,7 @@ export function createApp(svc: Service) {
     const user = Buffer.from(u, 'base64url').toString();
     return same(sig, hmac(`session:${user}:${exp}`)) ? user : null;
   };
+  app.get('/api/login', (_req, res) => { res.json(config.opsPassword.trim() === TEST_PASSWORD ? { user: config.opsUser, password: TEST_PASSWORD } : {}); });
   app.post('/api/login', throttle(10, 60), (req, res) => {
     // Copying a login often adds a space at either end, and phones capitalise the first letter of an email.
     const user = str(req.body?.user, 'user', 100).trim().toLowerCase(), known = same(user, config.opsUser.trim().toLowerCase());

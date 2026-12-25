@@ -12,6 +12,23 @@ Built for India AI Open, Round 2, Forward Deployed Engineer.
 
 **The idea behind it.** Everyone acts on the courier's reason for a failed delivery, and nobody checks it. This agent rescues the parcel first, then asks the only other witness: "did our delivery partner call you or come to your door?" The desk sees where customers keep contradicting the courier.
 
+## Where to check each requirement
+
+| | Requirement | Where to see it | Code and tests |
+|---|---|---|---|
+| M1 | Discovery note | [docs/discovery.md](docs/discovery.md), two pages | |
+| M2 | TMS client: retries, backoff, rate limit, pagination, idempotent writes | Desk: open a chat, **Compare with TMS** | `src/tms.ts`, `src/outbox.ts`; `tests/tms.test.ts` |
+| M3 | Conversation agent: four languages, read-back, pincode check, one reminder, polite close | `/`: choose a reason and a language, press **Fail a delivery** | `src/agent.ts`, `src/nlu.ts`; `npm run eval` |
+| M4 | Write-back and timeline | Desk: open a chat, right-hand panel | `src/outbox.ts` |
+| M5 | Ops console: live list, filters, takeover, metrics | `/ops`, test login below | `public/ops.js`; `tests/desk.test.ts` |
+| M6 | Masking, no promises, STOP | Ask for a discount, then send STOP | `src/privacy.ts`; `tests/worstcase.test.ts` |
+| G1 | Eval harness, cost per rescue | [Results](#results); desk, top row | `eval/` |
+| G2 | Settings per brand | | `config/brands.json` |
+| Bonus | Pincode serviceability check | Reason **Address issue**, then send an address with pincode 560001 | `src/agent.ts` |
+| Bonus | Replies in Hindi and Tamil script | Choose Hindi or Tamil | `src/replies.ts` |
+| Bonus | Voice call to customers who do not reply | In the web page (Chrome and a microphone), not over the phone network | `public/chat.js` |
+| Hooks | `/api/eval/...` | [Test hooks](#test-hooks); on for the live link | `src/server.ts` |
+
 ## Try it
 
 **Live:** https://ndr-rescue-oapc.onrender.com (free hosting: if nobody has visited for 15 minutes, the first page takes about a minute)
@@ -21,7 +38,7 @@ Built for India AI Open, Round 2, Forward Deployed Engineer.
 1. Open `/` for the 3D street. It is a real one: Sector 17C Road, Gurugram, with 2,037 building outlines, the roads, parks and water from OpenStreetMap. Building heights are estimated, and the hub, the desk and the delivery are staged. Drag to look around, scroll to move closer, and use the route bar or arrow keys to visit the hub, the van, the doorstep, the customer and the desk. **Two stories** shows one failed visit as the courier recorded it and as the customer tells it. **Pattern** shows a stretch where neighbours agree that nobody came; its answers are made up.
    Then pick a failure reason and a language, press **Fail a delivery**, and chat as the customer. This creates a real NDR in the TMS sandbox. If you say that nobody came, the street shows both accounts. When the TMS accepts a slot, the street plays that visit at the booked time of day. A browser without WebGL gets the same form and opens the plain chat.
    Once the slot is booked, the chat shows a **door word**. Reply "he does not know the word" to see what happens when a stranger is at the door.
-2. Open `/ops` to work the desk. **Test login:**
+2. Open `/ops` to work the desk. **Test login** (or press **Fill in the test login** there):
    - Email: `ops@dellivery.test` ("dellivery" has two l's)
    - Password: `rescue-demo-2026`
 3. Press **Simulate customers** to play eight scripted customers against sandbox shipments. They are labelled "Simulated".
@@ -45,7 +62,7 @@ With no `TMS_API_KEY`, the app creates a sandbox key on first start and remember
 ```sh
 npm test                                   # failures, safety, HTTP, held-out conversations
 npm run eval:public                        # held-out conversations and dispute labels
-npm run eval:messy                         # messy real-world messages (add messy2 to messy10 for the other sets)
+npm run eval:messy                         # messy real-world messages (add messy2 to messy13 for the other sets)
 npm run eval                               # the 300 pilot conversations, against a bad mock TMS (see below)
 npm run experiments                        # the paper's experiments; takes several minutes
 npm run load                               # 500 customers, 50 new ones a second
@@ -75,7 +92,7 @@ A reply is returned after any TMS write has finished. After STOP, `messages` is 
 |---|---|
 | 300 pilot conversations, final TMS state | 300 / 300 |
 | Held-out conversations, written separately | 108 / 108 after fixes; 102 / 108 on first run |
-| 533 messy real-world chats: suspicion, anger, "leave it with the guard", "I didn't say yes", other languages | 533 / 533 after fixes, 0 wrong TMS writes. First runs on unseen messages were lower (see below) |
+| 670 messy real-world chats: suspicion, anger, "leave it with the guard", "I didn't say yes", other languages | 670 / 670 after fixes, 0 wrong TMS writes. First runs on unseen messages were lower (see below) |
 | Double bookings with up to 50% of replies lost | 0 of 6,000; without the idempotency key, 19% at 20% lost |
 | Wrong bookings when 10% to 50% of words have a typo | 0.5% to 0.6%, with a customer who says yes to everything |
 | Customer disputes of the courier's reason, 94 labelled messages | 94 / 94 after fixes; 90 / 94 on first run |
@@ -86,7 +103,7 @@ A reply is returned after any TMS write has finished. After STOP, `messages` is 
 
 The rules were tuned on the 300 pilot conversations, so that score shows coverage, not generalisation. The first-run scores are the fairer guide to new phrasing.
 
-The messy messages came in ten sets, each written before the rules were changed for it, and all by the same author as the rules. Real customers will differ, so expect the first-run scores, not the final ones:
+The messy messages came in thirteen sets, each written before the rules were changed for it, and all by the same author as the rules. Real customers will differ, so expect the first-run scores, not the final ones:
 
 | Unseen when scored | Agent before this work | Agent on first run | Wrong TMS writes, before → first run → after fixes |
 |---|---|---|---|
@@ -99,8 +116,11 @@ The messy messages came in ten sets, each written before the rules were changed 
 | Set 8 (80) | not run | 75 | not run → 3 → 0 |
 | Set 9 (60) | not run | 54 | not run → 0 → 0 |
 | Set 10 (40), written after sitting in the customer's chair | not run | 31 | not run → 1 → 0 |
+| Set 11 (60), written as a judge would test | not run | 57 | not run → 2 → 0 |
+| Set 12 (44), harder: corrected addresses, other places | not run | 36 | not run → 6 → 0 |
+| Set 13 (33), after fixing what set 12 found | not run | 31 | not run → 0 → 0 |
 
-Sets 4 to 6 showed the costliest kind of mistake: "I didn't say yes", "why should I confirm?" and "I will confirm later" were each taken as a yes. A booking now needs a clear yes with no doubt, condition or question beside it. The four misses in set 7 were wrong labels, not wrong replies, and the labels were corrected: one asked for a day outside the booking window, and three added a request, which the agent rightly reads back first. One label in set 9 was corrected for the same reason. Set 10 also checks what the reply says and who acts next, on subjects the agent had just been improved for, so its first run is less independent than the others. Across sets 4 to 10, a new message was handled fully right 311 times out of 346 (90%) on the first run.
+Sets 4 to 6 showed the costliest kind of mistake: "I didn't say yes", "why should I confirm?" and "I will confirm later" were each taken as a yes. A booking now needs a clear yes with no doubt, condition or question beside it. The four misses in set 7 were wrong labels, not wrong replies, and the labels were corrected: one asked for a day outside the booking window, and three added a request, which the agent rightly reads back first. One label in set 9 was corrected for the same reason. Set 10 also checks what the reply says and who acts next, on subjects the agent had just been improved for, so its first run is less independent than the others. Sets 11 and 12 showed that words around an address ("it should be…", "we have moved to…") were saved inside it, and that "deliver it to my office" booked the old address. Three of their labels were corrected too: how one landmark is worded, one house number, and one "opposite". Across sets 4 to 13, a new conversation was handled fully right 435 times out of 483 (90%) on the first run.
 
 Two labels in set 3 were corrected after its first run: the language of one message, and the landmark wording of one address. A miss usually means the agent asks again. After any misunderstanding the chat offers a "Talk to a person" button, and after three it hands over by itself.
 
@@ -108,16 +128,10 @@ Cost counts every outbound message at ₹0.145, a rate published by a WhatsApp r
 
 ## Feature status
 
+M1 to M6, G1 and G2 are done and work on the live link, and so are the three bonuses, with the limit on voice noted in the first table. Everything else:
+
 | | Feature | Status |
 |---|---|---|
-| M1 | Discovery note | Done |
-| M2 | TMS client: retries, backoff, rate limit, pagination, idempotency | Done |
-| M3 | Conversation agent, read-back, one reminder, polite close | Done |
-| M4 | Write-back and timeline | Done |
-| M5 | Ops console: filters, takeover, metrics | Done |
-| M6 | Masking, no promises, STOP | Done |
-| G1 | Eval harness and cost per rescue | Done |
-| G2 | Brand settings in `config/brands.json`: tone, allowed actions, languages | Done |
 | Beyond the brief | Customer's side of the failed visit: disputes, one question after the rescue, areas to check | Done; error rates are assumed until a pilot measures them |
 | Beyond the brief | **Door word:** the courier says a word to the customer before asking for money | Done; needs couriers to read the TMS note |
 | Beyond the brief | **Change ready:** the customer says "500 note", and the courier's note says how much change to bring | Done; needs couriers to read the TMS note |
@@ -129,8 +143,6 @@ Cost counts every outbound message at ₹0.145, a rate published by a WhatsApp r
 | Beyond the brief | Guided tour on the street, the desk and the world map | Done, in English |
 | Beyond the brief | World map at `/earth`: buildings anywhere they are mapped, road routes from any start to a door, turn by turn, and a drive to it | Done; needs the open services listed below |
 | Beyond the brief | Map of failed deliveries on real streets and 3D buildings | Done; needs openfreemap.org, and the lists work without it |
-| Bonus | Pincode serviceability check; replies in Hindi and Tamil script | Done |
-| Bonus | Voice call to customers who do not reply | In the web page (Chrome and a microphone), not over the phone network |
 | Optional | Model reader for messages the rules miss | Built and tested with a stub; needs `ANTHROPIC_API_KEY` |
 
 Known limits: one server instance; many sandbox pincodes do not exist on the open map, so the desk shows those at their city's centre and says how many; quiet hours exist but are off until Dellivery picks them (`QUIET_HOURS`); customer data is never deleted automatically; hand-written rules miss new phrasings, which is what the optional model reader is for; it has only been tested with a stub.
@@ -152,5 +164,15 @@ A customer's address is never sent to any of these services. When customers open
 
 | Tool | Used for |
 |---|---|
-| Claude Code (Claude Opus 5.6) | Probing the sandbox, writing the code, tests, eval harness and interface, and drafting these documents, from the brief and my direction |
-| Claude API (optional at runtime) | Labelling messages the rules do not understand. Off unless a key is set |
+| Claude Code (Claude Opus 5.6) | Probing the sandbox, writing nearly all of the code, tests, eval harness and interface, testing as each kind of user, and drafting these documents, from the brief and my direction |
+| Claude API (optional at runtime) | Labelling messages the rules do not understand. Off unless a key is set, and off on the live link |
+
+**Where AI was not trusted.** No model writes to a customer or to the TMS. Replies are fixed texts, addresses are read by local rules, and a booking needs the customer's yes to a summary.
+
+**How its work was checked, and what that caught:**
+
+- New conversations were written before the rules were changed for them, and first-run scores were kept. They caught "I didn't say yes" being taken as a yes.
+- The mock TMS loses replies to writes that succeeded. Removing the idempotency key there double-books 19%.
+- Playing customer, desk, courier and judge found what tests had missed: a second failed visit was ignored, and the courier's note repeated the customer's complaint about the courier.
+- A cleverer learning method (Thompson sampling) was measured, did worse than the simple one, and was dropped.
+- Not checked: Hindi and Tamil wording by a native speaker, and the live model.
