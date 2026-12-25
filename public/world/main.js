@@ -134,7 +134,7 @@ f.addEventListener('submit', async (e) => {
     const [r] = await Promise.all([fetch('/api/demo', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ reason: f.reason.value, language: f.language.value }) }), new Promise((ok) => setTimeout(ok, world && !still ? 3800 : 0))]);
     const d = await r.json(); if (!r.ok) throw new Error(d.error);
     if (!world) { location.href = d.url; return; }
-    live = { key: '' }; $('chat').src = d.url; $('chat').hidden = false; f.hidden = true; $('again').hidden = false; $('panel').classList.add('chatting');
+    live = { key: '' }; $('chat').src = d.url; $('chat').hidden = false; f.hidden = true; $('again').hidden = false; $('panel').classList.add('chatting');  document.querySelector('.tour-offer')?.remove();
     go('customer', { act: 'wait' });
   } catch (x) { err.textContent = x.message || 'Could not reach the server.'; }
   button.disabled = false; button.textContent = 'Fail a delivery';

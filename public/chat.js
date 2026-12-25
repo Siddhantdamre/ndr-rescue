@@ -35,13 +35,19 @@ function draw(extra) {
   if (log.lastElementChild && state.messages.length > seen && seen) log.lastElementChild.classList.add('new'); seen = state.messages.length;
   if (extra) { const t = el('div', 'm typing'); t.setAttribute('aria-label', 'typing'); t.append(el('i'), el('i'), el('i')); log.append(el('div', 'm me new', extra), t); }
   if (state.optedOut) log.append(el('div', 'note', OUT[state.lang]));
-  log.scrollTop = log.scrollHeight;
+  settle();
+}
+/** Newest message in view. One longer than the window is shown from its first line, not its last. */
+function settle() {
+  const log = $('log'), last = log.lastElementChild; log.scrollTop = log.scrollHeight;
+  if (['resolved', 'closed'].includes(state.status)) return; // the ticket shows the booking; the open question is at the end
+  if (last?.matches('.m:not(.me):not(.typing)') && last.offsetHeight > log.clientHeight) log.scrollTop = last.offsetTop - log.offsetTop - 8;
 }
 /** One-tap replies for the open question. The server decides which ones make sense and reads a tap like typed text. */
 function drawQuick() {
   const list = sending || !state.choices ? [] : state.choices, key = JSON.stringify([state.messages.length, list]); if ($('quick').dataset.key === key) return; $('quick').dataset.key = key;
   $('quick').replaceChildren(...list.map((x, i) => { const b = el('button', i === 0 && state.status === 'confirming' ? 'yes' : '', x.label); b.type = 'button'; b.lang = state.lang === 'hinglish' ? 'hi-Latn' : state.lang; b.onclick = () => { if (!sending) send(x.text); }; return b; })); $('quick').hidden = !list.length;
-  $('log').scrollTop = $('log').scrollHeight;
+  settle();
 }
 function drawOrder() {
   const o = state.order, box = $('order'), key = JSON.stringify([o, state.booking, state.doorWord, state.change, state.notes, state.lang]); if (box.dataset.key === key) return; box.dataset.key = key; box.hidden = false;
