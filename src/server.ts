@@ -40,7 +40,7 @@ function throttle(max: number, seconds: number, who: (req: Request) => string = 
   };
 }
 
-export function createApp(svc: Service) {
+export function createApp(svc: Service, holdMs = 25_000) {
   const app = express();
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
@@ -59,6 +59,12 @@ export function createApp(svc: Service) {
   const texts = (ms: Message[]) => ({ messages: ms.map((m) => ({ text: m.text })) });
 
   // A database outage keeps this green: a restart would lose the changes still waiting in memory. `unsaved` shows it instead.
+  // Just woken: pages open at once, and anything that needs the saved data waits for it instead of failing.
+  app.use(['/api', '/healthz'], async (_req, res, next) => {
+    if (svc.loaded || !svc.begun) return next();
+    let timer: NodeJS.Timeout | undefined; await Promise.race([svc.init(), new Promise((r) => { timer = setTimeout(r, holdMs); })]); clearTimeout(timer);
+    if (svc.loaded) return next(); res.set('retry-after', '5').status(503).json({ ok: false, error: 'We are starting up. Please try again in a few seconds.' });
+  });
   app.get('/healthz', (_req, res) => { const ok = !svc.store.superseded; res.status(ok ? 200 : 503).json({ ok, store: svc.store.durable, unsaved: svc.store.unsaved, databaseFailingSince: svc.store.failingSince, evalHooks: config.evalHooks, model: config.anthropicKey ? config.llmModel : null, lastPollAt: svc.sync.lastPollAt, lastError: svc.sync.lastError }); });
 
   // During a deploy the old server hands over to the new one and must not answer from old data.
@@ -294,7 +300,7 @@ export function createApp(svc: Service) {
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   if (process.env.NODE_ENV === 'production' && !process.env.APP_SECRET) { console.error('APP_SECRET must be set in production'); process.exit(1); }
   const svc = new Service();
-  await svc.init();
+  void svc.init();
   const server = createApp(svc).listen(config.port, () => log('server.ready', { port: config.port, evalHooks: config.evalHooks, store: svc.store.durable }));
   let stopping = false;
   // Let running requests finish, save what is left, then leave. The host allows 30 seconds.

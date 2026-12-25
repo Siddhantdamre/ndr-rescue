@@ -20,6 +20,11 @@ export function tour({ steps, button, offer }) {
       if (a.l - gap - c.width > 8) { x = a.l - gap - c.width; y = mid((a.t + a.b - c.height) / 2, c.height, h); } else if (a.r + gap + c.width < w - 8) { x = a.r + gap; y = mid((a.t + a.b - c.height) / 2, c.height, h); }
       else { x = mid((a.l + a.r - c.width) / 2, c.width, w); y = a.b + gap + c.height < h - 8 ? a.b + gap : a.t - gap - c.height > 8 ? a.t - gap - c.height : (a.t + a.b) / 2 > h / 2 ? 10 : h - c.height - 10; }
     }
+    // A longer step makes the card taller at once, but it glides. Start the glide from where the whole card, buttons included, fits.
+    if (c.width && (c.bottom > h - 8 || c.right > w - 8 || c.top < 8 || c.left < 8)) {
+      const glide = card.style.transition, fit = (at, size, max) => Math.max(10, Math.min(at, max - size - 10)); card.style.transition = 'none';
+      card.style.transform = `translate(${Math.round(fit(c.left, c.width, w))}px,${Math.round(fit(c.top, c.height, h))}px)`; void card.offsetWidth; card.style.transition = glide;
+    }
     card.style.transform = `translate(${Math.round(x)}px,${Math.round(y)}px)`;
   }
   function stop() { clearInterval(timer); i = -1; ring.hidden = card.hidden = true; keep({ on: false }); button?.focus({ preventScroll: true }); }

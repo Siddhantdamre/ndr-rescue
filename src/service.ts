@@ -121,9 +121,19 @@ export class Service {
   }
 
   // ---------------------------------------------------------------- background work
-  async init() {
+  /** False until the saved data is in memory. */
+  loaded = false;
+  get begun() { return !!this.loading; }
+  private loading: Promise<void> | null = null;
+  /** The database may be asleep, or restarting, when we start. Crashing would show every visitor an error, so we keep asking. */
+  init(): Promise<void> { return (this.loading ??= this.load()); }
+  private async load() {
     this.store.onSuperseded = () => this.halt();
-    await this.store.init();
+    for (let tries = 0; !this.halted; tries++) {
+      try { await this.store.init(); break; } catch (e) { log('db.not_ready', { message: (e as Error).message, tries: tries + 1 }); await new Promise((r) => setTimeout(r, Math.min(5000, 250 * 2 ** tries))); }
+    }
+    if (this.halted) return;
+    this.loaded = true;
     if (!config.worker) return;
     void this.boot();
   }

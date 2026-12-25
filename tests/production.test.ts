@@ -2,12 +2,13 @@
 import assert from 'node:assert/strict';
 import type { AddressInfo } from 'node:net';
 import { test } from 'node:test';
+import { config } from '../src/config.ts';
 import { inHours } from '../src/dates.ts';
 import { createApp } from '../src/server.ts';
 import { Service } from '../src/service.ts';
 import { Store, StoreError, Superseded, type Backend } from '../src/store.ts';
 import { MockTms } from './mock-tms.ts';
-console.log = () => {};
+console.log = () => {}; config.worker = false; // no background polling of the real sandbox
 const url = process.env.TEST_DATABASE_URL, meta = (value: string) => ({ id: 'x', value });
 const backend = (put: Backend['put']): Backend => ({ load: async () => [], put, close: async () => {} });
 
@@ -50,4 +51,23 @@ test('Postgres: data survives a restart, and the newest server owns it', { skip:
   await new Promise((r) => setTimeout(r, 25)); const last = await make(); await Promise.all(racing);
   const missing = told.filter((id) => !last.store.get('meta', id)); assert.deepEqual(missing, []); assert.ok(told.length < 200 && again.store.superseded);
   await again.stop(); await last.stop(); await tms.stop();
+});
+
+test('a database that is still asleep when the server starts makes visitors wait, not fail', async () => {
+  const store = new Store({}), real = store.init.bind(store); let tries = 0; store.init = async () => { if (++tries < 4) throw new Error('connect ECONNREFUSED'); await real(); };
+  const tms = await new MockTms().start(), svc = new Service({ store, tms: { base: tms.base, limit: 1e9 }, llm: null }), server = createApp(svc).listen(0); void svc.init();
+  const base = `http://localhost:${(server.address() as { port: number }).port}`;
+  try {
+    assert.equal((await fetch(base + '/')).status, 200); assert.equal(svc.loaded, false); // the page does not wait
+    const h = await fetch(base + '/healthz'); assert.equal(h.status, 200); assert.equal((await h.json()).ok, true); assert.equal(tries, 4);
+  } finally { server.closeAllConnections(); server.close(); await svc.stop(); await tms.stop(); }
+});
+test('a database that stays down gives an honest "try again", and the server recovers by itself', async () => {
+  const store = new Store({}), real = store.init.bind(store); let down = true; store.init = async () => { if (down) throw new Error('down'); await real(); };
+  const tms = await new MockTms().start(), svc = new Service({ store, tms: { base: tms.base, limit: 1e9 }, llm: null }), server = createApp(svc, 100).listen(0); void svc.init();
+  const base = `http://localhost:${(server.address() as { port: number }).port}`;
+  try {
+    const no = await fetch(base + '/healthz'); assert.equal(no.status, 503); assert.equal(no.headers.get('retry-after'), '5');
+    down = false; await svc.init(); assert.equal((await fetch(base + '/healthz')).status, 200);
+  } finally { server.closeAllConnections(); server.close(); await svc.stop(); await tms.stop(); }
 });

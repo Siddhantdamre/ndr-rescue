@@ -18,6 +18,7 @@ jobs:
               if (h.store !== "postgres") console.log("::warning::not on Postgres: conversations are lost when the server restarts");
               const wrong = [!h.ok && "not ok", !h.evalHooks && "test hooks are off", h.databaseFailingSince && "database failing since " + h.databaseFailingSince, !(quiet < 20) && "no recent TMS poll"].filter(Boolean);
               if (wrong.length) { console.log("Problem: " + wrong.join("; ")); process.exit(1); }'; then exit 0; fi
+            echo "::warning::try $try: HTTP $(curl -s -o /dev/null --max-time 90 -w '%{http_code} after %{time_total}s, %header{x-render-routing} %header{retry-after}' "$LIVE_URL/healthz")"
             sleep 45
           done
           echo "::error::the live site is down or unhealthy; see the log above"; exit 1
