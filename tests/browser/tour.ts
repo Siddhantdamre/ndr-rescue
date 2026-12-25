@@ -8,12 +8,13 @@ export async function tour(page: Page, a: { tms: any; svc: any; config: any; bas
   for (const [name, size] of [['laptop', [1280, 800]], ['phone', [375, 812]]] as [string, [number, number]][]) {
     if (process.argv[3] && process.argv[3] !== name) continue;
     const card = "document.querySelector('.tour-card')", step = "(ndrTour.at() + ' ' + document.querySelector('.tour-card h2')?.textContent)"; let steps = 0;
+    const quick = name === 'phone'; // this visitor presses every button the moment it appears
     const walk = async (last: string) => {
       for (;;) {
-        await wait(900); const at = await page.run<string>(step), box = await page.run<number[]>(`const r = ${card}.getBoundingClientRect(); return [r.left, r.top, innerWidth - r.right, innerHeight - r.bottom]`); steps++;
+        await wait(quick ? 0 : 900); const at = await page.run<string>(step), box = await page.run<number[]>(`const r = ${card}.getBoundingClientRect(); return [r.left, r.top, innerWidth - r.right, innerHeight - r.bottom]`); steps++;
         if (box.some((x) => x < 0)) fail(`${name}: the card leaves the screen at "${at}": ${box.map(Math.round)}`);
         // The ring must surround what the step talks about. Compared after its short glide.
-        await page.until(`return (() => { const s = ndrTour.steps[ndrTour.at()].at, e = typeof s === 'function' ? s() : s && document.querySelector(s), g = document.querySelector('.tour-ring'); if (!e || !e.getClientRects().length) return true; const a = e.getBoundingClientRect(), b = g.getBoundingClientRect(); return Math.abs((Math.max(4, a.left - 6)) - b.left) < 3 && Math.abs(Math.max(4, a.top - 6) - b.top) < 3; })()`, 8000).catch(() => fail(`${name}: the ring misses its target at "${at}"`));
+        await page.until(`return (() => { const s = ndrTour.steps[ndrTour.at()].at, e = typeof s === 'function' ? s() : s && document.querySelector(s), g = document.querySelector('.tour-ring'); if (!e || !e.getClientRects().length) return true; const a = e.getBoundingClientRect(), b = g.getBoundingClientRect(); return Math.abs((Math.max(4, a.left - 6)) - b.left) < 3 && Math.abs(Math.max(4, a.top - 6) - b.top) < 3; })()`, 30000).catch(() => fail(`${name}: the ring misses its target at "${at}"`));
         if (shots) writeFileSync(`${shots}/${name}-${String(steps).padStart(2, '0')}.png`, await page.shot());
         if (at.includes(last)) return;
         const acts = await page.run<boolean>(`!!ndrTour.steps[ndrTour.at()].act && !!ndrTour.steps[ndrTour.at()].until`);

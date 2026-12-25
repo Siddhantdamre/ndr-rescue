@@ -9,7 +9,10 @@ const $ = (id) => document.getElementById(id), seen = (e) => !!e && !e.closest('
 export function tour({ steps, button, offer }) {
   let i = -1, timer = 0, busy = false; const ring = el('div', 'tour-ring'), card = el('section', 'tour-card'); card.setAttribute('role', 'dialog'); card.setAttribute('aria-label', 'Guided tour'); ring.hidden = card.hidden = true; document.body.append(ring, card);
   const target = () => { const at = steps[i]?.at, e = typeof at === 'function' ? at() : at && document.querySelector(at); return seen(e) ? e : null; };
+  /** On a computer that draws slowly a glide would lag behind, so there the ring and the card jump. */
+  const pace = () => { const asked = performance.now(); requestAnimationFrame(() => { ring.style.transition = card.style.transition = performance.now() - asked > 250 ? 'none' : ''; }); };
   function place() {
+    pace();
     const e = target(), w = innerWidth, h = innerHeight, c = card.getBoundingClientRect(), gap = 16; ring.hidden = !e; let x = (w - c.width) / 2, y = h - c.height - 24;
     if (e) {
       const r = e.getBoundingClientRect(), a = { l: Math.max(4, r.left - 6), t: Math.max(4, r.top - 6), r: Math.min(w - 4, r.right + 6), b: Math.min(h - 4, r.bottom + 6) }, mid = (lo, size, max) => Math.max(12, Math.min(max - size - 12, lo));
@@ -43,7 +46,7 @@ const saturday = new Date(Date.now() + 5.5 * 3_600_000).getUTCDay() === 6;
 const WORDS = { en: [saturday ? 'Monday evening' : 'tomorrow evening', 'yes'], hinglish: [saturday ? 'somvaar shaam' : 'kal shaam', 'haan'], hi: [saturday ? 'सोमवार शाम' : 'कल शाम', 'हाँ'], ta: [saturday ? 'திங்கட்கிழமை மாலை' : 'நாளை மாலை', 'ஆம்'] };
 export function street(go) {
   let status = ''; addEventListener('message', (e) => { if (e.origin === location.origin && e.data?.ndr && e.source === $('chat').contentWindow) status = e.data.ndr.status; });
-  const frame = () => $('chat').contentWindow, say = async (n) => { if (typeof frame()?.send !== 'function') throw new Error('The chat is still opening. Try again in a moment.'); await frame().send((WORDS[$('language').value] ?? WORDS.en)[n]); }, live = () => !$('chat').hidden, awb = () => $('chat').contentDocument?.querySelector('#order .what small')?.textContent;
+  const frame = () => $('chat').contentWindow, open = () => typeof frame()?.send === 'function' && !!$('chat').contentDocument.querySelector('.m'), say = async (n) => { for (let t = 0; t < 80 && !open(); t++) await new Promise((r) => setTimeout(r, 250)); if (!open()) throw new Error('The chat is still opening. Try again in a moment.'); await frame().send((WORDS[$('language').value] ?? WORDS.en)[n]); }, live = () => !$('chat').hidden, awb = () => $('chat').contentDocument?.querySelector('#order .what small')?.textContent;
   return tour({ button: $('tour'), offer: 'Follow one parcel from failed to booked. It takes about two minutes.', steps: [
     { at: '#caption', title: 'One parcel, start to finish', text: 'When a cash-on-delivery parcel fails, it usually goes back to the seller. You will fail one, save it as the customer, and see it at the desk.', enter: () => { if (!live()) go('town'); } },
     { at: '#panel', title: 'Make a delivery fail', text: 'This creates a real record in the practice courier system (TMS). Press “Fail a delivery”.', enter: () => { if (live()) return; status = ''; $('reason').value = 'CUSTOMER_NOT_REACHABLE'; go('door'); }, act: ['Do it for me', async () => { if (!live()) { $('start').requestSubmit(); for (let t = 0; t < 120 && !live() && !$('err').textContent; t++) await new Promise((r) => setTimeout(r, 250)); if ($('err').textContent) throw new Error($('err').textContent); } }], until: live },
