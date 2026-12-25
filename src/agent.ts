@@ -1,10 +1,12 @@
 import { randomBytes } from 'node:crypto';
 import { choices } from './choices.ts';
+import { arrival, newNumber, type Arrival } from './arrival.ts';
+import { courierNote } from './couriernote.ts';
 import { cash, changeFor, mayNeedChange, tender, withoutMoney } from './change.ts';
 import { brandConfig } from './config.ts';
 import { bookableSlots, checkDate, earliest, istDate, showBooking } from './dates.ts';
 import { answerTo, courierNotes, MAX_NOTES, noteLines, pinFits, pinLink, takeNotes, takePin, whichQuestion } from './doorstep.ts';
-import { aboutWord, doorWord, showWord } from './doorword.ts';
+import { aboutWord, doorWord, showWord, spokenWord } from './doorword.ts';
 import { assist, type LlmClient } from './llm.ts';
 import { cityFor, read, type Reading } from './nlu.ts';
 import { addEvent, type Outbox, type WriteResult } from './outbox.ts';
@@ -146,12 +148,16 @@ export class Agent {
 
     if (r.optOut) return this.optOut(c, s);
     const missed = !!s.applied.booking && !!checkDate(s.applied.booking.date, s.applied.booking.slot, now); // the booked slot is over, so "nobody came" needs a new one
-    const door = s.applied.booking && !c.pending && !r.date && !r.address && doorWord(s) ? aboutWord(text) : null;
+    const door = s.applied.booking && !c.pending && !r.date && !r.address && doorWord(s) ? spokenWord(text, doorWord(s)!) ?? aboutWord(text) : null;
     if (door === 'lost') return [this.doorLine(c, s)];
+    if (door === 'right') { addEvent(this.d.store, s, 'DOOR_WORD_HEARD', 'Customer heard the right door word', 'customer'); return [say('door_right', l)]; }
     if (door === 'failed') {
       c.atDoor = true; addEvent(this.d.store, s, 'DOOR_WORD_FAILED', 'Customer says the visitor did not know the door word', 'customer');
       return [say('door_failed', l), ...this.handoff(c, s, 'At the door now: the visitor did not know the door word')];
     }
+    if (newNumber(text) && !c.pending && !r.date) return this.handoff(c, s, 'Gave another phone number. The TMS cannot take it, so tell the hub');
+    const seen = s.applied.booking && !c.pending && !r.date ? arrival(text) : null, atGate = seen && this.arrived(c, s, seen, now);
+    if (atGate) return atGate;
     if (c.visit?.asked && c.visit.answer === null && !c.pending && ['resolved', 'closed'].includes(c.status)) {
       const answer = visitAnswer(text, c.messages.at(-2)?.from === 'agent' && (['en', 'hinglish', 'hi', 'ta'] as Lang[]).some((x) => c.messages.at(-2)!.text.includes(say('ask_visit', x))));
       if (answer) {
@@ -411,9 +417,9 @@ export class Agent {
     if (p.address) { const { line1, landmark, city, pincode } = p.address; steps.push({ run: () => write('address', { line1, landmark: landmark ?? '', city, pincode }), outcome: 'address_update', done: () => say('done_address', l), retry: { address: p.address } }); }
     if (p.prepaid) steps.push({ run: () => write('payment-mode', { mode: 'prepaid' }), outcome: 'prepaid', done: () => say('done_prepaid', l, { ...v, link: s.applied.prepaid ?? '' }), retry: {} });
     const word = p.booking ? doorWord(s, p.booking) : null, back = p.prepaid ? null : changeFor(s, c);
-    if (p.booking) steps.push({ run: () => write('reattempt', { ...p.booking!, note: (actor === 'ops' ? 'NDR desk' : 'Customer confirmed on chat') + (c.account?.verdict === 'disputes' ? `. Customer disputes the last attempt: ${c.account.claims.join(', ').replaceAll('_', ' ')}` : '') + (c.request ? `. Request: ${COURIER_NOTE[c.request]}` : '') + (c.notes?.length ? `. Customer asks: ${courierNotes(c).join('; ')}` : '') + (c.pin ? `. Door pin: ${pinLink(c.pin)} (Plus Code ${c.pin.code})` : '') + (back ? `. Bring Rs ${back.back} change: customer pays Rs ${s.codAmount} with Rs ${back.pay}` : '') + (word ? `. Say this door word to the customer first: ${word.say.en.toUpperCase()}` : '') }), outcome: 'reattempt', done: () => [say('done_booking', l, { when: showBooking(p.booking!, l) }), back ? say('change_done', l, { pay: String(back.pay), back: String(back.back) }) : '', this.doorLine(c, s)].filter(Boolean).join('\n\n'), retry: { booking: p.booking } });
+    if (p.booking) steps.push({ run: () => write('reattempt', { ...p.booking!, note: courierNote(c, s, { actor, word, back, cash: !p.prepaid && cash(s, c) }) }), outcome: 'reattempt', done: () => [say('done_booking', l, { when: showBooking(p.booking!, l) }), back ? say('change_done', l, { pay: String(back.pay), back: String(back.back) }) : '', this.doorLine(c, s)].filter(Boolean).join('\n\n'), retry: { booking: p.booking } });
 
-    const hadBooking = !!s.applied.booking;
+    const hadBooking = !!s.applied.booking, sent = hadBooking && !p.booking ? this.sentNote(s) : '';
     let delayed = false;
     for (const step of steps) {
       const res = await step.run();
@@ -431,6 +437,9 @@ export class Agent {
       } else if (res.code === 'BAD_DATE' || res.code === 'BAD_SLOT') { c.status = 'active'; return [...out, askWhen(this.now(), l)]; }
       else return [...out, ...this.handoff(c, s, `TMS rejected the update: ${res.code}`)];
     }
+    if (p.booking) c.hub = undefined;
+    const stale = [p.address && /Door pin/.test(sent) && 'ignore the map pin, the address has changed', p.prepaid && /Bring Rs/.test(sent) && 'no change needed, the customer is paying online'].filter(Boolean);
+    if (stale.length) { c.hub = `Call the hub, the courier\u2019s note is out of date: ${stale.join('; ')}`; if (p.address) c.pin = undefined; }
     if (delayed) { c.status = 'syncing'; return [...out, say('saving', l)]; }
     if (p.rto) { c.status = 'closed'; return [...out, ...this.askVisit(c, actor)]; }
     if (s.applied.booking) { c.status = 'resolved'; return [...out, ...this.askVisit(c, actor)]; }
@@ -438,6 +447,9 @@ export class Agent {
     if (draftSlot.date || draftSlot.slot) c.draft = draftSlot;
     return [...out, askWhen(this.now(), l, draftSlot.date, draftSlot.slot)];
   }
+
+  /** The note the TMS holds for the courier. */
+  sentNote(s: Shipment): string { return String(this.d.store.all('outbox').filter((o) => o.shipmentKey === s.key && o.action === 'reattempt' && o.state === 'done').sort((a, b) => a.createdAt.localeCompare(b.createdAt)).at(-1)?.payload.note ?? ''); }
 
   /** The yes came after the slot they agreed to had passed. Keep the rest of the plan and ask only for a new time. */
   private slotOver(c: Conversation, p: Pending): string | null {
@@ -485,6 +497,22 @@ export class Agent {
     else { const a = r.question === 'where' && (s.applied.booking || s.applied.rto) ? null : this.answer(r, s, l); if (a) out.push(a); }
     const simple = ['Customer asked for a person', 'Could not understand the customer', 'Customer stays off topic'].includes(c.handoffReason!) && !s.applied.booking && !s.applied.rto;
     return [...out, say('held', l) + (simple ? ' ' + say('held_day', l) : '')];
+  }
+
+  /** The visit is happening now, or has just gone wrong. "It is already saved" would help nobody. */
+  private arrived(c: Conversation, s: Shipment, seen: Arrival, now: Date): string[] | null {
+    const l = c.lang;
+    if (seen === 'outside') return doorWord(s) ? [this.doorLine(c, s)] : null;
+    if (seen === 'left') {
+      if (c.visit?.asked && c.visit.answer === null) return null; // they are answering our question about the earlier visit
+      addEvent(this.d.store, s, 'COURIER_LEFT', 'Customer says the courier left without delivering', 'customer'); c.status = 'active';
+      return [say('sorry_trouble', l), askWhen(now, l)];
+    }
+    if (seen === 'received') { addEvent(this.d.store, s, 'CUSTOMER_RECEIVED', 'Customer says the parcel has arrived', 'customer'); c.status = 'resolved'; return [say('received', l)]; }
+    if (seen === 'gate') return this.handoff(c, s, 'After booking, gives a gate code for the courier. Tell the hub');
+    if (seen === 'lost') return [say('courier_lost', l), ...this.handoff(c, s, 'The courier cannot find the house. Guide them now')];
+    if (seen === 'missing') { c.complaint = true; return [say('sorry_missing', l), ...this.handoff(c, s, 'Marked delivered, but the customer does not have it')]; }
+    c.atDoor = true; return [say('pay_personal', l), ...this.handoff(c, s, 'At the door now: asked to pay a personal account')];
   }
 
   handoff(c: Conversation, s: Shipment, reason: string): string[] {
@@ -567,7 +595,7 @@ export class Agent {
     return this.exclusive(c.id, async () => {
       if (c.status !== 'human') return;
       const s = this.shipmentOf(c);
-      c.status = s.applied.rto ? 'closed' : s.applied.booking ? 'resolved' : s.applied.address || s.applied.prepaid ? 'awaiting_slot' : 'active'; c.takenBy = null; c.handoffReason = null; c.atDoor = false;
+      c.status = s.applied.rto ? 'closed' : s.applied.booking ? 'resolved' : s.applied.address || s.applied.prepaid ? 'awaiting_slot' : 'active'; c.takenBy = null; c.handoffReason = null; c.atDoor = false; c.hub = undefined;
       addEvent(this.d.store, s, 'RETURNED_TO_AGENT', '', 'ops');
       // What the customer wrote while the desk had the chat, and nobody answered, is answered now. Otherwise both sides would wait for ever.
       const open = c.messages.slice(c.messages.findLastIndex((m) => m.from !== 'customer') + 1).map((m) => m.text).join('\n');
@@ -581,7 +609,7 @@ export class Agent {
   close(c: Conversation) {
     return this.exclusive(c.id, async () => {
       if (c.status !== 'human') throw new Error('Take over the conversation first');
-      c.status = this.shipmentOf(c).applied.booking ? 'resolved' : 'closed'; c.takenBy = null; c.handoffReason = null; c.atDoor = false;
+      c.status = this.shipmentOf(c).applied.booking ? 'resolved' : 'closed'; c.takenBy = null; c.handoffReason = null; c.atDoor = false; c.hub = undefined;
       if (!c.outcome || c.outcome === 'no_reply') c.outcome = 'close_politely';
       addEvent(this.d.store, this.shipmentOf(c), 'CLOSED_BY_DESK', 'No change in the TMS', 'ops');
       this.save(c);
@@ -602,10 +630,11 @@ export class Agent {
       const s = this.shipmentOf(c);
       if (c.status !== 'human') throw new Error('Take over the conversation first');
       if (p.booking && checkDate(p.booking.date, p.booking.slot, this.now())) throw new Error('Pick a day within 3 days, not a Sunday, and a time that has not passed');
+      if (p.booking && s.applied.booking?.date === p.booking.date && s.applied.booking.slot === p.booking.slot) throw new Error('This slot is already booked, and its note cannot be changed. Call the hub, or choose another slot to send a new note.');
       const texts = await this.commit(c, s, p, 'ops');
       if (texts.length) this.post(c, 'human', texts.join('\n\n'));
       // A new address or payment still needs a day. The person who is talking keeps the chat until they book it or give it back.
-      if ((c.status as Conversation['status']) === 'awaiting_slot') c.status = 'human'; else { c.atDoor = false; c.handoffReason = null; }
+      if ((c.status as Conversation['status']) === 'awaiting_slot') c.status = 'human'; else { c.atDoor = false; c.hub = undefined; c.handoffReason = null; }
       this.save(c);
       return this.d.store.flush();
     });

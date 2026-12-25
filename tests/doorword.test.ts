@@ -16,7 +16,7 @@ test('the customer and the courier get the same word, in every language, even wh
   for (const [lang, ask, yes] of [['en', 'tomorrow evening', 'yes'], ['hinglish', 'kal shaam', 'haan'], ['hi', 'कल शाम', 'हाँ'], ['ta', 'நாளை மாலை', 'ஆம்']] as const) {
     const { s, last, writes } = await chat(lang, ask, yes), w = doorWord(s)!;
     assert.equal(writes.length, 1, lang); assert.ok(last().includes(w.say[lang]) && last().includes(w.picture), `${lang}: ${last()}`);
-    assert.ok(String(writes[0].body.note).endsWith(w.say.en.toUpperCase()), String(writes[0].body.note));
+    assert.ok(String(writes[0].body.note).startsWith(`Say this first at the door: ${w.say.en.toUpperCase()}`), String(writes[0].body.note));
   }
 });
 test('nobody gets a word before the TMS holds the booking, and a new booking gets a new word', async () => {

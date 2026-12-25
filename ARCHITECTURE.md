@@ -53,6 +53,9 @@ At the door, the stranger usually asks the customer for a code, and cash-on-deli
 
 - **One source:** `doorword.ts` derives it from a keyed hash of the shipment, date and slot. The customer gets it in the booking message and the courier in the note of the same TMS write. Nothing extra is stored, and a retry always sends the same word. A new booking gets a new one.
 - **If the word is missing:** the customer is told not to pay yet and to write to us. "He does not know the word" puts the chat at the top of the desk's queue. The parcel is not refused automatically, because an honest courier may not have read the note.
+- **Checking it:** the customer can write what the visitor said ("he says Mango 47"). The right word gets a yes; a wrong one goes to a person at once.
+- **The note itself:** `couriernote.ts` puts the word first, then change, wishes and the map pin, so a cut-off note loses the least. It never says that the customer disputed the last visit, because the same courier may read it. The desk sees that instead, next to the exact note that was sent.
+- **After the booking:** the note cannot be edited without booking twice, so a later change (paid online, new address) puts a "call the hub" line on the desk's list. `arrival.ts` reads what customers write while the courier is there: lost, asks for a personal UPI, marked delivered but not received. A delivery that fails again, with a higher attempt number in the feed, starts a new conversation.
 - **Limits:** it shows that the visitor can read the booking, not that they are honest. It depends on couriers reading the TMS note, so it needs a line in their training. A brand can turn it off with `doorWord` in `config/brands.json`.
 
 ## What customers can tell and ask

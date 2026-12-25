@@ -10,7 +10,7 @@
 ["en","CUSTOMER_NOT_REACHABLE",["tomorrow evening","why should I confirm?"],"none",{}],
 ["en","CUSTOMER_NOT_REACHABLE",["tomorrow evening","yes, and please ring the bell twice"],"reattempt 1 evening",{}],
 ["en","CUSTOMER_NOT_REACHABLE",["I am out of station till wednesday, thursday evening will do","yes"],"reattempt 3 evening",{}],
-["en","CUSTOMER_NOT_REACHABLE",["yesterday evening nobody came, tomorrow evening please","yes"],"reattempt 1 evening",{"note":"disputes"}],
+["en","CUSTOMER_NOT_REACHABLE",["yesterday evening nobody came, tomorrow evening please","yes"],"reattempt 1 evening",{"disputes":true}],
 ["en","CUSTOMER_REFUSED",["my kid refused it by mistake, please bring again tomorrow afternoon","yes"],"reattempt 1 afternoon",{}],
 ["en","CUSTOMER_REFUSED",["wrong size. return","yes"],"rto",{}],
 ["en","COD_NOT_READY",["will the delivery boy have a card machine?"],"none",{}],
@@ -31,7 +31,7 @@
 ["ta","CUSTOMER_NOT_REACHABLE",["நாளை மாலை அனுப்புங்க","இருங்க"],"none",{}],
 ["ta","CUSTOMER_NOT_REACHABLE",["நாளை மாலை அனுப்புங்க","நான் ஆம்னு சொல்லல"],"none",{}],
 ["ta","CUSTOMER_NOT_REACHABLE",["வியாழன் மாலை","சரி அனுப்புங்க"],"reattempt 3 evening",{}],
-["ta","CUSTOMER_NOT_REACHABLE",["கூரியர் வரவே இல்லை. நாளை மதியம் வாங்க","ஆமா"],"reattempt 1 afternoon",{"note":"disputes"}],
+["ta","CUSTOMER_NOT_REACHABLE",["கூரியர் வரவே இல்லை. நாளை மதியம் வாங்க","ஆமா"],"reattempt 1 afternoon",{"disputes":true}],
 ["ta","CUSTOMER_REFUSED",["தப்பா மறுத்துட்டேன், நாளை காலை கொண்டு வாங்க","ஆம்"],"reattempt 1 morning",{}],
 ["ta","COD_NOT_READY",["பணம் ரெடி, நாளை மாலை வாங்க","ஆம்"],"reattempt 1 evening",{}],
 ["ta","CUSTOMER_NOT_REACHABLE",["பக்கத்து வீட்ல குடுத்துடுங்க நாளை மாலை","ஆம்"],"reattempt 1 evening",{"note":"neighbour"}]

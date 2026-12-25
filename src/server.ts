@@ -161,13 +161,13 @@ export function createApp(svc: Service) {
     const words = (c: Conversation) => (q.view === 'urgent' ? c.messages.findLast((m) => m.from === 'customer') : c.messages.at(-1))?.text.replace(/\s+/g, ' ').slice(0, 110) ?? '';
     res.json({
       total: shown.length, views, brands: [...new Set(svc.store.all('conversation').map((c) => c.brand))].sort(),
-      rows: shown.slice(0, 200).map(({ c, s }) => ({ id: c.id, awb: s.awb, name: s.customer.name, brand: c.brand, reason: c.reason, lang: c.lang, status: c.status, outcome: c.outcome, disputed: c.account?.verdict === 'disputes', source: c.source, handoffReason: c.handoffReason, complaint: !!c.complaint, atDoor: !!c.atDoor, wrote: c.status === 'human' && c.messages.at(-1)?.from === 'customer', ...place(s), at: q.view === 'urgent' ? c.lastCustomerAt ?? last(c) : last(c), last: words(c) })),
+      rows: shown.slice(0, 200).map(({ c, s }) => ({ id: c.id, awb: s.awb, name: s.customer.name, brand: c.brand, reason: c.reason, lang: c.lang, status: c.status, outcome: c.outcome, disputed: c.account?.verdict === 'disputes', source: c.source, handoffReason: c.handoffReason ?? c.hub, complaint: !!c.complaint, atDoor: !!c.atDoor, wrote: c.status === 'human' && c.messages.at(-1)?.from === 'customer', ...place(s), at: q.view === 'urgent' ? c.lastCustomerAt ?? last(c) : last(c), last: words(c) })),
     });
   });
   ops.get('/conversations/:id', (req, res) => {
     const c = conv(req), s = svc.agent.shipmentOf(c);
     const { token, ...rest } = c;
-    res.json({ ...rest, chatUrl: `/c/${token}`, costInr: inr(c), doorWord: wordFor(c, 'en'), change: changeFor(s, c), courierNotes: courierNotes(c), pinLink: c.pin ? pinLink(c.pin) : null, near: near(s), slots: bookableSlots(new Date()), pendingWrites: svc.store.all('outbox').filter((o) => o.shipmentKey === s.key && o.state === 'pending').length,
+    res.json({ ...rest, chatUrl: `/c/${token}`, costInr: inr(c), doorWord: wordFor(c, 'en'), sentNote: s.applied.booking ? svc.agent.sentNote(s) : '', change: changeFor(s, c), courierNotes: courierNotes(c), pinLink: c.pin ? pinLink(c.pin) : null, near: near(s), slots: bookableSlots(new Date()), pendingWrites: svc.store.all('outbox').filter((o) => o.shipmentKey === s.key && o.state === 'pending').length,
       shipment: { awb: s.awb, name: s.customer.name, phone: '••••••' + s.customer.phoneLast4, item: s.item, amount: s.codAmount, paymentMode: s.paymentMode, address: s.address, remark: s.remark, attemptNo: s.attemptNo, attemptedAt: s.attemptedAt, applied: s.applied, timeline: s.timeline } });
   });
   /** What the TMS says right now, next to what we believe. The first thing to open when a reschedule is disputed. */

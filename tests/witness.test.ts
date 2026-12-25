@@ -15,11 +15,11 @@ const chat = async (reason: string, turns: string[]) => { const awb = tms.add(re
 
 test('labelled messages: disputes, admissions, both, neither', () => { const r = witness(); assert.deepEqual(r.rows.filter((x) => x.want !== x.got).map((x) => x.text), []); });
 test('every opening asks for the customer\'s side', async () => { for (const r of ['CUSTOMER_NOT_REACHABLE', 'CUSTOMER_REFUSED', 'COD_NOT_READY', 'ADDRESS_ISSUE', 'FUTURE_DELIVERY_REQUESTED']) assert.match((await chat(r, [])).c.messages[0].text, /If that is not what happened, please tell me/); });
-test('a dispute is thanked once, still rescued, and reaches the courier with the booking', async () => {
+test('a dispute is thanked once, still rescued, and never shown to the courier', async () => {
   const { c, out, w } = await chat('CUSTOMER_REFUSED', ['I did not refuse anything!', 'nobody came at all', 'tomorrow evening', 'yes']);
   assert.match(out[0], /noted what you said.*Which day and time/s); assert.doesNotMatch(out[0], /return/i);
   assert.doesNotMatch(out[1], /noted what you said/);
-  assert.equal(w.length, 1); assert.match(w[0].body.note, /disputes the last attempt: not refused, no visit/);
+  assert.equal(w.length, 1); assert.doesNotMatch(w[0].body.note, /disput|refused|no visit/i);
   assert.equal(c.account!.verdict, 'disputes'); assert.equal(c.outcome, 'reattempt');
 });
 test('"I never said I don\'t want it" is not read as a cancellation, in any language', async () => {

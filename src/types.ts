@@ -69,6 +69,8 @@ export interface Conversation {
   noCalls?: boolean; complaint?: boolean;
   /** Someone is at the door and could not say the door word. */
   atDoor?: boolean;
+  /** Something the hub must hear by phone, because the courier's note no longer fits. */
+  hub?: string;
   /** The time offered first, chosen by learn.ts. Only a button: it is read and confirmed like anything else. */
   hint?: Booking & { notes: string[]; habit: boolean };
   /** Words we did not know, and what the customer turned out to mean. */

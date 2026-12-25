@@ -61,7 +61,15 @@ export class Service {
     const key = `${tenant}:${n.awb}`;
     const old = this.store.get('shipment', key);
     // A shipment already being handled keeps its state; the feed only opens new ones.
-    if (old) return old;
+    // One that comes back with a higher attempt number has failed again: the customer needs a new conversation.
+    if (old && !(n.status !== 'closed' && Number(n.attempt_no) > old.attemptNo)) return old;
+    if (old) {
+      old.ndrId = words(n.ndr_id, old.ndrId); old.reason = REASONS.includes(n.reason_code as Reason) ? (n.reason_code as Reason) : 'CUSTOMER_NOT_REACHABLE'; old.remark = words(n.courier_remark); old.attemptNo = Number(n.attempt_no);
+      old.attemptedAt = Number.isNaN(Date.parse(words(n.attempted_at))) ? new Date().toISOString() : n.attempted_at; old.paymentMode = words(n.payment_mode, old.paymentMode);
+      old.open = true; old.conversationId = undefined; old.applied.booking = undefined; old.applied.rto = false;
+      addEvent(this.store, old, 'DELIVERY_FAILED', `Attempt ${old.attemptNo}, ${old.reason}: ${old.remark}`, 'tms', old.attemptedAt);
+      return old;
+    }
     const phone = words(n.customer?.phone), city = words(n.address?.city), pincode = words(n.address?.pincode), attemptedAt = Number.isNaN(Date.parse(words(n.attempted_at))) ? new Date().toISOString() : n.attempted_at;
     const s: Shipment = {
       key, tenant, awb: n.awb, ndrId: words(n.ndr_id), brand: words(n.brand, 'the seller'), reason: REASONS.includes(n.reason_code as Reason) ? (n.reason_code as Reason) : 'CUSTOMER_NOT_REACHABLE',
@@ -168,7 +176,7 @@ export class Service {
   /** The webhook carries no signature, so its body is only a hint: the NDR itself is read back from the TMS. */
   async nudge(awb: string) {
     this.sync.lastWebhookAt = new Date().toISOString();
-    if (this.store.get('shipment', `${this.liveTenant}:${awb}`)) return;
+    if (this.store.get('shipment', `${this.liveTenant}:${awb}`)?.open) return; // a closed one may have failed again
     // Anyone can call the webhook. It may not use the calls kept for customers, nor queue up ahead of the poll, which finds whatever is dropped here.
     if (this.nudging.has(awb) || this.nudging.size >= 3) return;
     this.nudging.add(awb);

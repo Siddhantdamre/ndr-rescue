@@ -40,6 +40,17 @@ const HERE = rx(
   `(?:courier|delivery (?:boy|man|guy|person|agent)|rider|driver)(?: guy| boy| wala| wale)?(?: (?:is|has|has just|just|now))* (?:here|outside|reached|arrived|come|at (?:my |the |our )?(?:door|gate|house|home))(?: now)?(?= ?$)|(?:courier|delivery) ?(?:wala|wale|boy)? (?:aa gaya|aa gaye|aaya hai|bahar hai|gate (?:pe|par) hai|darwaze (?:pe|par) hai)(?= ?$)`,
   `(?:कूरियर|डिलीवरी)(?: \\S+)? (?:आ गया|आ गए|आया है|बाहर है|(?:गेट|दरवाजे) पर है)(?= ?$)`, `(?:கூரியர்|டெலிவரி)(?: \\S+)? (?:வந்துட்டார்|வந்துவிட்டார்|வாசலில் இருக்கிறார்)`);
 
+const NAMES = [...new Set(THINGS.flatMap(([, n]) => Object.values(n)).map((x) => norm(x)))].sort((a, b) => b.length - a.length).join('|');
+const SPOKEN = new RegExp(`(?<![\\p{L}\\p{M}])(${NAMES})(?![\\p{L}\\p{M}])(?: number)?(?: ?([0-9]{1,3}))?(?![0-9])`, 'u'), TOLD = rx('says?|said|saying|told|tells|bola|bole|bol|bolta|keh|kaha|kehta|sonnar|solrar|word|is it|correct', 'बोल\\S*|कह\\S*|बता\\S*|शब्द', 'சொன்ன\\S*|சொல்\\S*|வார்த்தை');
+/** The customer repeats what the visitor said. Only the full word counts as right; half of it gets the whole word shown again. */
+export function spokenWord(text: string, w: DoorWord): 'right' | 'failed' | 'lost' | null {
+  const t = norm(text).replace(/[^\p{L}\p{M}\p{N}'\s]+/gu, ' ').replace(/\s+/g, ' ').trim(), m = SPOKEN.exec(t);
+  // "Book", "key" and "star" are also everyday words, so they need to be all there is, or be reported speech.
+  if (!m || !(m[0].trim() === t || TOLD.test(t)) || (NOT.test(t) && !m[2])) return null;
+  const same = Object.values(w.say).some((x) => norm(x).replace(/ [0-9]+$/, '') === m[1]);
+  return !same ? 'failed' : !m[2] ? 'lost' : Number(m[2]) === w.number ? 'right' : 'failed';
+}
+
 /** After a booking: is someone at the door who cannot say the word, or has the customer lost it? */
 export function aboutWord(text: string): 'failed' | 'lost' | null {
   const t = norm(text).replace(/[^\p{L}\p{M}\p{N}'\s]+/gu, ' ').replace(/\s+/g, ' ').trim();
