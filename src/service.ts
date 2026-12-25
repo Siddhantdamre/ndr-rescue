@@ -195,8 +195,9 @@ export class Service {
   async silence(now = Date.now()) {
     if (inHours(config.quietHours, new Date(now))) return;
     for (const c of this.store.all('conversation')) try {
-      if (!['waiting', 'active', 'confirming', 'awaiting_slot'].includes(c.status)) continue;
       const quiet = minutesSince(c.lastAgentAt, now);
+      if (c.status === 'needs_human' && c.voice === 'ringing' && quiet * 60 >= config.voiceRingSeconds) await this.agent.voiceStatus(c, 'missed'); // a call the desk placed
+      if (!['waiting', 'active', 'confirming', 'awaiting_slot'].includes(c.status)) continue;
       if (c.lastCustomerAt && c.lastCustomerAt > c.lastAgentAt) continue;
       if (!c.reminderSent) { if (quiet >= config.reminderMinutes) await this.agent.remind(c); }
       else if (c.voice === 'none' && !c.noCalls) { if (quiet >= config.handoffMinutes) await this.agent.ring(c); }

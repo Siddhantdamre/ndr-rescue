@@ -424,6 +424,7 @@ export class Agent {
         out.push(step.done());
       } else if (res.state === 'pending') delayed = true;
       else if (res.code === 'OPTED_OUT') { c.status = 'opted_out'; c.outcome = 'opt_out'; return []; }
+      else if (actor === 'ops') throw new Error(`The TMS refused this (${res.code}). Nothing was changed and the customer was not told.`);
       else if (res.code === 'NOT_SERVICEABLE' || res.code === 'BAD_PINCODE') {
         c.status = 'active'; c.draft = { line1: p.address!.line1, landmark: p.address!.landmark, landmarkAsked: true, prepaid: p.prepaid, ...(p.booking ?? {}) };
         return [...out, ...this.rejectPin(c, s, res.code === 'BAD_PINCODE' ? 'bad_pincode' : 'unserviceable', p.address!.pincode)];
@@ -568,7 +569,23 @@ export class Agent {
       const s = this.shipmentOf(c);
       c.status = s.applied.rto ? 'closed' : s.applied.booking ? 'resolved' : s.applied.address || s.applied.prepaid ? 'awaiting_slot' : 'active'; c.takenBy = null; c.handoffReason = null; c.atDoor = false;
       addEvent(this.d.store, s, 'RETURNED_TO_AGENT', '', 'ops');
+      // What the customer wrote while the desk had the chat, and nobody answered, is answered now. Otherwise both sides would wait for ever.
+      const open = c.messages.slice(c.messages.findLastIndex((m) => m.from !== 'customer') + 1).map((m) => m.text).join('\n');
+      const replies = open ? await this.decide(c, s, open) : [];
+      if (replies.length) this.post(c, 'agent', replies.join('\n\n'));
       this.save(c);
+      return this.d.store.flush();
+    });
+  }
+  /** Settled outside the chat, for example by phone. Nothing is written to the TMS, and a new message from the customer opens it again. */
+  close(c: Conversation) {
+    return this.exclusive(c.id, async () => {
+      if (c.status !== 'human') throw new Error('Take over the conversation first');
+      c.status = this.shipmentOf(c).applied.booking ? 'resolved' : 'closed'; c.takenBy = null; c.handoffReason = null; c.atDoor = false;
+      if (!c.outcome || c.outcome === 'no_reply') c.outcome = 'close_politely';
+      addEvent(this.d.store, this.shipmentOf(c), 'CLOSED_BY_DESK', 'No change in the TMS', 'ops');
+      this.save(c);
+      return this.d.store.flush();
     });
   }
   humanSay(c: Conversation, text: string) {
@@ -587,6 +604,8 @@ export class Agent {
       if (p.booking && checkDate(p.booking.date, p.booking.slot, this.now())) throw new Error('Pick a day within 3 days, not a Sunday, and a time that has not passed');
       const texts = await this.commit(c, s, p, 'ops');
       if (texts.length) this.post(c, 'human', texts.join('\n\n'));
+      // A new address or payment still needs a day. The person who is talking keeps the chat until they book it or give it back.
+      if ((c.status as Conversation['status']) === 'awaiting_slot') c.status = 'human'; else { c.atDoor = false; c.handoffReason = null; }
       this.save(c);
       return this.d.store.flush();
     });

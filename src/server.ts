@@ -161,7 +161,7 @@ export function createApp(svc: Service) {
     const words = (c: Conversation) => (q.view === 'urgent' ? c.messages.findLast((m) => m.from === 'customer') : c.messages.at(-1))?.text.replace(/\s+/g, ' ').slice(0, 110) ?? '';
     res.json({
       total: shown.length, views, brands: [...new Set(svc.store.all('conversation').map((c) => c.brand))].sort(),
-      rows: shown.slice(0, 200).map(({ c, s }) => ({ id: c.id, awb: s.awb, name: s.customer.name, brand: c.brand, reason: c.reason, lang: c.lang, status: c.status, outcome: c.outcome, disputed: c.account?.verdict === 'disputes', source: c.source, handoffReason: c.handoffReason, complaint: !!c.complaint, atDoor: !!c.atDoor, ...place(s), at: q.view === 'urgent' ? c.lastCustomerAt ?? last(c) : last(c), last: words(c) })),
+      rows: shown.slice(0, 200).map(({ c, s }) => ({ id: c.id, awb: s.awb, name: s.customer.name, brand: c.brand, reason: c.reason, lang: c.lang, status: c.status, outcome: c.outcome, disputed: c.account?.verdict === 'disputes', source: c.source, handoffReason: c.handoffReason, complaint: !!c.complaint, atDoor: !!c.atDoor, wrote: c.status === 'human' && c.messages.at(-1)?.from === 'customer', ...place(s), at: q.view === 'urgent' ? c.lastCustomerAt ?? last(c) : last(c), last: words(c) })),
     });
   });
   ops.get('/conversations/:id', (req, res) => {
@@ -178,6 +178,7 @@ export function createApp(svc: Service) {
   });
   act('take', (c, _r, user) => svc.agent.take(c, user));
   act('release', (c) => svc.agent.release(c));
+  act('close', (c) => svc.agent.close(c));
   act('say', (c, req) => svc.agent.humanSay(c, str(req.body?.text, 'text')));
   act('remind', (c) => svc.agent.remind(c));
   act('call', (c) => svc.agent.ring(c));
