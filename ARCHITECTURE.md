@@ -94,15 +94,17 @@ Each page has a list of tools and one function for each id: `desk-tools.js`, `ch
 
 ## The 3D street
 
-`public/world/` draws the front page with three.js. The place is real: Sector 17C Road, Gurugram, from OpenStreetMap. Everything drawn on it is made in code: no model files, no image files, no CDN and no build step. The server sends three.js and the fonts from `node_modules` through a fixed allow-list, compressed.
+`public/world/` draws the front page with three.js. The place is real: Sector 17C Road, Gurugram, from OpenStreetMap. The vehicles, people, trees, building fronts and ground surfaces were modelled in Blender by two scripts in `scripts/blender/`, so nothing is taken from an asset library and anyone can remake them. The results are kept in `public/world/art/`: there is no CDN and no build step. The server sends three.js and the fonts from `node_modules` through a fixed allow-list, compressed.
 
-- `kit.js` paints textures and merges static parts into one mesh per material and block of ground, so blocks out of view cost nothing.
+- `scripts/blender/surfaces.py` renders an apartment front (4 bays by 4 floors) in Cycles, with a second picture for relief and a third that marks which parts take the building's paint and which light up at night. The same picture therefore covers 2,037 buildings without looking the same. `models.py` works out how much sky each corner sees and stores it in the vertex colours, which gives soft shade for no cost while drawing.
+- `art.js` loads them, asking twice before giving up. If they still fail, the page shows its plain version, where a delivery can be failed and chatted about as usual.
+- `kit.js` holds the materials and merges static parts into one mesh per material and block of ground, so blocks out of view cost nothing.
 - `scripts/build-map.ts` fetches the neighbourhood once and writes `place.json` (outlines, roads, parks, water; 115 KB), so the page never calls a map service. Only 3 of the 2,037 buildings have a mapped height; the rest are estimated.
-- `city.js` raises the outlines into buildings. Plots facing the street get full detail and the rest get painted walls. The hub, the desk and the customer's house stand in for real plots and are staged.
+- `city.js` raises the outlines into buildings. Plots facing the street get full detail and the rest get the rendered front. The hub, the desk and the customer's house stand in for real plots and are staged.
 - `street.js` is the road itself, `actors.js` the vehicles and people, `daylight.js` the sun and sky for any hour, `story.js` what the van, courier and customer do, `witness.js` the example answers over the rooftops.
 - `main.js` moves the camera and listens to the chat. The chat is the same `/c/{token}` page in a frame. It reports the status, outcome, booking and whether the customer disputed the visit, as the server returned them, and the street plays a delivery only when the TMS holds that booking.
 
-The street is an illustration of the next visit, not tracking. The courier's version of a disputed visit is drawn as a see-through figure because it is a claim, and so is the customer's: neither is shown as proven. Trade-off: it costs about 360 KB of script on first load. It lowers its own resolution on slow machines, stops when the tab is hidden, and stays still for people who ask for reduced motion.
+The street is an illustration of the next visit, not tracking. The courier's version of a disputed visit is drawn as a see-through figure because it is a claim, and so is the customer's: neither is shown as proven. Trade-off: it costs about 360 KB of script and 3.1 MB of pictures and models on first load. On an ordinary laptop (Intel Iris Xe) every stop ran at 60 frames a second. It lowers its own resolution on slow machines, stops when the tab is hidden, and stays still for people who ask for reduced motion.
 
 ## Why a double booking cannot happen
 

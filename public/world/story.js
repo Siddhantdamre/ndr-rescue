@@ -1,7 +1,6 @@
 // The delivery itself: the van, the courier and the customer, and what each of them does next.
 import * as THREE from '/vendor/three.module.js';
-import { auto, ghost, parcel, person, van } from './actors.js';
-import { rnd } from './kit.js';
+import { auto, car, ghost, parcel, person, van } from './actors.js';
 
 const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2), smooth = (t) => t * t * (3 - 2 * t);
 const ROAD_START = -44, WALK = 1.5;
@@ -11,7 +10,7 @@ export function story(scene, mats, street, still) {
   const customer = person({ shirt: 0xc2415a, skin: 0xa0694a, saree: 0xf0b93a }), handset = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.15, 0.01), new THREE.MeshStandardMaterial({ color: 0x101312, emissive: 0xbfe8d0, emissiveIntensity: 0.9 }));
   scene.add(truck.group, courier.group, customer.group); customer.arms[1].el.add(handset); handset.position.set(0, -0.32, 0.06); handset.rotation.x = -0.9;
   const porch = new THREE.PointLight(0xffc27a, 0, 11, 1.6); porch.position.set(home.doorstep.x, 2.5, home.doorstep.z + 0.25); scene.add(porch);
-  const traffic = [auto(mats), auto(mats), van(mats)].map((v, i) => { v.group.rotation.y = Math.PI; v.group.position.set(-40 + i * 58, 0, 2); v.speed = 6 + i * 0.7; scene.add(v.group); return v; });
+  const traffic = [auto(mats), car(mats, 'suv', 0xb9bdc0), auto(mats), car(mats, 'car', 0x8b1c1c), van(mats)].map((v, i) => { v.group.rotation.y = Math.PI; v.group.position.set(-70 + i * 48, 0, 1.2); v.speed = 7; scene.add(v.group); return v; });
   const crowd = [[0xe8e2d4, 0x55606e], [0x4f7f6a, 0x2d3440], [0xc98a2f, 0x3c3a36], [0x7a4a86, 0x7a4a86, 0xe9b949]].map(([shirt, trouser, saree], i) => { const p = person({ shirt, trouser, saree, skin: [0x8d5c3f, 0xa87350, 0x7c4f35, 0x9a6847][i] }); p.dir = i % 2 ? 1 : -1; p.group.position.set(-30 + i * 27, 0.14, i < 2 ? 5.2 : -4.75 - (i % 2) * 0.3); p.group.rotation.y = (p.dir * Math.PI) / 2; p.phase = i; scene.add(p.group); return p; });
 
   // The visit as the courier recorded it: the same courier at the same door, drawn as a claim and not as a fact.
@@ -75,7 +74,7 @@ export function story(scene, mats, street, still) {
       for (const m of [...moves]) { if (m.mine !== act) { moves.delete(m); m.stop(STOPPED); continue; } m.t = Math.min(1, m.t + dt / m.seconds); m.fn(m.t); if (m.t === 1) { moves.delete(m); m.done(); } }
       const seen = claimed.opacity + (telling * (still ? 0.68 : 0.66 + Math.sin(clock * 2.1) * 0.12) - claimed.opacity) * Math.min(1, dt * 3); claimed.set(seen); claim.group.visible = seen > 0.01;
       if (telling && !still) { claim.arms[1].sh.rotation.x = -1.9; claim.arms[1].el.rotation.x = -0.7 - Math.abs(Math.sin(clock * 5)) * 0.4; }
-      porch.intensity = night * 7; truck.night(night); for (const v of traffic) { v.night(night); if (still) continue; v.group.position.x -= v.speed * dt; spin(v, v.speed * dt); if (v.group.position.x < -120) v.group.position.x = 120 + rnd(0, 30); }
+      porch.intensity = night * 7; truck.night(night); for (const v of traffic) { v.night(night); if (still) continue; v.group.position.x -= v.speed * dt; spin(v, v.speed * dt); if (v.group.position.x < -120) v.group.position.x += 240; }
       if (still) return;
       for (const p of crowd) { p.group.position.x += p.dir * 1.1 * dt; p.phase += 1.1 * dt * 4.4; p.stride(p.phase); if (Math.abs(p.group.position.x) > 95) { p.dir *= -1; p.group.rotation.y = (p.dir * Math.PI) / 2; } }
       for (const p of belt.belt) { p.position.x += dt * 0.75; if (p.position.x > belt.end) p.position.x = belt.start; }

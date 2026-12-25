@@ -31,7 +31,7 @@ function house(b, x, front, w, d, floors, wall, face, { balconies = true, clear 
   }
   // Rooftop: the black water tank on every Indian terrace, a stair head, a dish.
   const tx = x + rnd(-w / 4, w / 4); b.box('plaster', wall, 2.6, 2.3, 2.6, tx, h, cz - face * d * 0.18);
-  b.tube('plain', 0x3b3f45, 0.75, 0.78, 1.3, tx, h + 3.1, cz - face * d * 0.18, 20); b.tube('plain', 0x3b3f45, 0.28, 0.72, 0.28, tx, h + 3.88, cz - face * d * 0.18, 20);
+  b.model('tank', tx, h + 2.3, cz - face * d * 0.18);
   if (rnd() < 0.7) b.add('plain', new THREE.SphereGeometry(0.45, 16, 8, 0, 6.283, 0, 0.9), 0xcfd2d2, x - w / 3, h + 1.2, at(-1.2), face * 0.9);
   for (let i = 0; i < 7; i++) if (rnd() < 0.8) b.box('plain', pick([0xd8574a, 0xf2efe6, 0x3f7fae, 0xe9b949, 0x7f9c62]), 0.55, 0.8, 0.02, x - w * 0.35 + i * 0.66, h + 1.05, at(-2.2));
 }
@@ -70,11 +70,8 @@ function foliage(b, x, y, z, r, cards, squash = 0.8) {
     b.add('leaf', g, new THREE.Color().setHSL(0.24, 0.2, rnd(0.75, 1)), x + V.x * q, y + V.y * q * squash, z + V.z * q);
   }
 }
-function tree(b, x, z, s = 1) {
-  const lean = rnd(-0.06, 0.06); b.tube('plaster', 0x7a604a, 0.13 * s, 0.24 * s, 3.4 * s, x, 1.7 * s, z, 10, 0, lean);
-  for (let i = 0; i < 4; i++) { const a = i * 1.57 + rnd(0, 1); b.tube('plaster', 0x7a604a, 0.05 * s, 0.1 * s, 1.9 * s, x + Math.cos(a) * 0.6 * s, 3.9 * s, z + Math.sin(a) * 0.6 * s, 7, Math.sin(a) * 0.7, -Math.cos(a) * 0.7); foliage(b, x + Math.cos(a) * 1.25 * s, 5.0 * s + rnd(-0.3, 0.5), z + Math.sin(a) * 1.25 * s, 1.5 * s, 34); }
-  foliage(b, x, 5.9 * s, z, 1.7 * s, 44);
-}
+/** Near trees have whole boughs of leaves; far ones a few larger sprays, which look the same from the air. */
+const tree = (b, x, z, s = 1, far = Math.hypot(x, z) > 190) => b.model(far ? pick(['far1', 'far2']) : pick(['tree1', 'tree2', 'tree3']), x, 0, z, { ry: rnd(0, 6.283), s: s * 1.1 });
 function palm(b, x, z, h) {
   for (let i = 0; i < 8; i++) b.tube('plaster', 0x8b7760, 0.13 - i * 0.004, 0.16 - i * 0.004, h / 8 + 0.03, x + (i / 8) ** 2 * 0.8, (h * (i + 0.5)) / 8, z, 9, 0, -0.03 * i);
   for (let i = 0; i < 16; i++) {
@@ -144,12 +141,19 @@ export function buildStreet(scene, mats, place) {
   const belt = hub(b, moving), office = deskOffice(b, moving), home = homeBlock(b, moving);
   const city = buildCity(scene, mats, place, { house, walls: WALLS, staged: [[PLACES.hub - 14, PLACES.hub + 14], [PLACES.desk - 7, PLACES.desk + 7], [PLACES.home - 7.5, PLACES.home + 7.5]] });
   footpath(b, city.gaps);
+  const outline = (d) => { let x = 0, z = 0; const p = []; for (let i = 0; i < d.length; i += 2) p.push([(x += d[i]) / 10, (z += d[i + 1]) / 10]); return p; }, lakes = place.water.map(outline);
   // Street trees, poles and parked detail are set dressing. The trees in the park areas and the mapped ones follow the map.
   const free = (x, side) => !city.gaps[side].some(([p, q]) => x > p - 1.5 && x < q + 1.5) && !(side < 0 && [[PLACES.hub, 15], [PLACES.home + 4, 10], [PLACES.desk, 5]].some(([c, r]) => Math.abs(x - c) < r));
-  for (let x = -140; x < 200; x += 15.5) for (const side of [-1, 1]) if (free(x + side * 4, side)) tree(b, x + side * 4, side * 5.0, rnd(0.62, 0.86));
+  for (let x = -140; x < 200; x += 15.5) for (const side of [-1, 1]) if (free(x + side * 4, side)) tree(b, x + side * 4, side * 5.0, rnd(0.8, 1.1), Math.abs(x) > 110);
   for (let i = 0; i < place.trees.length; i += 2) if (Math.hypot(place.trees[i], place.trees[i + 1]) < 700) tree(b, place.trees[i], place.trees[i + 1], 1.3);
-  for (const d of place.green) { let x = 0, z = 0; const p = []; for (let i = 0; i < d.length; i += 2) p.push([(x += d[i]) / 10, (z += d[i + 1]) / 10]); const xs = p.map((q) => q[0]), zs = p.map((q) => q[1]), n = Math.min(26, ((Math.max(...xs) - Math.min(...xs)) * (Math.max(...zs) - Math.min(...zs))) / 700);
+  for (const d of place.green) { const p = outline(d), xs = p.map((q) => q[0]), zs = p.map((q) => q[1]), n = Math.min(26, ((Math.max(...xs) - Math.min(...xs)) * (Math.max(...zs) - Math.min(...zs))) / 700);
     for (let i = 0; i < n; i++) { const tx = rnd(Math.min(...xs), Math.max(...xs)), tz = rnd(Math.min(...zs), Math.max(...zs)); if (Math.hypot(tx, tz) < 620 && inside(tx, tz, p)) tree(b, tx, tz, rnd(1.1, 1.7)); } }
+  // The avenue trees every sector has along its roads. The map does not hold them, so these stand where such trees usually do.
+  for (const { w, p } of city.roads) if (w !== 8.4) for (let i = 0; i < p.length - 1; i++) { const l = p[i].distanceTo(p[i + 1]); for (let t = rnd(6, 20); t < l - 6; t += rnd(17, 34)) { const q = p[i].clone().lerp(p[i + 1], t / l), side = rnd() < 0.5 ? -1 : 1, off = (w / 2 + 2.4) * side, tx = q.x - ((p[i + 1].y - p[i].y) / l) * off, tz = q.y + ((p[i + 1].x - p[i].x) / l) * off; if (Math.hypot(tx, tz) < 560 && Math.abs(tz) > 9 && rnd() < 0.8 && !city.blocked(tx, tz)) tree(b, tx, tz, rnd(0.8, 1.35), true); } }
+  // Trees on open plots, thinning out with distance.
+  for (let i = 0; i < (innerWidth < 820 ? 500 : 1500); i++) { const r = 40 + 480 * Math.sqrt(rnd()), q = rnd(0, 6.283), tx = Math.cos(q) * r, tz = Math.sin(q) * r - 60; if (Math.abs(tz) > 16 && rnd() < 0.42 && ![[-1, 0], [1, 0], [0, -1], [0, 1], [0, 0]].some(([p, k]) => city.blocked(tx + p * 2, tz + k * 2)) && !lakes.some((p) => inside(tx, tz, p))) tree(b, tx, tz, rnd(0.6, 1.3), true); }
+  // Cars and scooters left at the south kerb, clear of the traffic, the side roads and the cameras.
+  for (let x = -118; x < 150; x += rnd(6.5, 13)) if (![[PLACES.home + 8, 13]].some(([c, r]) => Math.abs(x - c) < r) && !city.gaps[1].some(([p, q]) => x > p - 3 && x < q + 3)) { if (rnd() < 0.68) b.model(pick(['car', 'car', 'suv']), x, 0, 3.32, { ry: rnd() < 0.7 ? Math.PI : 0, tint: pick([0xf4f4f1, 0xf4f4f1, 0xb9bdc0, 0x8c9196, 0x8b1c1c, 0x23364f, 0x2b2d2f, 0xc9bfa8]) }); else for (let i = 0; i < 2; i++) b.model('scooter', x + i * 0.95, 0, 3.4, { ry: 1.2 + rnd(-0.1, 0.1), tint: pick([0xb3261e, 0x24476b, 0xe9e6de, 0x2b2d2f, 0x7d8a90]) }); }
   b.build(scene, { cell: 80 }); for (const s of signs) scene.add(s);
   return { belt, office, home, signs, rows: city.rows };
 }

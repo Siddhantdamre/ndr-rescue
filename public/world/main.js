@@ -1,5 +1,6 @@
 // Camera, page controls, and the link between the live conversation and the street.
 import * as THREE from '/vendor/three.module.js';
+import { loadArt } from './art.js';
 import { materials } from './kit.js';
 import { buildStreet, PLACES } from './street.js';
 import { daylight } from './daylight.js';
@@ -161,7 +162,7 @@ addEventListener('message', (e) => {
   else if (s.status === 'syncing') say('Saving to the TMS', 'The TMS hasn’t confirmed yet. The write is retried with the same key, so it can’t book twice.');
 });
 
-try { await document.fonts.load('700 40px "Anek Latin"').catch(() => {}); await Promise.all(['चाय', 'தமிழ்'].map((t, i) => document.fonts.load(`700 40px "Anek ${i ? 'Tamil' : 'Devanagari'}"`, t))).catch(() => {}); const place = await (await fetch('/world/place.json')).json(); world = createWorld(place); window.ndrWorld = world; document.body.classList.add('ready'); }
+try { await document.fonts.load('700 40px "Anek Latin"').catch(() => {}); await Promise.all(['चाय', 'தமிழ்'].map((t, i) => document.fonts.load(`700 40px "Anek ${i ? 'Tamil' : 'Devanagari'}"`, t))).catch(() => {}); const [place] = await Promise.all([fetch('/world/place.json').then((r) => r.json()), loadArt()]); world = createWorld(place); window.ndrWorld = world; document.body.classList.add('ready'); }
 catch (e) { console.warn('3D view unavailable:', e.message); document.body.classList.add('flat'); }
 go(Object.hasOwn(STOPS, location.hash.slice(1)) && location.hash !== '#visit' ? location.hash.slice(1) : 'area');
 if (world) (await import('/world/tools.js')).start({ THREE, world, STOPS, ORDER, go, still, stop: () => current });

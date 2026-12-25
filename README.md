@@ -35,7 +35,7 @@ Built for India AI Open, Round 2, Forward Deployed Engineer.
 
 **In a hurry?** Press **Tour** on the first page. It follows one parcel from failed delivery to booked slot, then to the desk and the world map, in about two minutes.
 
-1. Open `/` for the 3D street. It is a real one: Sector 17C Road, Gurugram, with 2,037 building outlines, the roads, parks and water from OpenStreetMap. Building heights are estimated, and the hub, the desk and the delivery are staged. Drag to look around, scroll to move closer, and use the route bar or arrow keys to visit the hub, the van, the doorstep, the customer and the desk. **Two stories** shows one failed visit as the courier recorded it and as the customer tells it. **Pattern** shows a stretch where neighbours agree that nobody came; its answers are made up.
+1. Open `/` for the 3D street. It is a real one: Sector 17C Road, Gurugram, with 2,037 building outlines, the roads, parks and water from OpenStreetMap. Building heights are estimated, the fronts, trees and parked vehicles are typical rather than photographed, and the hub, the desk and the delivery are staged. Drag to look around, scroll to move closer, and use the route bar or arrow keys to visit the hub, the van, the doorstep, the customer and the desk. **Two stories** shows one failed visit as the courier recorded it and as the customer tells it. **Pattern** shows a stretch where neighbours agree that nobody came; its answers are made up.
    Then pick a failure reason and a language, press **Fail a delivery**, and chat as the customer. This creates a real NDR in the TMS sandbox. If you say that nobody came, the street shows both accounts. When the TMS accepts a slot, the street plays that visit at the booked time of day. A browser without WebGL gets the same form and opens the plain chat.
    Once the slot is booked, the chat shows a **door word**. Reply "he does not know the word" to see what happens when a stranger is at the door.
 2. Open `/ops` to work the desk. **Test login** (or press **Fill in the test login** there):
@@ -168,6 +168,7 @@ A customer's address is never sent to any of these services. When customers open
 | Tool | Used for |
 |---|---|
 | Claude Code (Claude Opus 5.6) | Probing the sandbox, writing nearly all of the code, tests, eval harness and interface, testing as each kind of user, and drafting these documents, from the brief and my direction |
+| Blender 5.2, driven by scripts Claude wrote | Modelling and rendering the 3D street's vehicles, people, trees, building fronts and surfaces (`scripts/blender/`) |
 | Claude API (optional at runtime) | Labelling messages the rules do not understand. Off unless a key is set, and off on the live link |
 
 **Where AI was not trusted.** No model writes to a customer or to the TMS. Replies are fixed texts, addresses are read by local rules, and a booking needs the customer's yes to a summary.
