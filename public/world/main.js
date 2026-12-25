@@ -82,7 +82,7 @@ function createWorld(place) {
   function size() {
     const w = innerWidth, h = innerHeight, panel = $('panel').getBoundingClientRect(); renderer.setSize(w, h, false); camera.aspect = w / h; camera.fov = w < h ? 58 : 42;
     // Shift the picture so its subject sits in the part of the window the panels leave free.
-    const dx = small() ? 0 : panel.width / 2 + 10, dy = small() ? (h - panel.top - (ceiling = $('caption').parentElement.getBoundingClientRect().bottom)) / 2 : (ceiling = 0); camera.setViewOffset(w, h, dx, dy, w, h); camera.updateProjectionMatrix();
+    const dx = small() ? 0 : panel.width / 2 + 10, dy = small() ? (h - panel.top - (ceiling = $('caption').parentElement.getBoundingClientRect().bottom)) / 2 : (ceiling = 0); camera.zoom = small() ? Math.max(0.5, Math.min(1, (panel.top - ceiling) / (h * 0.3))) : 1; camera.setViewOffset(w, h, dx, dy, w, h); camera.updateProjectionMatrix();
   }
   size(); addEventListener('resize', size); const watch = new ResizeObserver(size); watch.observe($('panel')); watch.observe($('caption'));
 

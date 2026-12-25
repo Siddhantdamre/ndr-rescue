@@ -10,7 +10,7 @@ export const RESCUED = ['reattempt', 'address_update', 'prepaid'];
 export const inr = (c: Conversation) => c.cost.outbound * config.waMessageInr + c.cost.llmUsd * config.usdInr;
 
 /** Four piles for the desk. "urgent" is a customer who wrote to us and waits for a person; "silent" never replied, so nobody is waiting. */
-export const viewOf = (c: Conversation) => c.status === 'human' || (c.status === 'needs_human' && c.lastCustomerAt) ? 'urgent' : c.status === 'needs_human' ? 'silent' : ['resolved', 'closed', 'opted_out'].includes(c.status) ? 'done' : 'active';
+export const viewOf = (c: Conversation) => c.status === 'human' || c.atDoor || (c.status === 'needs_human' && c.lastCustomerAt) ? 'urgent' : c.status === 'needs_human' ? 'silent' : ['resolved', 'closed', 'opted_out'].includes(c.status) ? 'done' : 'active';
 const area = (svc: Service, c: Conversation) => { const s = svc.agent.shipmentOf(c); return s.visitArea ?? s.address.city; };
 const MIN_ANSWERS = 20;
 let last = { key: '', value: null as ReturnType<typeof estimate> | null };

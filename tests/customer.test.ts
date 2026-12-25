@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { messy } from '../eval/messy.ts';
 import { doorWord } from '../src/doorword.ts';
+import { viewOf } from '../src/metrics.ts';
 import { Service } from '../src/service.ts';
 import { Store } from '../src/store.ts';
 import type { Lang, Reason } from '../src/types.ts';
@@ -32,6 +33,12 @@ test('once a person is promised, small talk does not take the chat off the desk,
 test('an old question cannot be answered yes after a handoff', async () => {
   const { say, c, writes } = await chat('CUSTOMER_NOT_REACHABLE', 'en', 'tomorrow evening', 'someone is at my door asking for an OTP');
   await say('yes'); assert.equal(writes().length, 0); assert.equal(c.atDoor, true); assert.equal(c.status, 'needs_human');
+});
+
+test('a stranger at the door stays on the desk list even if the customer then books a day', async () => {
+  const { c, writes } = await chat('CUSTOMER_NOT_REACHABLE', 'en', 'someone is at my door asking for an OTP', 'tomorrow evening', 'yes');
+  assert.equal(writes().length, 1); assert.equal(viewOf(c), 'urgent');
+  await svc.agent.take(c, 'desk'); await svc.agent.release(c); assert.equal(viewOf(c), 'done');
 });
 
 test('after a return the chat stays closed and offers no delivery days', async () => {
