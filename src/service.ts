@@ -118,12 +118,17 @@ export class Service {
     addEvent(this.store, s, 'DELIVERY_FAILED', `${words(n.reason_code, 'NO_REASON')}: ${words(n.courier_remark)}`, 'tms', attemptedAt);
     return s;
   }
-  /** A closed NDR has history we may not know about (booked or opted out elsewhere), so read it before talking. */
-  private async hydrate(s: Shipment) {
-    const t = await this.client(s.tenant)!.shipment(s.awb);
-    if (t.next_attempt) s.applied.booking = { date: t.next_attempt.date, slot: t.next_attempt.slot as 'morning' };
-    s.applied.rto = t.status === 'RTO_CONFIRMED';
-    s.applied.optOut = t.opted_out;
+  /**
+   * Another tool, or the call centre, may have booked this parcel, sent it back or heard STOP, so its history is read before the first
+   * message. The feed closes a booked or returned one, but goes on calling an opted-out one open.
+   */
+  private async hydrate(s: Shipment, settled: boolean, within?: number) {
+    const t = await this.client(s.tenant)!.shipment(s.awb, false, within);
+    if (settled) {
+      if (t.next_attempt) s.applied.booking = { date: t.next_attempt.date, slot: t.next_attempt.slot as 'morning' };
+      s.applied.rto = t.status === 'RTO_CONFIRMED';
+    }
+    if (t.opted_out) s.applied.optOut = true; // never the other way round: our own STOP may still be on its way there
     this.store.save('shipment', s.key, s);
   }
 
@@ -143,7 +148,11 @@ export class Service {
     const raw = await this.client(tenant)!.ndrByAwb(awb);
     if (!raw) return null;
     const s = this.upsert(tenant, raw);
-    if (raw.status === 'closed' && !existing) await this.hydrate(s);
+    // Only a start that got as far as a chat has read the history; one that failed half-way has not.
+    if (!existing?.conversationId) {
+      if (raw.status === 'closed') await this.hydrate(s, true);
+      else await this.hydrate(s, false, 3000).catch((e: Error) => { if (!(e instanceof TmsError)) throw e; log('history.unread', { awb, message: e.message }); }); // a refused write would still tell us of a STOP
+    }
     const c = this.agent.start(s, 'eval');
     await this.store.flush();
     return c;
@@ -228,7 +237,7 @@ export class Service {
       this.timers.push(setInterval(() => void run(), seconds * 1000));
     };
     every('poll', config.pollSeconds, async () => { try { await this.poll(false); } catch (e) { if (!(await this.renewSandbox(e))) throw e; } });
-    every('outreach', 20, async () => this.outreach());
+    every('outreach', 20, () => this.outreach());
     every('silence', 10, () => this.silence());
     every('checks', 60, () => this.checkVisits());
     every('probe', 300, () => this.probe());
@@ -281,7 +290,7 @@ export class Service {
   }
 
   /** Newest failures first, pilot brands only, under a daily cap. */
-  outreach(now = new Date()) {
+  async outreach(now = new Date()) {
     if (inHours(config.quietHours, now)) return;
     const today = istDate(now);
     const all = this.store.all('conversation').filter((c) => c.source === 'live'), live = all.filter((c) => istDate(new Date(c.createdAt)) === today).length;
@@ -291,7 +300,16 @@ export class Service {
     if (room <= 0) return;
     const queue = this.store.all('shipment').filter((s) => s.tenant === this.liveTenant && s.open && !s.conversationId && brandConfig(s.brand).pilot)
       .sort((a, b) => b.attemptedAt.localeCompare(a.attemptedAt)).slice(0, room);
-    for (const s of queue) this.contact(s);
+    for (const s of queue) try { await this.greet(s); } catch (e) {
+      if (!(e instanceof TmsError)) throw e;
+      log('outreach.waits', { awb: s.awb, code: e.code }); if (e.transient) return; // no message until we know they never said STOP; the next round asks again
+      if (e.status === 404) { s.open = false; this.store.save('shipment', s.key, s); } // they no longer know this parcel
+    }
+  }
+  /** The first message to a real customer: only after their history is read, and only one, however many ask for it at once. */
+  async greet(s: Shipment): Promise<string> {
+    if (!s.conversationId) await this.hydrate(s, !s.open, 10_000);
+    return s.conversationId ?? this.contact(s).id;
   }
   contact(s: Shipment, source: Conversation['source'] = 'live'): Conversation {
     if (this.store.get('optout', s.customer.phoneHash)) s.applied.optOut = true;
@@ -350,10 +368,10 @@ export class Service {
 
   // ---------------------------------------------------------------- demo traffic
   private samples: { reason_code: string; customer_turns: string[] }[] | null = null;
-  /** Plays customers we wrote ourselves (the client's pilot conversations stay private) against open sandbox NDRs so the console has something to show. Always labelled "simulated". */
+  /** Plays customers we wrote ourselves (the client's pilot conversations stay private) against open NDRs of our own sandbox, so the console has something to show. Always labelled "simulated". With a key somebody gave us the parcels may be real, so then only practice ones are used. */
   async simulate(count: number) {
     this.samples ??= JSON.parse(readFileSync(new URL('../eval/data/demo.json', import.meta.url), 'utf8'));
-    const some = <T>(list: T[]) => list[Math.floor(Math.random() * list.length)], free = this.saves() ? this.store.all('shipment').filter((s) => s.tenant === this.liveTenant && s.open && !s.conversationId) : [];
+    const some = <T>(list: T[]) => list[Math.floor(Math.random() * list.length)], free = !config.tmsKey && this.saves() ? this.store.all('shipment').filter((s) => s.tenant === this.liveTenant && s.open && !s.conversationId) : [];
     const picked = Array.from({ length: Math.min(count, free.length) }, () => free.splice(Math.floor(Math.random() * free.length), 1)[0]);
     // Nothing to play with, or nothing can be saved: the same customers, on practice deliveries.
     const one = async () => this.upsert(PRACTICE, await this.practice.sandboxNdr({ reason_code: some(this.samples!).reason_code, language: some(['en', 'hinglish', 'hi', 'ta']) }));

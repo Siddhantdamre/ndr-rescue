@@ -117,7 +117,8 @@ export class TmsClient {
       p = r.next_page && r.next_page > p ? r.next_page : null; // a page that points back at itself would never end
     }
   }
-  shipment(awb: string, once = false) { return this.request<TmsState>('GET', `/v1/shipments/${encodeURIComponent(awb)}`, { once }); }
+  /** With `within`, it gives up after that many ms and leaves room for the people who are here now. */
+  shipment(awb: string, once = false, within?: number) { return this.request<TmsState>('GET', `/v1/shipments/${encodeURIComponent(awb)}`, { once, within, background: !!within }); }
   pincode(pin: string) { return this.request<{ valid: boolean; serviceable: boolean }>('GET', `/v1/pincodes/${encodeURIComponent(pin)}`); }
   write(awb: string, action: string, body: unknown, idem: string, once = false) { return this.request<TmsState>('POST', `/v1/shipments/${encodeURIComponent(awb)}/${action}`, { body, idem, once }); }
   registerWebhook(url: string) { return this.request('POST', '/v1/webhooks', { body: { url }, background: true }); }

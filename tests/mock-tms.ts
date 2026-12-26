@@ -3,7 +3,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { istDate, weekday } from '../src/dates.ts';
 
-export interface Chaos { error500?: number; loseResponse?: number; hang?: number; noNew?: boolean; noWrites?: boolean; refuse?: string; limit?: number; down?: boolean; loseNext?: number }
+export interface Chaos { error500?: number; loseResponse?: number; hang?: number; noNew?: boolean; noWrites?: boolean; noHistory?: boolean; refuse?: string; limit?: number; down?: boolean; loseNext?: number }
 interface Ship { awb: string; ndr: Record<string, unknown>; status: string; open: boolean; next: { date: string; slot: string } | null; pay: string; optedOut: boolean; address: Record<string, unknown>; timeline: string[] }
 
 /** Behaves like the sandbox as probed on 23 Dec 2026, plus the failures the brief warns about: errors, 429s and lost responses to writes that succeeded. */
@@ -33,6 +33,7 @@ export class MockTms {
       const s = this.ships.get(parts[2]);
       if (!s) return fail(404, 'NOT_FOUND');
       const state = () => ({ awb: s.awb, status: s.status, next_attempt: s.next, payment_mode: s.pay, payment_link: s.pay === 'COD' ? null : `https://pay.dellivery.example/${s.awb}`, opted_out: s.optedOut, address: s.address, timeline: s.timeline });
+      if (req.method === 'GET' && this.chaos.noHistory) return fail(500, 'INTERNAL');
       if (req.method === 'GET') return send(200, state());
       if (this.chaos.noWrites || this.chaos.refuse === s.awb) return fail(500, 'INTERNAL');
       const action = parts[3], key = (req.headers['idempotency-key'] as string) ?? null;

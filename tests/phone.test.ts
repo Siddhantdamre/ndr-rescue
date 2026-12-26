@@ -38,7 +38,7 @@ test('on a basic phone, in every language: press for a day, a time and yes, and 
     const { c, awb, from } = await w.live('CUSTOMER_NOT_REACHABLE', lang), s = w.svc.agent.shipmentOf(c), call = w.dial(from); let all = await call.step(); assert.match(all, new RegExp(`language="${{ en: 'en', hinglish: 'en', hi: 'hi', ta: 'ta' }[lang]}-IN"`));
     for (let i = 0; i < 4 && c.status !== 'confirming'; i++) all += await call.step('1'); assert.equal(c.status, 'confirming', lang);
     all += await call.press(YES[lang]); assert.ok(booked(c) && call.over(), `${lang}: ${c.status}`); assert.equal(w.tms.writes.filter((x) => x.awb === awb).length, 1);
-    for (const secret of [s.customer.name.split(' ')[0], s.address.line1, s.address.pincode, String(doorWord(s)?.number ?? 'zzz')]) assert.doesNotMatch(all, new RegExp(`(?<![\\d])${secret}(?![\\d])`), `${lang} said ${secret}`);
+    for (const secret of [s.customer.name.split(' ')[0], s.address.line1, s.address.pincode, doorWord(s)!.say[lang], doorWord(s)!.say.en]) assert.doesNotMatch(all, new RegExp(`(?<![\\d])${secret}(?![\\d])`), `${lang} said ${secret}`);
   }
   await w.close();
 });

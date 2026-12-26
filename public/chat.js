@@ -108,7 +108,7 @@ async function refresh() {
     if (HOME) parent.postMessage({ ndr: { status: state.status, outcome: state.outcome, booking: state.booking, doorWord: state.doorWord, disputed: state.disputed } }, location.origin);
     if (state.voice === 'ringing' && !$('ring').open) incoming();
     if (state.voice !== 'ringing' && !inCall && $('ring').open) $('ring').close();
-  } catch (e) { if (!state) { $('err').textContent = e instanceof TypeError ? 'No connection. Trying again…' : e.message; $('f').hidden = true; if (e.status === 404) clearInterval(polling), line.close(); } }
+  } catch (e) { if (!state) { $('err').textContent = e instanceof TypeError ? 'No connection. Trying again…' : e.message; $('f').hidden = true; if ([404, 410].includes(e.status)) clearInterval(polling), line.close(); } }
 }
 /** The line can drop after our message arrived and before the answer did. Then it was sent after all, and must not be offered for sending again. */
 function settleLost(next) {

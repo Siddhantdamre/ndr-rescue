@@ -274,10 +274,10 @@ export function createApp(svc: Service, holdMs = 25_000) {
       .sort((a, b) => b.attemptedAt.localeCompare(a.attemptedAt));
     res.json({ total: open.length, rows: open.slice(0, 200).map((s) => ({ key: s.key, awb: s.awb, name: s.customer.name, brand: s.brand, reason: s.reason, remark: s.remark, attemptedAt: s.attemptedAt, attemptNo: s.attemptNo, ...place(s) })) });
   });
-  ops.post('/queue/start', (req, res) => {
+  ops.post('/queue/start', async (req, res) => {
     const s = svc.store.get('shipment', str(req.body?.key, 'key', 100));
     if (!s || s.tenant !== svc.liveTenant) throw new HttpError(404, 'Unknown shipment');
-    res.json({ id: s.conversationId ?? svc.contact(s).id });
+    res.json({ id: await svc.greet(s) });
   });
   // ---- what the app has learned: look at it, correct it, switch it off
   ops.get('/learning', (_req, res) => { res.json({ ...svc.agent.learn.view(), ask: svc.agent.learn.deskDue() }); });

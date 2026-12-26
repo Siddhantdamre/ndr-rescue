@@ -24,7 +24,7 @@ function draw(d) {
 }
 async function refresh() {
   try {
-    const r = await fetch(api + (lang ? '?lang=' + lang : '')); if (r.status === 404) { clearInterval(asking); line.close(); $('card').replaceChildren(Object.assign(el('section'), { textContent: T[lang || 'en'].gone })); return; } if (!r.ok) throw new Error();
+    const r = await fetch(api + (lang ? '?lang=' + lang : '')); if ([404, 410].includes(r.status)) { clearInterval(asking); line.close(); $('card').replaceChildren(Object.assign(el('section'), { textContent: T[lang || 'en'].gone })); return; } if (!r.ok) throw new Error();
     const text = await r.text(); if (text !== shown) { const d = JSON.parse(text), old = shown && JSON.parse(shown); if (old && old.doorWord !== d.doorWord && old.lang === d.lang) said = null; shown = text; draw(d); }
   } catch { if (!shown) $('card').replaceChildren(Object.assign(el('section'), { textContent: T[lang || 'en'].wait })); }
 }

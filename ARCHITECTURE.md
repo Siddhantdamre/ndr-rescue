@@ -173,7 +173,7 @@ Sandbox behaviour found by testing, not in its docs: page size is capped at 50; 
 
 - **No promises:** every sentence a customer can receive is in `replies.ts`. The model writes none of them. A test scans the whole table.
 - **Personal data:** addresses are parsed locally and never sent to a model. Names, phones, emails, UPI IDs and long numbers are masked. Logs carry event names and codes, not message text.
-- **STOP:** blocked locally first, then in the TMS, so it holds during an outage. It also works while a person has taken over.
+- **STOP:** blocked locally first, then in the TMS, so it holds during an outage. It also works while a person has taken over. A customer may have said it elsewhere, to the call centre for example, and the feed still calls that parcel open. So the shipment is read before the first message; outreach waits until it can be read (`greet` in `service.ts`, `tests/history.test.ts`). The test hook waits 3 seconds at most and then starts, because it has a caller waiting.
 - **Prompt injection:** the model can only pick a label from a fixed list, and every outcome needs the customer's yes.
 
 ## Worst cases

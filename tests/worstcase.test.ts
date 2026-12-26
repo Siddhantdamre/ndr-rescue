@@ -76,7 +76,7 @@ test('one broken delivery in the feed does not hide the others', async () => {
   for (const b of broken) { const awb = tms.add('ADDRESS_ISSUE'); Object.assign(tms.ships.get(awb)!.ndr, b); }
   good.push(tms.add('COD_NOT_READY')); await svc.poll(true);
   for (const awb of good) assert.ok(svc.store.get('shipment', `${svc.liveTenant}:${awb}`), 'a healthy delivery is missing');
-  svc.outreach(NOW);
+  await svc.outreach(NOW);
   for (const s of svc.store.all('shipment')) { const c = s.conversationId ? svc.store.get('conversation', s.conversationId)! : svc.contact(s); await svc.agent.receive(c.id, 'hello'); assert.doesNotMatch(c.messages.map((m) => m.text).join(), /undefined|null|NaN|\{|\[object/, s.awb); }
   await tms.stop();
 });

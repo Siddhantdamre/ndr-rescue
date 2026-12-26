@@ -53,10 +53,10 @@ The public deployment is a demonstration on sandbox data. These are not done, an
 
 - [ ] Change `OPS_PASSWORD`: the current one is printed in the README for the judges. Give each person their own login.
 - [ ] Set `EVAL_HOOKS=0`.
+- [ ] Once `TMS_API_KEY` is the client's own key, **Simulate customers** uses practice deliveries only, never real parcels. The demo button on the first page still asks their system for a test delivery, so check with them that it refuses, or take the page down.
 - [ ] Set `QUIET_HOURS` (for example `21-9`) once Operations and Legal agree on the hours.
 - [ ] Connect a WhatsApp Business number with approved templates.
 - [ ] For SMS and keypad calls: buy an Indian number, set `PHONE_AUTH_TOKEN` and `PUBLIC_URL`, point it at `/api/phone/sms` and `/api/phone/call`, then try all four voices on a real phone. Messages the desk or the agent starts are not sent by SMS yet: the desk phones instead.
-- [ ] Change `OPS_PASSWORD` from the published one and turn `EVAL_HOOKS` off. Changing the password signs everybody out.
 - [ ] Agree how long to keep names, addresses and messages. Nothing is deleted automatically today.
 - [ ] Turn on database backups and practise a restore.
 - [ ] Have native speakers review the Hindi and Tamil replies.

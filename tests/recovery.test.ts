@@ -56,8 +56,8 @@ test('a hosted server visits itself so that the free host does not stop it, and 
 });
 test('in our own sandbox, weeks of running do not bury the desk; a real feed keeps its daily cap', async () => {
   const run = async (key: string) => { config.tmsKey = key; const { tms, svc } = await setup(); for (let i = 0; i < 200; i++) tms.add('COD_NOT_READY'); svc.liveTenant = svc.addTenant('k'); await svc.poll(true);
-    for (let i = 0; i < 8; i++) svc.outreach(); const first = svc.store.all('conversation').length;
-    for (const c of svc.store.all('conversation')) c.createdAt = '2026-01-01T06:00:00Z'; for (let i = 0; i < 8; i++) svc.outreach(); await tms.stop(); return [first, svc.store.all('conversation').length - first]; };
+    for (let i = 0; i < 8; i++) await svc.outreach(); const first = svc.store.all('conversation').length;
+    for (const c of svc.store.all('conversation')) c.createdAt = '2026-01-01T06:00:00Z'; for (let i = 0; i < 8; i++) await svc.outreach(); await tms.stop(); return [first, svc.store.all('conversation').length - first]; };
   try { assert.deepEqual(await run(''), [60, 3]); assert.deepEqual(await run('theirs'), [60, 60]); } finally { config.tmsKey = ''; }
 });
 test('the scripted customers never ask for a Sunday, whatever day the desk presses the button', () => {
