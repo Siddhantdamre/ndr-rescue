@@ -325,6 +325,8 @@ export interface Reading {
 }
 export interface ReadContext { now: Date; lang: Lang; addressMode: boolean; expecting?: 'line1' | 'landmark' | 'pincode' }
 
+/** STOP, in any of our languages. It is honoured whatever else is going on. */
+export const saysStop = (text: string, lang: Lang) => read(text, { now: new Date(), lang, addressMode: false }).optOut;
 export function read(text: string, ctx: ReadContext): Reading {
   for (const r of ONLY_IF) { const m = r.exec(text.normalize('NFC')); if (m) { const w = parseWhen(m[1], ctx.now); if (w.date || w.slot) { text = text.normalize('NFC').replace(m[0], `, ${m[1]},`); break; } } }
   const t = norm(text).replace(/\s+/g, ' ').trim();

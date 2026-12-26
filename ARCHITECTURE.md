@@ -173,7 +173,7 @@ Sandbox behaviour found by testing, not in its docs: page size is capped at 50; 
 
 - **No promises:** every sentence a customer can receive is in `replies.ts`. The model writes none of them. A test scans the whole table.
 - **Personal data:** addresses are parsed locally and never sent to a model. Names, phones, emails, UPI IDs and long numbers are masked. Logs carry event names and codes, not message text.
-- **STOP:** blocked locally first, then in the TMS, so it holds during an outage. It also works while a person has taken over. A customer may have said it elsewhere, to the call centre for example, and the feed still calls that parcel open. So the shipment is read before the first message; outreach waits until it can be read (`greet` in `service.ts`, `tests/history.test.ts`). The test hook waits 3 seconds at most and then starts, because it has a caller waiting.
+- **STOP:** blocked locally first, then in the TMS, so it holds during an outage. It also works while a person has taken over, and it is never refused for coming after too many messages in a minute. A customer may have said it elsewhere, to the call centre for example, and the feed still calls that parcel open. So the shipment is read before the first message; outreach waits until it can be read (`greet` in `service.ts`, `tests/history.test.ts`). The test hook waits 3 seconds at most and then starts, because it has a caller waiting.
 - **Prompt injection:** the model can only pick a label from a fixed list, and every outcome needs the customer's yes.
 
 ## Worst cases
@@ -182,7 +182,7 @@ Nobody waits for a broken TMS: a customer or the desk gets an answer within abou
 
 **The demo has a practice copy of the TMS** (`src/practice.ts`). It is another `TmsClient` with its own tenant, so the agent, the outbox and the desk run the same code. A new demo uses it only when the sandbox cannot create a delivery, or when its last save failed on every try in the past ten minutes. The chat and the desk say "Practice", its deliveries are left out of the rescue numbers, and the test hooks and real outreach never use it. The next demo returns to the sandbox by itself. A chat that already started on the sandbox stays there and waits for its save.
 
-`tests/anything.test.ts` mixes everything at random and checks the rules after every step. A failure prints its seed, and `SEED=… DAYS=1` plays that day again. What it found is kept as plain cases in `tests/lessons.test.ts`.
+`tests/anything.test.ts` mixes everything at random and checks the rules after every step. A failure prints its seed, and `SEED=… DAYS=1` plays that day again. What it found is kept as plain cases in `tests/lessons.test.ts`. `tests/channels.test.ts` does the same for one customer who uses the page, SMS and a phone call at the same moment while the desk works on the chat.
 
 `tests/worstcase.test.ts` breaks things on purpose. Each row is a test that must end with nothing booked twice and nothing booked unasked.
 

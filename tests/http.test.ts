@@ -62,6 +62,10 @@ test('customer links work by token only', async () => {
   assert.equal((await call('GET', '/api/chat/' + c.id)).status, 404);
   assert.equal((await call('GET', '/api/chat/' + c.token)).status, 200);
 });
+test('STOP is heard on the page even after too many messages in a minute', async () => {
+  const c = (await svc.startDemo('CUSTOMER_NOT_REACHABLE', 'en', 'Demo Customer'))!, say = (text: string) => call('POST', '/api/chat/' + c.token, { text }); for (let i = 0; i < 40; i++) await say('🙂');
+  assert.equal((await say('hello')).status, 429); assert.equal((await say('STOP')).status, 200); assert.equal(c.status, 'opted_out'); assert.equal((await say('STOP')).status, 429, 'one STOP opens the way, not a flood of them');
+});
 test('the 3D street hears of a booking only once the TMS holds it', async () => {
   const awb = tms.add('CUSTOMER_NOT_REACHABLE');
   const { body } = await call('POST', '/api/eval/conversations', { awb, tms_api_key: 'k' });

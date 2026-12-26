@@ -74,6 +74,15 @@ test('when the TMS saves nothing, the caller hears that it is kept, and it is se
   const w = await world(), { c, awb, from } = await w.live('CUSTOMER_NOT_REACHABLE', 'en'), call = w.dial(from); await call.step(); for (let i = 0; i < 4 && c.status !== 'confirming'; i++) await call.step('1');
   w.tms.chaos.down = true; assert.match(await call.press(/Yes,/), /saving it now/); assert.equal(c.status, 'syncing'); w.tms.chaos.down = false; for (const o of w.svc.store.all('outbox')) o.createdAt = '2026-01-01T00:00:00Z'; await w.svc.drainOutbox(); assert.ok(booked(c)); assert.equal(w.tms.writes.filter((x) => x.awb === awb).length, 1); await w.close();
 });
+test('too many messages in a minute: STOP still works, and the provider always gets an answer it can read', async () => {
+  const w = await world();
+  for (const [lang, word] of [['en', 'STOP'], ['hinglish', 'message band karo'], ['hi', 'मैसेज बंद करो'], ['ta', 'செய்தி அனுப்ப வேண்டாம்']] as const) {
+    const { c, awb, from } = await w.live('CUSTOMER_NOT_REACHABLE', lang); for (let i = 0; i < 30; i++) assert.equal((await w.sms(from, '🙂')).status, 200);
+    const n = c.messages.length, a = await w.sms(from, 'hello'), b = await w.sms(from, 'hello'); assert.deepEqual([a.status, b.status], [200, 200]); assert.match(a.text, /<Message>/); assert.ok(!b.text.includes('<Message>'), 'said once, not every time'); assert.equal(c.messages.length, n);
+    assert.equal((await w.sms(from, word)).status, 200); assert.equal(c.status, 'opted_out', lang); assert.equal(w.tms.ships.get(awb)!.optedOut, true, lang);
+  }
+  const { c, from } = await w.live('CUSTOMER_NOT_REACHABLE', 'en'), call = w.dial(from), other = w.dial(from); await call.step(); for (let i = 0; i < 31; i++) await w.sms(from, '🙂'); await other.step(); assert.ok(other.over()); await call.step('9'); assert.equal(c.status, 'opted_out', 'the list is old and the minute is full, but 9 is STOP'); await w.close();
+});
 test('without the provider’s token both doors do not exist', async () => {
   config.phoneAuthToken = ''; const svc = new Service({ store: new Store({}), llm: null }), server = createApp(svc).listen(0); for (const p of ['sms', 'call']) assert.equal((await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/api/phone/${p}`, { method: 'POST' })).status, 404); server.closeAllConnections(); server.close();
 });

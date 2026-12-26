@@ -18,6 +18,7 @@ import { cityFor } from './nlu.ts';
 import { canCheck, checked, checkPlanned } from './check.ts';
 import { warn } from './outside.ts';
 import { type Form, Phone, signed } from './phone.ts';
+import { saysStop } from './nlu.ts';
 import { hmac, log } from './privacy.ts';
 import { keepAwake, Service } from './service.ts';
 import { StoreError } from './store.ts';
@@ -30,15 +31,15 @@ const same = (a: string, b: string) => timingSafeEqual(Buffer.from(hmac(a)), Buf
 const finds = (s: Shipment, needle: string) => s.awb.toLowerCase().includes(needle) || s.customer.name.toLowerCase().includes(needle) || s.address.pincode === needle || s.address.city.toLowerCase() === needle;
 class HttpError extends Error { status: number; constructor(status: number, message: string) { super(message); this.status = status; } }
 
-/** Fixed-window counter per caller (or per `who`), enough to stop a script from burning the shared TMS quota. */
-function throttle(max: number, seconds: number, who: (req: Request) => string = (req) => req.ip ?? '') {
+/** Fixed-window counter per caller (or per `who`), enough to stop a script from burning the shared TMS quota. `always` lets a request through that may never be refused: a customer's STOP. `full` answers in place of a 429. */
+function throttle(max: number, seconds: number, who: (req: Request) => string = (req) => req.ip ?? '', always: (req: Request) => boolean = () => false, full?: (req: Request, res: Response, first: boolean) => void) {
   const hits = new Map<string, { n: number; until: number }>();
-  return (req: Request, _res: Response, next: NextFunction) => {
+  return (req: Request, res: Response, next: NextFunction) => {
     const now = Date.now(), k = who(req);
     if (hits.size > 5000) for (const [key, h] of hits) if (h.until < now) hits.delete(key);
     const h = hits.get(k);
     if (!h || h.until < now) hits.set(k, { n: 1, until: now + seconds * 1000 });
-    else if (++h.n > max) throw new HttpError(429, 'Too many requests. Please wait a moment.');
+    else if (++h.n > max && !always(req)) { if (full) return full(req, res, h.n === max + 1); throw new HttpError(429, 'Too many requests. Please wait a moment.'); }
     next();
   };
 }
@@ -102,7 +103,7 @@ export function createApp(svc: Service, holdMs = 25_000) {
     const phone = new Phone(svc.agent, () => svc.store.all('conversation')), from = (req: Request) => String(req.body?.From ?? '');
     const door = [express.urlencoded({ extended: false, limit: '16kb', parameterLimit: 100 }), (req: Request, _res: Response, next: NextFunction) => {
       const form = req.body as Form | undefined; if (!form || Object.values(form).some((v) => typeof v !== 'string') || !signed(config.phoneAuthToken, config.publicUrl + req.originalUrl, form, req.get('x-twilio-signature') ?? '')) throw new HttpError(403, 'Not signed by the phone provider'); next();
-    }, throttle(30, 60, from)];
+    }, throttle(30, 60, from, (req) => phone.stops(req.body as Form), (req, res, first) => { res.type('text/xml').send(phone.slow(req.body as Form, first)); })];
     app.post('/api/phone/sms', ...door, async (req, res) => { res.type('text/xml').send(await phone.sms(req.body as Form)); });
     app.post('/api/phone/call', ...door, async (req, res) => { res.type('text/xml').send(await phone.call(req.body as Form, typeof req.query.at === 'string' ? req.query.at : undefined)); });
   }
@@ -141,7 +142,9 @@ export function createApp(svc: Service, holdMs = 25_000) {
   });
   // Counted per chat, because thousands of customers on one mobile network can share an address.
   const perChat = (req: Request) => byToken(req).id;
-  app.post('/api/chat/:token', throttle(40, 60, perChat), async (req, res) => {
+  /** Once stopped, a chat stays stopped, so this opens the way for one message and not for a flood. */
+  const stops = (req: Request) => { const c = byToken(req), t = req.body?.text; return c.status !== 'opted_out' && typeof t === 'string' && t.length <= 1000 && saysStop(t, c.lang); };
+  app.post('/api/chat/:token', throttle(40, 60, perChat, stops), async (req, res) => {
     const c = byToken(req);
     const replies = await svc.agent.receive(c.id, str(req.body?.text, 'text', 1000), req.body?.voice === true ? 'voice' : undefined);
     res.json({ replies });

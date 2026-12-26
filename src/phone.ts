@@ -3,6 +3,7 @@ import type { Agent } from './agent.ts';
 import type { Choice } from './choices.ts';
 import { config } from './config.ts';
 import { showBooking } from './dates.ts';
+import { saysStop } from './nlu.ts';
 import { log, phoneHash } from './privacy.ts';
 import type { Conversation, Lang, Pending } from './types.ts';
 
@@ -20,7 +21,7 @@ export function signed(secret: string, url: string, form: Form, given: string): 
 /** What only a person may finish for somebody who is known by nothing but a phone number. */
 export const needsPerson = (p: Pending | null) => !!(p?.rto || p?.address);
 
-const T: Record<'hello' | 'press' | 'person' | 'stop' | 'chosen' | 'booked' | 'handed' | 'saving' | 'noted' | 'stopped' | 'none' | 'wrong' | 'bye', Record<Lang, string>> = {
+const T: Record<'hello' | 'press' | 'person' | 'stop' | 'chosen' | 'booked' | 'handed' | 'saving' | 'noted' | 'stopped' | 'none' | 'wrong' | 'slow' | 'bye', Record<Lang, string>> = {
   hello: { en: 'Hello, this is Dellivery, about your {brand} parcel.', hinglish: 'Namaste, yeh Dellivery hai, aapke {brand} parcel ke baare mein.', hi: 'नमस्ते, यह Dellivery है, आपके {brand} पार्सल के बारे में।', ta: 'வணக்கம், Dellivery பேசுகிறோம், உங்கள் {brand} பார்சல் பற்றி.' },
   press: { en: 'For {what}, press {n}.', hinglish: '{what} ke liye {n} dabaiye.', hi: '{what} के लिए {n} दबाइए।', ta: '{what} என்றால் {n} அழுத்தவும்.' },
   person: { en: 'To talk to a person, press 0.', hinglish: 'Kisi se baat karne ke liye 0 dabaiye.', hi: 'किसी व्यक्ति से बात करने के लिए 0 दबाइए।', ta: 'ஒருவரிடம் பேச 0 அழுத்தவும்.' },
@@ -33,6 +34,7 @@ const T: Record<'hello' | 'press' | 'person' | 'stop' | 'chosen' | 'booked' | 'h
   stopped: { en: 'We will not message you again.', hinglish: 'Ab hum aapko message nahi karenge.', hi: 'अब हम आपको मैसेज नहीं करेंगे।', ta: 'இனி நாங்கள் செய்தி அனுப்ப மாட்டோம்.' },
   none: { en: 'We cannot find a delivery waiting for this number.', hinglish: 'Is number ke liye koi delivery nahi mili.', hi: 'इस नंबर के लिए कोई डिलीवरी नहीं मिली।', ta: 'இந்த எண்ணுக்கு டெலிவரி எதுவும் இல்லை.' },
   wrong: { en: 'Sorry, that key is not in the list.', hinglish: 'Maaf kijiye, yeh number list mein nahi hai.', hi: 'माफ़ कीजिए, यह नंबर सूची में नहीं है।', ta: 'மன்னிக்கவும், அந்த எண் பட்டியலில் இல்லை.' },
+  slow: { en: 'We are getting many messages from you. Please wait a minute and try again.', hinglish: 'Aapke bahut saare message aa rahe hain. Ek minute baad phir koshish kijiye.', hi: 'आपके बहुत सारे मैसेज आ रहे हैं। एक मिनट बाद फिर कोशिश कीजिए।', ta: 'உங்களிடமிருந்து நிறைய செய்திகள் வருகின்றன. ஒரு நிமிடம் கழித்து மீண்டும் முயற்சிக்கவும்.' },
   bye: { en: 'Thank you.', hinglish: 'Dhanyavaad.', hi: 'धन्यवाद।', ta: 'நன்றி.' },
 };
 const tell = (k: keyof typeof T, l: Lang, v: Record<string, string> = {}) => T[k][l].replace(/\{(\w+)\}/g, (_, x: string) => v[x] ?? '');
@@ -57,6 +59,14 @@ export class Phone {
     c.heard = [...(c.heard ?? []), id].slice(-30); return false;
   }
 
+  /** STOP by SMS or the key 9: never refused, however many messages came before it. */
+  stops(form: Form): boolean { const c = this.find(form.From ?? ''); return !!c && c.status !== 'opted_out' && (form.Digits === '9' || saysStop((form.Body ?? '').slice(0, 1000), c.lang)); }
+  /** Too many messages from one number. The provider must still get an answer it can read; an SMS says it once, because every SMS costs money. */
+  slow(form: Form, first: boolean): string {
+    const c = this.find(form.From ?? ''), l = c?.lang ?? 'en', quiet = !c || c.status === 'opted_out'; if (form.MessageSid) return twiml(first && !quiet ? `<Message>${xml(tell('slow', l))}</Message>` : '');
+    return twiml((quiet ? '' : speak(l, [tell('slow', l)])) + '<Hangup/>');
+  }
+
   async sms(form: Form): Promise<string> {
     const c = this.find(form.From ?? ''), text = (form.Body ?? '').trim(); if (!c || !text || this.again(c, form.MessageSid ?? '')) return twiml('');
     const replies = await this.agent.receive(c.id, text.slice(0, 1000), 'sms'); log('phone.sms', { conversation: c.id, answered: replies.length > 0 });
@@ -67,7 +77,7 @@ export class Phone {
   async call(form: Form, at: string | undefined): Promise<string> {
     const c = this.find(form.From ?? ''); if (!c) return twiml(speak('en', [tell('none', 'en')]) + speak('hi', [tell('none', 'hi')]) + '<Hangup/>');
     const key = form.Digits ?? '', first = at === undefined, before: string[] = first ? [tell('hello', c.lang, { brand: c.brand })] : [];
-    if (!first && key && at === String(c.messages.length)) {
+    if (!first && key && (key === '9' || at === String(c.messages.length))) { // 9 is STOP in every list, so it counts even when the list has changed
       const text = key === '0' ? 'I want to talk to a person' : key === '9' ? 'STOP' : this.menu(c)[Number(key) - 1]?.text;
       if (!text) before.push(tell('wrong', c.lang)); else { const l = c.lang; await this.agent.receive(c.id, text, 'call'); if (key === '0' || key === '9') c.lang = l; log('phone.key', { conversation: c.id }); }
     }
