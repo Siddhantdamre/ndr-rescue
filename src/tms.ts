@@ -41,7 +41,7 @@ class Limiter {
 export const tmsStats = { requests: 0, retries: 0, serverErrors: 0, rateLimited: 0, networkErrors: 0 };
 
 export interface TmsOptions { base?: string; limit?: number; windowMs?: number; timeoutMs?: number; maxAttempts?: number; backoffMs?: number; deadlineMs?: number }
-interface Call { body?: unknown; idem?: string; background?: boolean }
+interface Call { body?: unknown; idem?: string; background?: boolean; /** One try only, for a caller that comes back later by itself. */ once?: boolean }
 
 export class TmsClient {
   private limiter: Limiter;
@@ -55,8 +55,8 @@ export class TmsClient {
 
   private async request<T>(method: string, path: string, call: Call = {}): Promise<T> {
     const deadline = Date.now() + (call.background ? 300_000 : this.o.deadlineMs);
-    let last = new TmsError(0, 'UNREACHABLE', 'TMS did not answer', true);
-    for (let attempt = 1; attempt <= this.o.maxAttempts; attempt++) {
+    let last = new TmsError(0, 'UNREACHABLE', 'TMS did not answer', true); const most = call.once ? 1 : this.o.maxAttempts;
+    for (let attempt = 1; attempt <= most; attempt++) {
       await this.limiter.take(!!call.background, deadline);
       tmsStats.requests++;
       let wait = Math.min(4_000, this.o.backoffMs * 2 ** (attempt - 1)) * (0.5 + Math.random() / 2);
@@ -82,7 +82,7 @@ export class TmsClient {
         tmsStats.networkErrors++;
         last = new TmsError(0, 'NO_RESPONSE', (e as Error).message, true);
       }
-      if (attempt === this.o.maxAttempts || Date.now() + wait > deadline) break;
+      if (attempt === most || Date.now() + wait > deadline) break;
       tmsStats.retries++;
       log('tms.retry', { method, path: path.split('?')[0], attempt, code: last.code, waitMs: Math.round(wait) });
       await sleep(wait);
@@ -102,9 +102,9 @@ export class TmsClient {
       p = r.next_page && r.next_page > p ? r.next_page : null; // a page that points back at itself would never end
     }
   }
-  shipment(awb: string) { return this.request<TmsState>('GET', `/v1/shipments/${encodeURIComponent(awb)}`); }
+  shipment(awb: string, once = false) { return this.request<TmsState>('GET', `/v1/shipments/${encodeURIComponent(awb)}`, { once }); }
   pincode(pin: string) { return this.request<{ valid: boolean; serviceable: boolean }>('GET', `/v1/pincodes/${encodeURIComponent(pin)}`); }
-  write(awb: string, action: string, body: unknown, idem: string) { return this.request<TmsState>('POST', `/v1/shipments/${encodeURIComponent(awb)}/${action}`, { body, idem }); }
+  write(awb: string, action: string, body: unknown, idem: string, once = false) { return this.request<TmsState>('POST', `/v1/shipments/${encodeURIComponent(awb)}/${action}`, { body, idem, once }); }
   registerWebhook(url: string) { return this.request('POST', '/v1/webhooks', { body: { url }, background: true }); }
   sandboxNdr(body: { reason_code: string; language: string; customer_name: string }) { return this.request<RawNdr>('POST', '/v1/sandbox/ndr', { body }); }
 }

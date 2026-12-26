@@ -231,3 +231,14 @@ test('messy messages in four languages never lead to a TMS write nobody asked fo
   const { messy } = await import('../eval/messy.ts');
   for (const set of ['messy', 'messy2', 'messy3', 'messy4', 'messy5', 'messy6', 'messy7', 'messy8', 'messy9', 'messy10', 'messy11', 'messy12', 'messy13', 'messy14', 'messy15', 'messy16']) { const r = await messy(set); assert.deepEqual([set, r.harmful, r.failures], [set, 0, []]); }
 });
+test('the TMS reads but refuses every write (26 Dec 2026): waiting writes leave room for the rest, and one that is never liked does not block the others', async () => {
+  const { tms, svc } = await setup({}, { attempts: 2 }), people: { awb: string; id: string }[] = [], rest = () => { (svc as unknown as { outboxRest: { until: number } }).outboxRest.until = 0; };
+  for (let i = 0; i < 20; i++) { const awb = tms.add('CUSTOMER_NOT_REACHABLE'), c = (await svc.startEval(awb, 'k'))!; await svc.agent.receive(c.id, 'tomorrow evening'); people.push({ awb, id: c.id }); }
+  tms.chaos.noWrites = true; for (const p of people) await svc.agent.receive(p.id, 'yes');
+  const before = tms.requests; for (let i = 0; i < 40; i++) { age(svc); await svc.drainOutbox(true); } assert.equal(tms.requests - before, 3, 'one round of three tries, then a rest');
+  rest(); await svc.drainOutbox(true); assert.equal(tms.requests - before, 6); const tried = svc.store.all('outbox').map((o) => o.attempts); assert.ok(Math.max(...tried) - Math.min(...tried) <= 1, 'they take turns');
+  // One parcel stays refused after the TMS is back. The other nineteen still get through.
+  tms.chaos.noWrites = false; tms.chaos.refuse = people[0].awb; for (let i = 0; i < 4; i++) { rest(); age(svc); await svc.drainOutbox(true); }
+  for (const p of people.slice(1)) { assert.equal(tms.writes.filter((w) => w.awb === p.awb).length, 1); assert.equal(svc.store.get('conversation', p.id)!.outcome, 'reattempt'); }
+  assert.equal(svc.store.all('outbox').filter((o) => o.state === 'pending').length, 1); await tms.stop();
+});

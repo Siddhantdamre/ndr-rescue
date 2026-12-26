@@ -43,6 +43,7 @@ export class Service {
   private nudging = new Set<string>();
   private starting = new Map<string, Promise<Conversation | null>>();
   private halted = false;
+  private outboxRest = { until: 0, rounds: 0 };
 
   constructor(o: ServiceOptions = {}) {
     this.store = o.store ?? new Store({ databaseUrl: config.databaseUrl, sqlitePath: config.sqlitePath });
@@ -194,7 +195,7 @@ export class Service {
     every('poll', config.pollSeconds, async () => { try { await this.poll(false); } catch (e) { if (!(await this.renewSandbox(e))) throw e; } });
     every('outreach', 20, async () => this.outreach());
     every('silence', 10, () => this.silence());
-    every('outbox', 15, () => this.drainOutbox());
+    every('outbox', 15, () => this.drainOutbox(true));
     if (config.channelWebhook) every('channels', 5, () => this.channels.deliver());
     if (config.outside) {
       every('weather', 30, async () => { this.watchAreas(); await this.outside.readWeather(); });
@@ -273,12 +274,22 @@ export class Service {
       else if (c.voice === 'ringing' ? quiet * 60 >= config.voiceRingSeconds : quiet >= config.handoffMinutes) await this.agent.noReply(c);
     } catch (e) { if (e instanceof StoreError) throw e; log('silence.skipped', { conversation: c.id, message: (e as Error).message }); }
   }
-  async drainOutbox() {
-    const pending = this.store.all('outbox').filter((o) => o.state === 'pending').sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  /**
+   * `patient` is how the worker calls it. In a long outage every waiting write tried six times every 15 seconds would eat the
+   * whole request limit, and then nothing else gets through: no new deliveries, no waiting customer. So each gets one try, three
+   * failures in a row end the round, and the rounds move apart, up to two minutes. The first success brings them back together.
+   */
+  async drainOutbox(patient = false) {
+    if (patient && Date.now() < this.outboxRest.until) return;
+    // Least tried first, so that one write the TMS never likes cannot hold up the others.
+    const pending = this.store.all('outbox').filter((o) => o.state === 'pending').sort((a, b) => (patient ? a.attempts - b.attempts : 0) || a.createdAt.localeCompare(b.createdAt));
+    let failed = 0;
     for (const item of pending) try {
       const s = this.store.get('shipment', item.shipmentKey);
       if (!s || Date.now() - Date.parse(item.createdAt) < 10_000) continue; // the request that created it may still be trying
-      const result = await this.outbox.resume(item, s, this.agent.now());
+      const result = await this.outbox.resume(item, s, this.agent.now(), patient);
+      if (result.state !== 'pending') { failed = 0; this.outboxRest = { until: 0, rounds: 0 }; }
+      else if (patient && ++failed >= 3) { const rounds = this.outboxRest.rounds + 1; this.outboxRest = { until: Date.now() + Math.min(120_000, 15_000 * 2 ** rounds), rounds }; log('outbox.resting', { waiting: pending.length, rounds }); break; }
       const c = item.conversationId ? this.store.get('conversation', item.conversationId) : undefined;
       if (c) await this.agent.settle(c, item.action, result);
     } catch (e) { if (e instanceof StoreError) throw e; log('outbox.skipped', { action: item.action, message: (e as Error).message }); } // one bad item must not hold up the bookings behind it

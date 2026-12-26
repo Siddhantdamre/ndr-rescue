@@ -51,12 +51,12 @@ export class Outbox {
    * A write that waited out an outage. If its slot is over by now, sending it would book a visit in the past, but it may
    * also have landed long ago with only the answer lost. So the TMS is asked first.
    */
-  async resume(item: OutboxItem, s: Shipment, now: Date): Promise<WriteResult> {
+  async resume(item: OutboxItem, s: Shipment, now: Date, once = false): Promise<WriteResult> {
     const b = item.payload as unknown as Booking, client = this.client(s.tenant);
-    if (item.action !== 'reattempt' || !client || !checkDate(b.date, b.slot, now)) return this.send(item, s);
+    if (item.action !== 'reattempt' || !client || !checkDate(b.date, b.slot, now)) return this.send(item, s, once);
     if (this.inFlight.has(item.id)) return { state: 'pending' };
     let tms: TmsState;
-    try { tms = await client.shipment(s.awb); } catch { return { state: 'pending' }; }
+    try { tms = await client.shipment(s.awb, once); } catch { return { state: 'pending' }; }
     if (tms?.next_attempt?.date === b.date && tms.next_attempt.slot === b.slot) { this.finish(item, s, tms); return { state: 'done', tms }; }
     item.state = 'rejected'; item.error = 'SLOT_PASSED';
     this.store.save('outbox', item.id, item);
@@ -69,7 +69,7 @@ export class Outbox {
     this.store.save('outbox', item.id, item);
   }
 
-  async send(item: OutboxItem, s: Shipment): Promise<WriteResult> {
+  async send(item: OutboxItem, s: Shipment, once = false): Promise<WriteResult> {
     const client = this.client(s.tenant);
     if (!client || this.inFlight.has(item.id)) return { state: 'pending' };
     this.inFlight.add(item.id);
@@ -77,7 +77,7 @@ export class Outbox {
       item.attempts++;
       this.store.save('outbox', item.id, item);
       await this.store.flush();
-      const tms = await client.write(s.awb, item.action, item.payload, item.id);
+      const tms = await client.write(s.awb, item.action, item.payload, item.id, once);
       this.finish(item, s, tms);
       return { state: 'done', tms };
     } catch (e) {
