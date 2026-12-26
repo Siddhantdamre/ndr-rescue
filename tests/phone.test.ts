@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { test } from 'node:test';
 import { config } from '../src/config.ts';
 import { doorWord } from '../src/doorword.ts';
-import { signature } from '../src/phone.ts';
+import { signature, signed } from '../src/phone.ts';
 import { phoneHash } from '../src/privacy.ts';
 import { createApp } from '../src/server.ts';
 import { Service } from '../src/service.ts';
@@ -76,4 +76,10 @@ test('when the TMS saves nothing, the caller hears that it is kept, and it is se
 });
 test('without the provider’s token both doors do not exist', async () => {
   config.phoneAuthToken = ''; const svc = new Service({ store: new Store({}), llm: null }), server = createApp(svc).listen(0); for (const p of ['sms', 'call']) assert.equal((await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/api/phone/${p}`, { method: 'POST' })).status, 404); server.closeAllConnections(); server.close();
+});
+test('our signature is the one Twilio\'s own libraries expect, and one changed key breaks it', () => {
+  // The values of twilio-python's tests/unit/test_request_validator.py and twilio-node's spec/validation.spec.js.
+  const url = 'https://mycompany.com/myapp.php?foo=1&bar=2', form = { CallSid: 'CA1234567890ABCDE', Caller: '+14158675309', Digits: '1234', From: '+14158675309', To: '+18005551212' }, theirs = 'RSOYDt4T1cUTdK1PDd93/VVr8B8=';
+  assert.equal(signature('12345', url, form), theirs); assert.equal(signed('12345', url, form, theirs), true);
+  assert.equal(signed('12345', url, { ...form, Digits: '1235' }, theirs), false); assert.equal(signed('', url, form, theirs), false);
 });
