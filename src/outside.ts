@@ -44,16 +44,24 @@ export function readWeather(one: unknown): Map<string, Hour> {
   return out;
 }
 const plain = (s: string) => s.replace(/<!\[CDATA\[|\]\]>/g, '').replace(/<[^>]*>/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
+const between = (s: string, from: string, to: string) => { const a = s.indexOf(from), b = a < 0 ? -1 : s.indexOf(to, a); return b < 0 ? null : s.slice(a + from.length, b); };
+/** Reads at most this much. A service that sends without end must not fill our memory. */
+async function body(r: Response, most: number): Promise<string> {
+  const parts: Uint8Array[] = []; let size = 0;
+  if (r.body) for await (const x of r.body as unknown as AsyncIterable<Uint8Array>) { parts.push(x); if ((size += x.length) >= most) break; } // leaving the loop ends the download
+  return Buffer.concat(parts).toString('utf8').slice(0, most);
+}
 /** The list of alerts. NDMA serves it as a page or as RSS, depending on who asks, so both are read. */
 export function readAlertList(text: string): { id: string; text: string }[] {
   const out = new Map<string, string>();
-  for (const m of text.matchAll(/<a\b[^>]*identifier=(\d{6,30})[^>]*>([\s\S]*?)<\/a>/g)) out.set(m[1], plain(m[2]));
-  for (const m of text.matchAll(/<item>([\s\S]*?)<\/item>/g)) { const id = /identifier=(\d{6,30})/.exec(m[1])?.[1], title = /<title>([\s\S]*?)<\/title>/.exec(m[1])?.[1]; if (id && title) out.set(id, plain(title)); }
+  // Cut at the tags, not searched with one long pattern: on a broken page that would take minutes and nobody else would be answered.
+  for (const part of text.split('<a ').slice(1)) { const open = part.indexOf('>'), end = part.indexOf('</a>'), id = open >= 0 && end > open ? /identifier=(\d{6,30})/.exec(part.slice(0, Math.min(open, 1000)))?.[1] : null; if (id) out.set(id, plain(part.slice(open + 1, end))); }
+  for (const part of text.split('<item>').slice(1)) { const item = part.slice(0, 20_000), id = /identifier=(\d{6,30})/.exec(item)?.[1], title = between(item, '<title>', '</title>'); if (id && title && part.includes('</item>')) out.set(id, plain(title)); }
   return [...out].map(([id, t]) => ({ id, text: t }));
 }
 /** One alert in the Common Alerting Protocol. Tests, drills and cancelled alerts count as none. */
 export function readAlert(id: string, city: string, xml: string): Alert | null {
-  const tag = (n: string) => plain(new RegExp(`<(?:cap:)?${n}>([\\s\\S]*?)</(?:cap:)?${n}>`).exec(xml)?.[1] ?? '').slice(0, 600);
+  const tag = (n: string) => plain((between(xml, `<${n}>`, `</${n}>`) ?? between(xml, `<cap:${n}>`, `</cap:${n}>`) ?? '').slice(0, 5000)).slice(0, 600);
   const until = Date.parse(tag('expires')); if (Number.isNaN(until) || tag('status') !== 'Actual' || tag('msgType') === 'Cancel') return null;
   return { id, city, event: tag('event') || 'Alert', severity: tag('severity'), text: tag('headline'), by: tag('sender'), until: new Date(until).toISOString(), url: `${ALERTS}FetchXMLFile?identifier=${id}` };
 }
@@ -100,7 +108,7 @@ export class Outside {
     const due = [...this.areas].filter(([, a]) => now - a.at >= FRESH).slice(0, 40); if (!due.length) return;
     try {
       const q = new URLSearchParams({ latitude: due.map(([k]) => k.split(',')[0]).join(','), longitude: due.map(([k]) => k.split(',')[1]).join(','), hourly: 'precipitation,weather_code,wind_gusts_10m,temperature_2m,visibility', timezone: 'Asia/Kolkata', forecast_days: '5' });
-      const body = await (await this.get(`${WEATHER}?${q}`)).json() as unknown, list = Array.isArray(body) ? body : [body];
+      const answer = JSON.parse(await body(await this.get(`${WEATHER}?${q}`), 5_000_000)) as unknown, list = Array.isArray(answer) ? answer : [answer];
       if (list.length !== due.length) throw new Error('unexpected answer');
       const read = list.map(readWeather); due.forEach(([, a], i) => { a.hours = read[i]; a.at = now; });
       this.weather.at = new Date(now).toISOString(); this.weather.error = null; this.onNews();
@@ -109,13 +117,13 @@ export class Outside {
   /** Reads the official alerts and keeps those that name one of these cities and are still in force. */
   async readAlerts(cities: string[]) {
     try {
-      const list = readAlertList((await (await this.get(ALERTS + 'rss/rss_india.xml')).text()).slice(0, 3_000_000)).sort((a, b) => b.id.localeCompare(a.id)), now = this.now(), found: Alert[] = [];
+      const list = readAlertList(await body(await this.get(ALERTS + 'rss/rss_india.xml'), 3_000_000)).sort((a, b) => b.id.localeCompare(a.id)), now = this.now(), found: Alert[] = [];
       let asked = 0;
       for (const item of list) {
         const city = cities.filter((c) => names(c, item.text)).join(', '); if (!city) continue;
         if (!this.seen.has(item.id)) {
           if (asked++ >= 10) continue; // the rest comes with the next reading
-          try { this.seen.set(item.id, readAlert(item.id, city, (await (await this.get(`${ALERTS}FetchXMLFile?identifier=${item.id}`)).text()).slice(0, 500_000))); } catch { continue; }
+          try { this.seen.set(item.id, readAlert(item.id, city, await body(await this.get(`${ALERTS}FetchXMLFile?identifier=${item.id}`), 500_000))); } catch { continue; }
         }
         const a = this.seen.get(item.id); if (a && Date.parse(a.until) > now) found.push({ ...a, city });
       }

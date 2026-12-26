@@ -111,3 +111,16 @@ test('the demo still opens while the sandbox cannot create deliveries, each time
   const [a, b] = await Promise.all([demo(), demo()]); assert.equal(a.status, 200); assert.equal(b.status, 200); assert.notEqual(a.body.url, b.body.url); assert.equal((await demo()).status, 503, 'none left with this reason');
   const c = w.svc.store.all('conversation'); assert.equal(c.length, 2); assert.equal(new Set(c.map((x) => x.shipmentKey)).size, 2); assert.ok(c.every((x) => x.reason === 'ADDRESS_ISSUE' && x.lang === 'ta' && x.source === 'demo')); await w.close();
 });
+test('a broken or endless alert page is dropped quickly, and everybody else is still answered', async () => {
+  for (const x of ['<a ', '<item>', '<a identifier=1', '<item><title>', '<a identifier=123456>', '<![CDATA[']) { const t = performance.now(); readAlertList(x.repeat(3_000_000 / x.length)); readAlert('1', 'Pune', x.repeat(500_000 / x.length)); readAlert('1', 'Pune', '<expires>'.repeat(50_000)); assert.ok(performance.now() - t < 1500, `${x} took ${Math.round(performance.now() - t)} ms`); }
+  let sent = 0; const endless = (async () => new Response(new ReadableStream({ pull(c) { sent += 65_536; c.enqueue(new Uint8Array(65_536).fill(97)); } }))) as unknown as typeof fetch, o = new Outside(endless);
+  await o.readAlerts(['Pune']); assert.ok(sent < 4_000_000, 'the download was ended'); o.watch({ city: 'Pune', pincode: '411001' }); await assert.rejects(o.readWeather()); assert.ok(o.weather.error);
+});
+test('one chat from every side at once: two tabs, the desk and a messaging service together book once', async () => {
+  const w = await world(), awb = w.tms.add('CUSTOMER_NOT_REACHABLE', 'en'); await w.svc.poll(true); w.tms.chaos.loseResponse = 0.5; const { conversation_id: id, chat_url } = (await w.svc.channels.take('app', awb))!, token = chat_url.split('/c/')[1];
+  const tab = (text: string) => fetch(`${w.base}/api/chat/${token}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }) }).then((r) => r.status);
+  await tab(evening.en); const c = w.svc.store.get('conversation', id)!; assert.equal(c.status, 'confirming');
+  const all = await Promise.all([tab('yes'), tab('yes'), w.svc.channels.take('app', awb, 'yes', 'm1'), w.svc.channels.take('app', awb, 'yes', 'm1'), tab('yes'), w.svc.agent.remind(c), tab('yes')]); assert.ok(all.filter((x) => typeof x === 'number').every((x) => x === 200));
+  const [, , one, two] = all as { messages: unknown[] }[]; assert.ok(one.messages.length); assert.ok(two.messages.length, 'the repeat carries the answer too');
+  w.tms.chaos = {}; for (const o of w.svc.store.all('outbox')) o.createdAt = new Date(Date.now() - 60_000).toISOString(); await w.svc.drainOutbox(); assert.equal(w.tms.writes.length, 1); assert.equal(c.status, 'resolved'); await w.close();
+});

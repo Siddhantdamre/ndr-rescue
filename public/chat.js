@@ -1,7 +1,7 @@
 const $ = (id) => document.getElementById(id);
 const api = '/api/chat/' + location.pathname.split('/').pop();
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
-let state = null, shown = '', sending = false, inCall = false;
+let state = null, shown = '', sending = false, inCall = false, lost = null;
 
 async function req(path = '', body) {
   const r = await fetch(api + path, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {});
@@ -77,7 +77,7 @@ function words() { const [hint, go] = UI[state.lang]; if ($('t').placeholder ===
 async function refresh() {
   if (sending) return;
   try {
-    const next = await req(); if (sending) return; if (!state) { $('err').textContent = ''; $('f').hidden = false; } state = next;
+    const next = await req(); if (sending) return; settleLost(next); if (!state) { $('err').textContent = ''; $('f').hidden = false; } state = next;
     $('brand').textContent = state.brand + ' × Dellivery'; $('state').textContent = ROLE[state.lang][state.withDesk ? 1 : 0]; $('call').textContent = ROLE[state.lang][2]; $('call').hidden = $('more').hidden = state.optedOut; draw(); drawOrder(); drawQuick(); words();
     // Inside the 3D page, tell the street what the server now holds.
     if (HOME) parent.postMessage({ ndr: { status: state.status, outcome: state.outcome, booking: state.booking, doorWord: state.doorWord, disputed: state.disputed } }, location.origin);
@@ -85,10 +85,15 @@ async function refresh() {
     if (state.voice !== 'ringing' && !inCall && $('ring').open) $('ring').close();
   } catch (e) { if (!state) { $('err').textContent = e instanceof TypeError ? 'No connection. Trying again…' : e.message; $('f').hidden = true; if (e.status === 404) clearInterval(polling), line.close(); } }
 }
+/** The line can drop after our message arrived and before the answer did. Then it was sent after all, and must not be offered for sending again. */
+function settleLost(next) {
+  if (!lost || !next.messages.slice(lost.from).some((m) => m.from === 'customer' && m.text.trim() === lost.text)) return;
+  if ($('t').value.trim() === lost.text) $('t').value = ''; $('err').textContent = ''; lost = null;
+}
 async function send(text, voice) {
-  sending = true; $('err').textContent = ''; draw(text); drawQuick();
+  sending = true; lost = null; const from = state.messages.length; $('err').textContent = ''; draw(text); drawQuick();
   try { return (await req('', { text, voice })).replies; }
-  catch (e) { $('err').textContent = e instanceof TypeError ? 'No connection. Your message was not sent; please try again.' : e.message; if (!voice) $('t').value = text; return []; }
+  catch (e) { $('err').textContent = e instanceof TypeError ? 'No connection. Your message was not sent; please try again.' : e.message; if (!voice) $('t').value = text; lost = { text: text.trim(), from }; return []; }
   finally { sending = false; shown = ''; await refresh(); }
 }
 $('f').addEventListener('submit', (e) => { e.preventDefault(); const t = $('t').value.trim(); if (!t || sending) return; $('t').value = ''; send(t); });

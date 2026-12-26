@@ -18,7 +18,7 @@ export function signed(secret: string, at: string, body: string, given: string, 
 const KEEP_SEEN = 50;
 
 export class Channels {
-  private readonly svc: Service; private readonly ask: typeof fetch; private answering = new Map<string, number>();
+  private readonly svc: Service; private readonly ask: typeof fetch; private answering = new Map<string, number>(); private reading = new Map<string, Promise<unknown>>();
   constructor(svc: Service, ask: typeof fetch = fetch) { this.svc = svc; this.ask = ask; }
 
   /** Everything written to the customer that this channel has not been given yet. */
@@ -37,13 +37,16 @@ export class Channels {
     const c = this.find(awb); if (!c) return null;
     c.channel = { name, sent: c.channel?.sent ?? 0, seen: c.channel?.seen ?? [] };
     // Messaging services send the same message again when an answer is slow. It must not be answered, or book, twice.
-    const again = !!messageId && c.channel.seen.includes(messageId);
+    const again = !!messageId && c.channel.seen.includes(messageId), key = `${c.id} ${messageId}`;
+    // The repeat can arrive while the first is still being answered. It waits, so that it carries the answer and not an empty list.
+    if (again) await this.reading.get(key)?.catch(() => {});
     if (text !== undefined && !again) {
       if (messageId) c.channel.seen = [...c.channel.seen, messageId].slice(-KEEP_SEEN);
       this.answering.set(c.id, (this.answering.get(c.id) ?? 0) + 1); // the replies go back in this answer, not through the webhook as well
-      try { await this.svc.agent.receive(c.id, text); }
+      const work = this.svc.agent.receive(c.id, text); if (messageId) this.reading.set(key, work);
+      try { await work; }
       catch (e) { if (messageId) c.channel.seen = c.channel.seen.filter((x) => x !== messageId); throw e; }
-      finally { const n = this.answering.get(c.id)! - 1; if (n) this.answering.set(c.id, n); else this.answering.delete(c.id); }
+      finally { this.reading.delete(key); const n = this.answering.get(c.id)! - 1; if (n) this.answering.set(c.id, n); else this.answering.delete(c.id); }
     }
     const out = this.view(c, again); await this.svc.store.flush(); return out;
   }

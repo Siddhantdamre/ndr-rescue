@@ -126,6 +126,8 @@ A reply is returned after any TMS write has finished. After STOP, `messages` is 
 | Wrong bookings when 10% to 50% of words have a typo | 0.5% to 0.6%, with a customer who says yes to everything |
 | Customer disputes of the courier's reason, 94 labelled messages | 94 / 94 after fixes; 90 / 94 on first run |
 | Reply time with 50 new customers a second, on a laptop with a mock TMS | 95% within 165 ms; 500 of 500 booked once. At 200 a second: 95% within 1.4 s, 2,000 of 2,000 booked once |
+| Random days (`tests/anything.test.ts`): customers in four languages, the desk, clock jumps, network faults and restarts mixed at random; nothing unasked, nothing twice, nothing after STOP, both sides agree at the end | 2,000 days, 0 broken rules on the last run; 48 in every test run |
+| Whole deliveries on a 320 px phone (`npm run test:browser -- people`): every reason in every language, weak 3G, a dropped line, keyboard only, and the desk from sign-in to booking | 27 / 27 |
 | Every tool on every page, used in a real Chrome (`npm run test:browser`) | 168 / 168 on the last run; the phone tools in all four languages, and the guided tour on a laptop and a phone |
 | First one-tap time is the one the customer wants, 1,200 **made-up** customers with hidden habits (`npm run eval:learn`) | 4% if it always offers the earliest time; 56% after learning, where the best possible is about 55%. After every habit changes it falls to 3% and returns to 56%. 0 wrong bookings |
 | Estimated cost per rescued shipment | ₹0.65 with no model calls |
@@ -177,7 +179,7 @@ M1 to M6, G1 and G2 are done and work on the live link, and so are the three bon
 | Beyond the brief | Map of failed deliveries on real streets and 3D buildings | Done; needs openfreemap.org, and the lists work without it |
 | Optional | Model reader for messages the rules miss | Built and tested with a stub; needs `ANTHROPIC_API_KEY` |
 
-Known limits: weather and alerts only inform, and no booking moves because of them; Open-Meteo's free service is for non-commercial use, so a paying pilot needs its paid plan; alerts are matched by city name; one server instance; many sandbox pincodes do not exist on the open map, so the desk shows those at their city's centre and says how many; quiet hours exist but are off until Dellivery picks them (`QUIET_HOURS`); customer data is never deleted automatically; hand-written rules miss new phrasings, which is what the optional model reader is for; it has only been tested with a stub.
+Known limits: weather and alerts only inform, and no booking moves because of them; Open-Meteo's free service is for non-commercial use, so a paying pilot needs its paid plan; alerts are matched by city name; one server instance, whose memory holds roughly 20,000 conversations in 500 MB; many sandbox pincodes do not exist on the open map, so the desk shows those at their city's centre and says how many; quiet hours exist but are off until Dellivery picks them (`QUIET_HOURS`); customer data is never deleted automatically; hand-written rules miss new phrasings, which is what the optional model reader is for; it has only been tested with a stub.
 
 ## Map data
 

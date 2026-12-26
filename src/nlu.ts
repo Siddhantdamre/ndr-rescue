@@ -134,9 +134,10 @@ function explicitDate(c: string, now: Date): string | null {
     if (hit) { d = Number(hit[1]); m = i + 1; }
   }
   if (!m) {
-    const slash = c.match(/(?<!\d)(\d{1,2})[/-](\d{1,2})(?:[/-]\d{2,4})?(?!\d)/);
+    const slash = c.match(/(?<!\d)(\d{1,2})[/-](\d{1,2})(?:[/-]\d{2,4})?(?!\d)/) ?? c.match(/(?<!\d)(\d{1,2})\.(\d{1,2})\.(?:20)?\d{2}(?!\d)/);
     if (slash && Number(slash[2]) <= 12) { d = Number(slash[1]); m = Number(slash[2]); }
   }
+  if (!m && /new year(?:'?s)? eve/.test(c)) { d = 31; m = 12; } else if (!m && /(?:\bon|new year(?:'?s)? day)/.test(c) && /(?<!(?:after|before|happy) (?:the )?)new year/.test(c)) { d = 1; m = 1; }
   if (!m) {
     const ord = c.match(new RegExp(`(?<!\\d)(\\d{1,2})(?:(?:st|nd|rd|th)(?! (?:cross|floor|main|street|block|lane|sector|phase|stage|time|attempt|call|delivery|baa?r|day|person|one)(?!\\p{L}))|(?:st|nd|rd|th)? ?(?:tarikh|tareekh|${norm('तारीख')}|${norm('தேதி')}|${norm('ஆம் தேதி')})|(?= (?:ko|ku|${norm('को')})(?!\\p{L}))(?<!(?:no|flat|house|number|room) \\d{1,2}))`, 'u'));
     if (ord) { d = Number(ord[1]); m = d >= Number(today.slice(8)) ? month : (month % 12) + 1; }
@@ -342,6 +343,11 @@ export function read(text: string, ctx: ReadContext): Reading {
   if (ctx.addressMode || ctx.expecting || mentionsAddress || (looksLikeAddress(place) && /\d{3}\s?\d{3}/.test(place))) {
     const p = parseAddress(place, ctx.expecting);
     if (ctx.expecting === 'landmark' && p.landmark && !p.line1 && !p.pincode && onlyTime(p.landmark, ctx.now)) delete p.landmark; // "tomorrow morning" is not a place
+    // "28/12 evening" is a day, although "28/12" could be a house. It counts as a house only when we asked for one, or when no such day is near.
+    if (p.line1 && !p.landmark && !p.pincode && /^\D{0,20}\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?\D{0,20}$/.test(p.line1)) {
+      const w = parseWhen(place, ctx.now), days = w.date ? offsetOf(w.date, ctx.now) : -1;
+      if (days >= 0 && days <= 14 && (w.slot || ctx.expecting !== 'line1') && onlyTime(place.replace(/\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?/, 'tomorrow'), ctx.now)) delete p.line1;
+    }
     if (p.line1 || p.landmark || p.pincode || p.badPin) address = p;
   }
   // House numbers, "2nd Cross" and "Sector 21" must not be read as dates, so dates are looked for outside the address.

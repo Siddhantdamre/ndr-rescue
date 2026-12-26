@@ -11,6 +11,7 @@ import { assist, type LlmClient } from './llm.ts';
 import { cityFor, read, type Reading, mergeLine } from './nlu.ts';
 import { addEvent, type Outbox, type WriteResult } from './outbox.ts';
 import { askWhen, dateProblem, opening, readBack, say, showAddress, vars, type Key } from './replies.ts';
+import { HOURS, slotStart } from '../public/handy.js';
 import { anything, COURIER_NOTE, situation, type Situation } from './situations.ts';
 import type { Store } from './store.ts';
 import type { TmsClient } from './tms.ts';
@@ -91,7 +92,12 @@ export class Agent {
       const s = this.shipmentOf(c);
       this.post(c, 'customer', text.slice(0, 2000), via);
       addEvent(this.d.store, s, 'CUSTOMER_REPLIED', via === 'voice' ? 'By voice' : 'By chat', 'customer');
-      const before = c.confused, replies = c.status === 'opted_out' ? [] : await this.decide(c, s, text);
+      const before = c.confused, told = () => JSON.stringify([c.draft, c.notes, c.pin, c.tender]), was = told(); let replies = c.status === 'opted_out' ? [] : await this.decide(c, s, text);
+      // An old visit that is over does not settle a chat in which something new is being arranged.
+      if (c.status === 'resolved' && Object.keys(c.draft).length && s.applied.booking && checkDate(s.applied.booking.date, s.applied.booking.slot, this.now())) c.status = 'active';
+      // The same question a third time in a row, with nothing new said, helps nobody. A person takes over instead.
+      const asked = c.messages.filter((m) => m.from !== 'customer').slice(-2);
+      if (replies.length && was === told() && ['active', 'awaiting_slot'].includes(c.status) && asked.length === 2 && asked.every((m) => m.from === 'agent' && m.text === replies.join('\n\n'))) replies = this.handoff(c, s, 'Going round in circles: the same question was asked twice');
       if (c.confused > before) this.learn.puzzled(c, text);
       const sent = replies.length ? [this.post(c, 'agent', replies.join('\n\n'), via)] : [];
       this.save(c);
@@ -319,6 +325,10 @@ export class Agent {
 
     // --- nothing new to act on: answer, steer back, or ask again
     if (s.applied.booking && !Object.keys(c.draft).length) {
+      // Hours or days after the booked visit, "it is scheduled for Monday" is no answer.
+      const b = s.applied.booking; if (now.getTime() >= slotStart(b.date, b.slot).getTime() + (HOURS[b.slot][1] - HOURS[b.slot][0]) * 3_600_000 && !c.pending && !said.claims.length && !/^\W*(?:thanks?(?: you)?|ty|bye|dhanyawaa?d|shukriya|nandri|धन्यवाद|शुक्रिया|நன்றி)\W*$/iu.test(text) && !r.negate) {
+        c.status = 'active'; return [...notes, say('visit_over', l, { when: showBooking(b, l) }) + ' ' + askWhen(now, l)];
+      }
       if (r.question === 'where') return [say('answer_where_booked', l, { when: showBooking(s.applied.booking, l) })];
       if (said.claims.length) { if (!missed) return [...notes, say('already_done', l, { what: this.summary(s, l) })]; c.status = 'active'; return [...notes, say('sorry_trouble', l) + ' ' + askWhen(now, l)]; }
       if (r.negate && !r.affirm) { c.status = 'active'; return [...notes, say('what_change', l)]; }

@@ -1,0 +1,35 @@
+// What the random days in tests/anything.test.ts found, each as one plain case.
+import assert from 'node:assert/strict';
+import { test, type TestContext } from 'node:test';
+import { config } from '../src/config.ts';
+import { read } from '../src/nlu.ts';
+import { Service } from '../src/service.ts';
+import { Store } from '../src/store.ts';
+import { MockTms } from './mock-tms.ts';
+console.log = () => {}; config.worker = false;
+async function world(t: TestContext, reason: string, start = '2026-12-27T06:00:00Z') {
+  let now = new Date(start); const tms = await new MockTms().start(); tms.now = () => now; t.after(() => tms.stop());
+  const svc = new Service({ store: new Store({}), tms: { base: tms.base, limit: 1e9, backoffMs: 1 }, now: () => now, llm: null }); await svc.store.init();
+  const c = (await svc.startEval(tms.add(reason, 'en'), 'k'))!;
+  return { tms, c, later: (h: number) => { now = new Date(now.getTime() + h * 3_600_000); }, say: async (text: string) => { await svc.agent.receive(c.id, text); return c.messages.at(-1)!.text; } };
+}
+test('"28/12 evening" is a day even while the address is being fixed, and "12/4, Hill Road" is still a house', async (t) => {
+  const w = await world(t, 'ADDRESS_ISSUE'); await w.say('12, MG Road, 400050'); await w.say('near Shiv Mandir');
+  const back = await w.say('28/12 evening'); assert.match(back, /12, MG Road/); assert.match(back, /28 December, evening/); await w.say('yes');
+  assert.deepEqual(w.tms.writes.map((x) => x.action), ['address', 'reattempt']); assert.equal(w.tms.writes[0].body.line1, '12, MG Road');
+  const h = await world(t, 'ADDRESS_ISSUE'); await h.say('12/4, Hill Road, 400050'); assert.match(await h.say('no landmark'), /12\/4, Hill Road/);
+});
+test('once the booked time is over, the answer says so and offers a new day', async (t) => {
+  const w = await world(t, 'CUSTOMER_NOT_REACHABLE'); await w.say('tomorrow evening'); await w.say('yes'); w.later(60); await w.say('yes');
+  assert.match(await w.say('where is my parcel?'), /that time is over.*Which day/s); assert.equal(w.c.status, 'active');
+  await w.say('tomorrow morning'); await w.say('yes'); assert.equal(w.c.status, 'resolved'); assert.equal(w.tms.writes.length, 2);
+});
+test('the same question is never asked a third time: a person takes over', async (t) => {
+  const w = await world(t, 'CUSTOMER_NOT_REACHABLE'); for (let i = 0; i < 4; i++) await w.say('yes');
+  assert.equal(w.c.status, 'needs_human'); assert.match(w.c.handoffReason!, /circles/); assert.equal(w.tms.writes.length, 0);
+});
+test('dates as people write them around the new year', () => {
+  const day = (text: string) => read(text, { now: new Date('2026-12-30T06:00:00Z'), lang: 'en', addressMode: false }).date;
+  for (const x of ['1.1.2027 evening', '01/01 evening', '1 jan', 'new year day evening', '2027-01-01 morning']) assert.equal(day(x), '2027-01-01', x);
+  assert.equal(day("new year's eve morning"), '2026-12-31'); assert.equal(day('after new year'), undefined);
+});
