@@ -10,6 +10,6 @@
 <aside id="panel"><form id="start"><h2>Be the customer</h2><p>Creates a real failed delivery in the TMS sandbox, then opens your chat with the agent.</p>
 <label for="reason">What went wrong at the door</label><select id="reason"><option value="CUSTOMER_NOT_REACHABLE">Customer not reachable</option><option value="ADDRESS_ISSUE">Wrong or incomplete address</option><option value="COD_NOT_READY">Cash not ready</option><option value="CUSTOMER_REFUSED">Refused at the door</option><option value="FUTURE_DELIVERY_REQUESTED">Asked for a later date</option></select>
 <label for="language">Customer’s language</label><select id="language"><option value="en">English</option><option value="hinglish">Hinglish</option><option value="hi">हिन्दी</option><option value="ta">தமிழ்</option></select>
-<button class="primary">Fail a delivery</button><p class="error" role="alert" id="err"></p></form>
+<button class="primary">Fail a delivery</button><p class="error" role="alert" id="err"></p><p><a href="/shop">See the same chat inside a shop’s website</a></p></form>
 <iframe id="chat" title="Customer chat" allow="microphone" hidden></iframe><button id="again" type="button" hidden>Start another delivery</button></aside>
 <script type="module" src="/world/main.js"></script></body></html>

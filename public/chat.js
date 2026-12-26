@@ -7,6 +7,8 @@ async function req(path = '', body) {
   const r = await fetch(api + path, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {});
   const d = await r.json().catch(() => ({ error: body ? 'We are back in a minute. Your message was not sent.' : 'Opening your chat. This can take a minute.' })); if (!r.ok) throw Object.assign(new Error(d.error), { status: r.status }); return d;
 }
+/** Framed by our own street, and not by a shop: only then is the page around us told how the delivery stands. */
+const HOME = parent !== window && (() => { try { return parent.location.origin === location.origin; } catch { return false; } })();
 let seen = 0; // messages already on screen
 const LOCALE = { en: 'en-IN', hinglish: 'en-IN', hi: 'hi-IN', ta: 'ta-IN' }, FACT = /^(\p{Extended_Pictographic}\ufe0f?)\s*(.+)$/u;
 /** The same words WhatsApp would show, laid out: lines that start with a picture become rows of facts, and links can be tapped. */
@@ -22,7 +24,7 @@ function body(m) {
   return out;
 }
 function draw(extra) {
-  const before = state.messages.length > seen && seen ? state.messages.at(-1) : null; if (before && before.from !== 'customer') extras?.arrived(before);
+  const before = state.messages.length > seen && seen ? state.messages.at(-1) : null; if (before && before.from !== 'customer') { extras?.arrived(before); if (parent !== window) parent.postMessage({ deliveryChat: 'new' }, '*'); } // a shop's page learns that something arrived, not what
   const key = JSON.stringify([state.messages.length, state.optedOut, extra]); if (key === shown) return; shown = key;
   const log = $('log'); log.replaceChildren();
   let day = '';
@@ -50,16 +52,17 @@ function drawQuick() {
   settle();
 }
 function drawOrder() {
-  const o = state.order, box = $('order'), key = JSON.stringify([o, state.booking, state.doorWord, state.change, state.notes, state.lang]); if (box.dataset.key === key) return; box.dataset.key = key; box.hidden = false;
+  const o = state.order, box = $('order'), key = JSON.stringify([o, state.booking, state.doorWord, state.change, state.notes, state.lang, state.weather]); if (box.dataset.key === key) return; box.dataset.key = key; box.hidden = false;
   const w = CARD[state.lang], what = el('div', 'what'), left = el('div'), sum = el('div', 'sum'), line = (cls, k, v) => { const d = el('div', cls); d.append(el('small', '', k), el('b', '', v)); return d; };
   left.append(el('b', '', o.item), el('small', '', o.awb)); sum.append(el('b', '', '₹' + o.amount), el('small', '', w[o.cod ? 'cod' : 'paid'])); what.append(left, sum); box.replaceChildren(what);
-  if (!state.booking) return;
+  const sky = state.weather ? el('div', 'sky', state.weather) : null; if (sky) sky.setAttribute('role', 'status'); // also before they confirm, while choosing again is still easy
+  if (!state.booking) { if (sky) box.append(sky); return; }
   // The ticket: everything somebody needs at the door, kept in view while the chat scrolls.
   const d = new Date(state.booking.date), part = (x) => d.toLocaleDateString(LOCALE[state.lang], { ...x, timeZone: 'UTC' }), t = el('div', 'ticket'), cal = el('div', 'cal'), lines = el('div', 'lines');
   cal.append(el('small', '', part({ weekday: 'short' })), el('b', '', String(d.getUTCDate())), el('small', '', part({ month: 'short' }))); lines.append(line('', w.coming, w[state.booking.slot] ?? state.booking.slot));
   if (state.doorWord) lines.append(line('word', w.door, state.doorWord));
   if (state.change) lines.append(line('', w.pay, `₹${state.change.pay} → ₹${state.change.back}`));
-  t.append(cal, lines); box.append(t); if (state.notes) box.append(el('div', 'wishes', state.notes.split('\n').map((x) => x.replace('📝 ', '')).join(' · ')));
+  t.append(cal, lines); box.append(t); if (sky) box.append(sky); if (state.notes) box.append(el('div', 'wishes', state.notes.split('\n').map((x) => x.replace('📝 ', '')).join(' · ')));
 }
 const CARD = {
   en: { cod: 'cash on delivery', paid: 'online', pay: 'You give, you get back', door: 'The courier says first', coming: 'Coming', morning: 'morning', afternoon: 'afternoon', evening: 'evening' },
@@ -77,10 +80,10 @@ async function refresh() {
     const next = await req(); if (sending) return; if (!state) { $('err').textContent = ''; $('f').hidden = false; } state = next;
     $('brand').textContent = state.brand + ' × Dellivery'; $('state').textContent = ROLE[state.lang][state.withDesk ? 1 : 0]; $('call').textContent = ROLE[state.lang][2]; $('call').hidden = $('more').hidden = state.optedOut; draw(); drawOrder(); drawQuick(); words();
     // Inside the 3D page, tell the street what the server now holds.
-    if (parent !== window) parent.postMessage({ ndr: { status: state.status, outcome: state.outcome, booking: state.booking, doorWord: state.doorWord, disputed: state.disputed } }, location.origin);
+    if (HOME) parent.postMessage({ ndr: { status: state.status, outcome: state.outcome, booking: state.booking, doorWord: state.doorWord, disputed: state.disputed } }, location.origin);
     if (state.voice === 'ringing' && !$('ring').open) incoming();
     if (state.voice !== 'ringing' && !inCall && $('ring').open) $('ring').close();
-  } catch (e) { if (!state) { $('err').textContent = e instanceof TypeError ? 'No connection. Trying again…' : e.message; $('f').hidden = true; if (e.status === 404) clearInterval(polling); } }
+  } catch (e) { if (!state) { $('err').textContent = e instanceof TypeError ? 'No connection. Trying again…' : e.message; $('f').hidden = true; if (e.status === 404) clearInterval(polling), line.close(); } }
 }
 async function send(text, voice) {
   sending = true; $('err').textContent = ''; draw(text); drawQuick();
@@ -155,5 +158,7 @@ $('call').onclick = () => { $('ring').showModal(); talk(); };
 // Quick while somebody is here. A page left open for ten minutes asks once every half minute, to spare their battery and data.
 let touched = Date.now(), ticks = 0; for (const x of ['pointerdown', 'keydown', 'focus']) addEventListener(x, () => { touched = Date.now(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { touched = Date.now(); refresh(); } });
-const polling = setInterval(() => { if (!document.hidden && (Date.now() - touched < 600_000 || inCall || ++ticks % 15 === 0)) refresh(); }, 2000);
+// The server says when something is new. These questions are the safety net for when that line is down.
+const line = live(api + '/stream', () => refresh());
+const polling = setInterval(() => { const often = !line.on && (Date.now() - touched < 600_000 || inCall); ticks++; if (!document.hidden && (often || ticks % 15 === 0)) refresh(); }, 2000);
 refresh();

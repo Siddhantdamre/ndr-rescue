@@ -1,9 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { Agent } from './agent.ts';
+import { Channels } from './channels.ts';
 import { brandConfig, config } from './config.ts';
 import { inHours, istDate, weekday } from './dates.ts';
+import { locate } from './geo.ts';
 import { anthropicClient, type LlmClient } from './llm.ts';
+import { Hub } from './live.ts';
 import { addEvent, Outbox } from './outbox.ts';
+import { Outside } from './outside.ts';
 import { log, open, phoneHash, seal, sha } from './privacy.ts';
 import { Store, StoreError } from './store.ts';
 import { createSandboxTenant, TmsClient, TmsError, type RawNdr, type TmsOptions } from './tms.ts';
@@ -18,7 +22,7 @@ const minutesSince = (iso: string, now: number) => (now - Date.parse(iso)) / 60_
 const RELATIVE: [number, RegExp, string][] = [[2, /day after tomorrow/i, 'Monday'], [1, /(?<!day after )tomorrow/i, 'Monday'], [2, /\bparso\b/i, 'somvaar'], [1, /\bkal\b/i, 'somvaar'], [1, /कल/, 'सोमवार'], [1, /நாளை/, 'திங்கட்கிழமை']];
 export const workingDay = (text: string, now: Date) => RELATIVE.reduce((t, [days, word, monday]) => weekday(istDate(now, days)) === 0 ? t.replace(word, monday) : t, text);
 
-export interface ServiceOptions { store?: Store; tms?: TmsOptions; llm?: LlmClient | null; now?: () => Date }
+export interface ServiceOptions { store?: Store; tms?: TmsOptions; llm?: LlmClient | null; now?: () => Date; ask?: typeof fetch }
 
 const words = (v: unknown, other = '') => (typeof v === 'string' && v.trim() ? v : typeof v === 'number' ? String(v) : other);
 /** Visits our own public address, so that the host counts a visitor. A failed visit is only logged; the next one comes soon. */
@@ -29,6 +33,7 @@ export function keepAwake(url: string, minutes: number, visit: typeof fetch = fe
 /** Owns the moving parts: tenants, NDR intake, outreach, reminders and the outbox worker. */
 export class Service {
   readonly store: Store; readonly agent: Agent; readonly outbox: Outbox;
+  readonly hub = new Hub(); readonly outside: Outside; readonly channels: Channels;
   liveTenant = '';
   sync = { lastPollAt: null as string | null, lastError: null as string | null, total: 0, lastWebhookAt: null as string | null };
   private clients = new Map<string, TmsClient>();
@@ -45,6 +50,13 @@ export class Service {
     const client = (tenant: string) => this.client(tenant);
     this.outbox = new Outbox(this.store, client);
     this.agent = new Agent({ store: this.store, outbox: this.outbox, client, llm: o.llm === undefined ? anthropicClient() : o.llm, now: o.now });
+    this.outside = new Outside(o.ask); this.channels = new Channels(this, o.ask);
+    this.store.onChange = (kind, id) => {
+      const chat = kind === 'conversation' ? id : kind === 'shipment' ? this.store.get('shipment', id)?.conversationId : undefined;
+      if (chat) this.hub.changed('chat:' + chat);
+      if (kind !== 'meta' && kind !== 'tenant') this.hub.changed('desk');
+    };
+    this.outside.onNews = () => { this.hub.changed('desk'); for (const c of this.store.all('conversation')) this.hub.changed('chat:' + c.id); };
   }
 
   // ---------------------------------------------------------------- tenants
@@ -176,6 +188,11 @@ export class Service {
     every('outreach', 20, async () => this.outreach());
     every('silence', 10, () => this.silence());
     every('outbox', 15, () => this.drainOutbox());
+    if (config.channelWebhook) every('channels', 5, () => this.channels.deliver());
+    if (config.outside) {
+      every('weather', 30, async () => { this.watchAreas(); await this.outside.readWeather(); });
+      every('alerts', 300, () => this.outside.readAlerts([...new Set(this.expected().map((s) => locate(s.address)?.city).filter((c) => c !== undefined))]));
+    }
     // The kick-off call warned that webhooks drop events and pages shift as NDRs close, so everything is re-read now and then.
     this.timers.push(setInterval(() => void this.poll(true).catch(() => {}), 45 * 60_000));
   }
@@ -186,7 +203,15 @@ export class Service {
     this.store.save('meta', 'live_tenant', { id: 'live_tenant', value: this.liveTenant });
     log('sandbox.renewed'); await this.poll(true); return true;
   }
-  private halt() { this.halted = true; for (const t of this.timers) clearInterval(t); }
+  /** Parcels that a courier will still carry to a door: those with a chat that is not a judge's test. */
+  expected(): Shipment[] {
+    const today = istDate(new Date());
+    return this.store.all('conversation').filter((c) => c.source !== 'eval' && c.status !== 'opted_out').map((c) => this.store.get('shipment', c.shipmentKey)!)
+      .filter((s) => s && !s.applied.rto && !s.applied.optOut && (s.applied.booking ? s.applied.booking.date >= today : s.open));
+  }
+  /** The nearest bookings come first, because the number of areas is limited. */
+  private watchAreas() { for (const s of this.expected().sort((a, b) => (a.applied.booking?.date ?? '9').localeCompare(b.applied.booking?.date ?? '9'))) this.outside.watch(s.address); }
+  private halt() { this.halted = true; this.hub.close(); for (const t of this.timers) clearInterval(t); }
   async stop() { this.halt(); await this.store.close(); }
 
   /** New NDRs are appended to the last page, so routine polls read only the tail. The first poll reads everything. */

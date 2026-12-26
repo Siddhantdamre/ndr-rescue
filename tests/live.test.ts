@@ -1,0 +1,107 @@
+// Instant updates, live weather and alerts, the chat on other sites, and the door for other messaging services.
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { test } from 'node:test';
+process.env.CHANNEL_SECRET = 'channel-test-secret'; process.env.PUBLIC_URL = '';
+const { config } = await import('../src/config.ts'), { createApp } = await import('../src/server.ts'), { Service } = await import('../src/service.ts'), { Store } = await import('../src/store.ts');
+const { sign, signed } = await import('../src/channels.ts'), { danger, names, Outside, readAlert, readAlertList, readWeather, warn } = await import('../src/outside.ts'), { Hub } = await import('../src/live.ts');
+const { evening, MockTms } = await import('./mock-tms.ts'), { istDate } = await import('../src/dates.ts');
+console.log = () => {};
+
+async function world(ask?: typeof fetch) {
+  const tms = await new MockTms().start(), svc = new Service({ store: new Store({}), tms: { base: tms.base, limit: 1e9, backoffMs: 5 }, llm: null, ask }); await svc.store.init(); svc.liveTenant = svc.addTenant('live');
+  const server = createApp(svc).listen(0, '127.0.0.1'); await new Promise((r) => server.once('listening', r)); const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  return { tms, svc, base, async close() { svc.hub.close(); server.closeAllConnections(); server.close(); await tms.stop(); } };
+}
+/** Reads a stream and counts its signals. */
+async function hear(url: string, headers: Record<string, string> = {}) {
+  const stop = new AbortController(), r = await fetch(url, { signal: stop.signal, headers }), got = { status: r.status, type: r.headers.get('content-type'), text: '', ended: false, n: () => got.text.split('event: change').length - 1, stop: () => stop.abort() };
+  void (async () => { try { for await (const x of r.body!) got.text += Buffer.from(x).toString(); } catch { /* stopped */ } got.ended = true; })();
+  return got;
+}
+const until = async (ok: () => boolean, ms = 3000) => { const end = Date.now() + ms; while (!ok()) { if (Date.now() > end) throw new Error('waited too long'); await new Promise((r) => setTimeout(r, 5)); } };
+const login = async (base: string) => (await fetch(base + '/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ user: config.opsUser, password: config.opsPassword }) })).headers.get('set-cookie')!.split(';')[0];
+
+test('a new message reaches the open chat and the desk at once, and the signal itself says nothing', async () => {
+  const w = await world(), c = await w.svc.startDemo('CUSTOMER_NOT_REACHABLE', 'en', 'Asha Rao'), other = await w.svc.startDemo('ADDRESS_ISSUE', 'en', 'Ravi');
+  assert.equal((await fetch(w.base + '/api/chat/nope/stream')).status, 404); assert.equal((await fetch(w.base + '/api/ops/stream')).status, 401);
+  const chat = await hear(`${w.base}/api/chat/${c.token}/stream`), quiet = await hear(`${w.base}/api/chat/${other.token}/stream`), desk = await hear(w.base + '/api/ops/stream', { cookie: await login(w.base) });
+  assert.match(chat.type!, /event-stream/); await until(() => chat.n() === 1 && desk.n() === 1 && quiet.n() === 1); await new Promise((r) => setTimeout(r, 80));
+  const before = chat.n(), began = Date.now(); await w.svc.agent.receive(c.id, evening.en); await until(() => chat.n() > before && desk.n() > 1); assert.ok(Date.now() - began < 1000);
+  await new Promise((r) => setTimeout(r, 80)); assert.equal(quiet.n(), 1, 'another customer hears nothing'); assert.doesNotMatch(chat.text + desk.text, /Asha|DLV|c_/);
+  assert.equal(w.svc.hub.listeners, 3); chat.stop(); await until(() => w.svc.hub.listeners === 2);
+  w.svc.hub.close(); await until(() => desk.ended && quiet.ended); assert.equal((await fetch(`${w.base}/api/chat/${c.token}/stream`)).status, 503); await w.close();
+});
+test('open lines are limited, and many changes in one moment are one signal', async () => {
+  const hub = new Hub(3, 2), server = createServer((req, res) => { const r = Object.assign(res, { status(n: number) { res.statusCode = n; return res; }, set(h: Record<string, string>) { for (const [k, v] of Object.entries(h)) res.setHeader(k, v); return res; } }); if (!hub.join(req.url!, req as never, r as never)) { res.statusCode = 503; res.end(); } }).listen(0, '127.0.0.1');
+  await new Promise((r) => server.once('listening', r)); const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const a = await hear(base + '/a'), a2 = await hear(base + '/a'); assert.equal((await hear(base + '/a')).status, 503); const b = await hear(base + '/b'); assert.equal((await hear(base + '/c')).status, 503);
+  for (let i = 0; i < 500; i++) hub.changed('/a'); await until(() => a.n() === 2 && a2.n() === 2); await new Promise((r) => setTimeout(r, 80)); assert.equal(a.n(), 2); assert.equal(b.n(), 1);
+  hub.close(); server.closeAllConnections(); server.close();
+});
+
+const NOW = Date.parse('2026-12-28T04:00:00Z'); // Monday, 9:30 in India
+const hourly = (over: Record<string, Partial<{ rain: number; code: number; gust: number; temp: number; sight: number | null }>> = {}) => {
+  const time: string[] = []; for (const d of ['2026-12-28', '2026-12-29', '2026-12-30']) for (let h = 0; h < 24; h++) time.push(`${d}T${String(h).padStart(2, '0')}:00`);
+  const of = (k: 'rain' | 'code' | 'gust' | 'temp' | 'sight', other: number) => time.map((t) => { const v = over[t.slice(0, 13)]?.[k]; return v === undefined ? other : v; });
+  return { hourly: { time, precipitation: of('rain', 0), weather_code: of('code', 1), wind_gusts_10m: of('gust', 10), temperature_2m: of('temp', 24), visibility: of('sight', 9000) } };
+};
+const xml = (o: Partial<Record<'status' | 'msgType' | 'expires', string>> = {}) => `<cap:alert><cap:sender>Delhi-SDMA</cap:sender><cap:status>${o.status ?? 'Actual'}</cap:status><cap:msgType>${o.msgType ?? 'Alert'}</cap:msgType><cap:info><cap:event>Dense Fog</cap:event><cap:severity>Severe</cap:severity><cap:expires>${o.expires ?? '2026-12-28T12:00:00+05:30'}</cap:expires><cap:headline>Dense fog &amp; cold over Delhi</cap:headline></cap:info></cap:alert>`;
+const delhi = { city: 'Delhi', pincode: '110001' };
+
+test('each danger has its limit, and holes in a forecast are left out', () => {
+  const h = { rain: 0, code: 1, gust: 10, temp: 25, sight: 9000 };
+  assert.equal(danger([h, h]), null); assert.equal(danger([]), null); assert.equal(danger([h, { ...h, code: 95, rain: 20 }]), 'storm'); assert.equal(danger([{ ...h, rain: 7.5 }]), 'rain'); assert.equal(danger([1, 2, 3].map(() => ({ ...h, rain: 5 }))), 'rain'); assert.equal(danger([{ ...h, rain: 7 }]), null);
+  assert.equal(danger([{ ...h, sight: 50 }, h]), null, 'one foggy hour passes'); assert.equal(danger([{ ...h, sight: 50 }, { ...h, sight: 90 }]), 'fog'); assert.equal(danger([{ ...h, gust: 70 }]), 'wind'); assert.equal(danger([{ ...h, temp: 43 }]), 'heat');
+  const x = hourly(); (x.hourly.precipitation as (number | null)[])[3] = null; (x.hourly.visibility as (number | null)[])[4] = null; const m = readWeather(x); assert.equal(m.size, 71); assert.equal(m.get('2026-12-28T04')!.sight, Infinity);
+  for (const bad of [null, {}, { hourly: {} }, 'x']) assert.throws(() => readWeather(bad));
+  for (const d of ['storm', 'rain', 'fog', 'wind', 'heat'] as const) { assert.match(warn(d, 'hi'), /\p{Script=Devanagari}/u); assert.match(warn(d, 'ta'), /\p{Script=Tamil}/u); assert.match(warn(d, 'en'), /another time/); }
+});
+test('an alert is matched to a city by whole words, in both scripts, and only while it is in force', () => {
+  assert.ok(names('Pune', 'Rain over Pune, Satara')); assert.ok(!names('Pune', 'The Punekar festival')); assert.ok(names('Jaipur', 'अगले 3 घंटों में जयपुर, टोंक में कोहरा')); assert.ok(!names('Patna', 'Visakhapatnam')); assert.ok(names('Gurugram', 'fog in GURGAON'));
+  const page = '<dd>\n<a href="https://x/FetchXMLFile?identifier=1798242256851036">Fog &amp; cold over Delhi</a></dd>', rss = '<item><title><![CDATA[Rain over Pune]]></title><link>https://x/FetchXMLFile?identifier=1798242256851037</link></item>';
+  assert.deepEqual(readAlertList(page + rss), [{ id: '1798242256851036', text: 'Fog & cold over Delhi' }, { id: '1798242256851037', text: 'Rain over Pune' }]); assert.deepEqual(readAlertList('<html>busy</html>'), []);
+  const a = readAlert('1', 'Delhi', xml())!; assert.equal(a.text, 'Dense fog & cold over Delhi'); assert.equal(a.until, '2026-12-28T06:30:00.000Z');
+  for (const bad of [xml({ status: 'Exercise' }), xml({ msgType: 'Cancel' }), xml({ expires: 'soon' }), '']) assert.equal(readAlert('1', 'Delhi', bad), null);
+});
+test('the weather service gets an area only, is asked rarely, and an old forecast is not used', async () => {
+  let now = NOW, down = false; const asked: string[] = [], ask = (async (u: string) => { asked.push(u); if (down) throw new Error('down'); return Response.json(hourly({ '2026-12-28T17': { code: 95 }, '2026-12-28T09': { rain: 30 } })); }) as unknown as typeof fetch;
+  const o = new Outside(ask, () => now), storm = { date: '2026-12-28', slot: 'evening' as const };
+  assert.equal(o.danger(delhi, storm), null, 'not known yet'); await o.readWeather(); assert.equal(o.danger(delhi, storm), 'storm'); assert.equal(o.danger(delhi, { date: '2026-12-29', slot: 'evening' }), null); assert.equal(o.danger(delhi, { date: '2026-12-27', slot: 'evening' }), null);
+  assert.equal(o.danger(delhi, { date: '2026-12-28', slot: 'morning' }), 'rain'); now += 60 * 60_000; assert.equal(o.danger(delhi, { date: '2026-12-28', slot: 'morning' }), null, 'the rain at nine is over');
+  const url = new URL(asked[0]); assert.match(url.searchParams.get('latitude')!, /^\d+\.\d$/); assert.doesNotMatch(asked[0], /110001|Delhi/); assert.equal(o.danger({ city: 'Nowhere', pincode: '1' }, storm), null);
+  await o.readWeather(); await o.readWeather(); assert.equal(asked.length, 2); down = true; now += 21 * 60_000; await assert.rejects(o.readWeather()); assert.equal(o.weather.error, 'down'); assert.equal(o.danger(delhi, storm), 'storm', 'the last forecast still counts');
+  now += 6.1 * 3600_000; assert.equal(o.danger(delhi, { date: '2026-12-28', slot: 'evening' }), null, 'but not for ever');
+});
+test('alerts are read once each, and end by the clock', async () => {
+  let now = NOW, files = 0; const ask = (async (u: string) => { if (u.includes('rss')) return new Response('<a href="?identifier=1798242256851036">Fog over Delhi</a><a href="?identifier=1798242256851037">Fog over Amritsar</a>'); files++; return new Response(xml()); }) as unknown as typeof fetch;
+  const o = new Outside(ask, () => now); await o.readAlerts(['Delhi', 'Pune']); await o.readAlerts(['Delhi', 'Pune']); assert.equal(files, 1); assert.equal(o.current().length, 1); assert.equal(o.current()[0].city, 'Delhi'); assert.equal(o.official.read, 2);
+  now += 3 * 3600_000; assert.equal(o.current().length, 0);
+});
+test('bad weather shows beside the booking, before the yes and after it, and changes nothing by itself', async () => {
+  const w = await world(((async (u: string) => { const n = new URL(u).searchParams.get('latitude')!.split(',').length, days = [0, 1, 2, 3, 4].map((d) => istDate(new Date(), d)), time = days.flatMap((d) => Array.from({ length: 24 }, (_, h) => `${d}T${String(h).padStart(2, '0')}:00`)), all = (v: number) => time.map(() => v), one = { hourly: { time, precipitation: all(20), weather_code: all(65), wind_gusts_10m: all(10), temperature_2m: all(24), visibility: all(5000) } }; return Response.json(n === 1 ? one : Array(n).fill(one)); }) as unknown) as typeof fetch);
+  const c = await w.svc.startDemo('CUSTOMER_NOT_REACHABLE', 'hi', 'Asha'), get = async () => (await fetch(`${w.base}/api/chat/${c.token}`)).json() as Promise<{ weather: string | null; messages: unknown[]; status: string }>;
+  assert.equal((await get()).weather, null); await w.svc.agent.receive(c.id, evening.hi); await get(); await w.svc.outside.readWeather();
+  const asking = await get(); assert.equal(asking.status, 'confirming'); assert.match(asking.weather!, /तेज़ बारिश/); assert.equal(w.tms.writes.length, 0);
+  await w.svc.agent.receive(c.id, 'हाँ'); const done = await get(); assert.match(done.weather!, /तेज़ बारिश/); assert.equal(w.tms.writes.length, 1);
+  const m = await (await fetch(w.base + '/api/ops/metrics', { headers: { cookie: await login(w.base) } })).json(); assert.equal(m.live.risks.length, 1); assert.equal(m.live.risks[0].danger, 'rain'); assert.equal(m.live.risks[0].id, c.id); assert.ok(m.live.events.length); assert.doesNotMatch(JSON.stringify(m.live), /Asha/);
+  await w.close();
+});
+test('other sites may frame the chat and its map, and never the desk', async () => {
+  const w = await world(), policy = async (p: string) => /frame-ancestors ([^;]+)/.exec((await fetch(w.base + p)).headers.get('content-security-policy')!)![1];
+  assert.equal(await policy('/c/abcdefghijkl'), "'self' *"); assert.equal(await policy('/earth'), "'self' *"); for (const p of ['/ops', '/ops.html', '/', '/shop', '/c/a/b', '/api/login', '/chat.html']) assert.equal(await policy(p), "'self'", p); await w.close();
+});
+test('another messaging service carries the same chat: signed, once each, and never twice', async () => {
+  const w = await world(), awb = w.tms.add('CUSTOMER_NOT_REACHABLE', 'en'); await w.svc.poll(true);
+  const post = async (b: unknown, o: { at?: string; sig?: string } = {}) => { const body = JSON.stringify(b), at = o.at ?? String(Math.floor(Date.now() / 1000)); const r = await fetch(w.base + '/api/channel/telegram', { method: 'POST', headers: { 'content-type': 'application/json', 'x-timestamp': at, 'x-signature': o.sig ?? sign('channel-test-secret', at, body) }, body }); return { status: r.status, body: await r.json() }; };
+  assert.equal((await post({ awb }, { sig: 'sha256=00' })).status, 401); assert.equal((await post({ awb }, { at: String(Math.floor(Date.now() / 1000) - 400) })).status, 401); assert.equal((await post({ awb: 'DLVNOPE00' })).status, 404); assert.equal((await post({ awb, text: '' })).status, 400);
+  assert.ok(!signed('', '1', '', '')); const first = (await post({ awb })).body; assert.equal(first.messages.length, 1); assert.ok(first.choices.length); assert.match(first.chat_url, /\/c\//); assert.equal((await post({ awb })).body.messages.length, 0, 'given once');
+  const ask = (await post({ awb, text: evening.en, message_id: 'm1' })).body; assert.equal(ask.status, 'confirming');
+  const yes = (await post({ awb, text: 'yes', message_id: 'm2' })).body, twice = (await post({ awb, text: 'yes', message_id: 'm2' })).body; assert.equal(yes.status, 'resolved'); assert.deepEqual(twice.messages, yes.messages, 'a lost answer is given again'); assert.equal(w.tms.writes.length, 1);
+  // What the desk writes goes out by itself, and is tried again when the other side is down.
+  const got: { sig: boolean; body: { messages: { text: string }[]; awb: string } }[] = []; let up = false; const theirs = createServer(async (req, res) => { let b = ''; for await (const x of req) b += x; if (!up) { res.statusCode = 500; return void res.end(); } got.push({ sig: signed('channel-test-secret', String(req.headers['x-timestamp']), b, String(req.headers['x-signature'])), body: JSON.parse(b) }); res.end(); }).listen(0, '127.0.0.1'); await new Promise((r) => theirs.once('listening', r));
+  const url = `http://127.0.0.1:${(theirs.address() as AddressInfo).port}/`, c = w.svc.store.get('conversation', first.conversation_id)!; await w.svc.agent.take(c, 'ops'); await w.svc.agent.humanSay(c, 'This is the desk.');
+  await w.svc.channels.deliver(url, 'channel-test-secret'); up = true; await w.svc.channels.deliver(url, 'channel-test-secret'); await w.svc.channels.deliver(url, 'channel-test-secret');
+  assert.equal(got.length, 1); assert.ok(got[0].sig); assert.equal(got[0].body.awb, awb); assert.equal(got[0].body.messages.at(-1)!.text, 'This is the desk.'); theirs.closeAllConnections(); theirs.close(); await w.close();
+});

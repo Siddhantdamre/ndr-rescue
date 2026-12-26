@@ -26,7 +26,7 @@ async function api(path, body) {
   const d = await r.json().catch(() => ({ error: `The server is waking up (${r.status}). Please try again in a minute.` })); if (r.status === 401 && path !== 'login') { showLogin(); }
   if (!r.ok) throw new Error(d.error); return d;
 }
-const showLogin = () => { $('login').hidden = false; $('app').hidden = true; offerTest(); };
+const showLogin = () => { line?.close(); $('login').hidden = false; $('app').hidden = true; offerTest(); };
 /** The public demo says how to get in. A desk with its own password shows nothing here. */
 async function offerTest() {
   const f = $('login'), t = await fetch('/api/login').then((r) => r.json()).catch(() => ({})); if (!t.password || f.querySelector('.test')) return;
@@ -47,7 +47,7 @@ const home = () => { current = chatNow = null; report = false; detailKey = ''; $
 /** What to do next, shown while no conversation is open. */
 function overview() {
   if (current || report || !latest) return;
-  const m = latest, key = JSON.stringify([m.contacted, m.replied, m.resolved, m.rescued, m.urgent, m.silent, m.queue, m.handoffs, m.byReason]);
+  const m = latest; drawLive(m.live); const key = JSON.stringify([m.contacted, m.replied, m.resolved, m.rescued, m.urgent, m.silent, m.queue, m.handoffs, m.byReason]);
   if (detailKey === key) return; detailKey = key;
   const go = (label, n, note, fn, cls) => { const b = el('button', 'todo ' + (n ? cls ?? '' : ''), el('b', '', String(n)), el('span', '', label), el('small', '', note)); b.type = 'button'; b.onclick = fn; return b; };
   const pick = (v) => () => { view = v; setTab('chats'); list().catch(fail); };
@@ -55,11 +55,28 @@ function overview() {
   const reasons = Object.entries(m.byReason).sort((a, b) => b[1].contacted - a[1].contacted);
   $('detail').replaceChildren(el('div', 'home',
     el('h2', '', m.urgent ? (m.urgent === 1 ? '1 customer is waiting for a person' : m.urgent + ' customers are waiting for a person') : 'Nobody is waiting for a person'),
-    el('div', 'todos', go('Waiting for us', m.urgent, 'They wrote. The agent passed them on.', pick('urgent'), 'hot'), go('No reply', m.silent, 'Reminded once. Try a phone call.', pick('silent')), go('Not contacted', m.queue, 'New failed deliveries.', () => { setTab('queue'); list().catch(fail); })),
+    el('div', 'todos', go('Waiting for us', m.urgent, 'They wrote. The agent passed them on.', pick('urgent'), 'hot'), go('No reply', m.silent, 'Reminded once. Try a phone call.', pick('silent')), go('Not contacted', m.queue, 'New failed deliveries.', () => { setTab('queue'); list().catch(fail); })), LIVE,
     m.handoffs.length ? el('section', '', el('h3', '', 'Why they are waiting'), el('ul', 'why', ...m.handoffs.map(([why, n]) => el('li', '', el('b', '', String(n)), why)))) : null,
     el('section', '', el('h3', '', 'From first message to rescue'), bar('Contacted', m.contacted, m.contacted), bar('Replied', m.replied, m.contacted), bar('Resolved', m.resolved, m.contacted), bar('Rescued', m.rescued, m.contacted)),
     reasons.length ? el('section', '', el('h3', '', 'Rescued, by failure reason'), ...reasons.map(([k, x]) => bar(NAMES.reason[k], x.rescued, x.contacted))) : null,
     hooks.learned ? (() => { const b = el('button', 'learned-link', 'What it has learned'); b.type = 'button'; b.onclick = () => hooks.learned(); return b; })() : null));
+}
+
+const LIVE = el('section', 'live'), DANGER = { storm: '⛈️ Thunderstorm', rain: '🌧️ Heavy rain', fog: '🌫️ Thick fog', wind: '💨 Strong wind', heat: '🌡️ Extreme heat' }, WHO = { tms: 'TMS', agent: 'Agent', customer: 'Customer', ops: 'Desk', system: 'System' };
+const EVENT = { READ_BACK: 'Asked for a yes', REATTEMPT_SCHEDULED: 'New delivery booked', CONVERSATION_STARTED: 'First message sent', HANDED_TO_OPS: 'Passed to the desk', RTO_CONFIRMED: 'Return confirmed', CUSTOMER_REPLIED: 'Wrote' };
+let liveKey = '';
+/** What is happening this minute, and what outside may get in the way. Drawn apart from the rest, so that news does not move the page under somebody's finger. */
+function drawLive(v) {
+  const past = (iso) => (ago(iso) === 'now' ? 'just now' : ago(iso) + ' ago'), day = (d) => new Date(d).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }), t = latest.tms;
+  const source = (name, x, what) => el('li', x.error && !x.at ? 'bad' : '', el('b', '', name), x.at ? `${what}, read ${past(x.at)}${x.error ? '. The last try failed; trying again' : ''}` : x.error ? 'Not answering. Trying again' : 'Not read yet');
+  const parts = [
+    v.risks.length || v.alerts.length ? el('div', '', el('h3', '', 'Outside: may get in the way'), el('ul', 'sky', ...v.risks.map((r) => { const b = el('button', '', el('b', '', DANGER[r.danger]), el('span', '', `${day(r.date)}, ${r.slot} · ${r.city} ${r.pincode}`), el('small', '', r.n === 1 ? '1 delivery booked then' : r.n + ' deliveries booked then')); b.type = 'button'; b.onclick = () => { view = ''; setTab('chats'); $('q').value = r.pincode; if (r.n === 1) openRow({ id: r.id }); else list().catch(fail); }; return el('li', '', b); }),
+      ...v.alerts.map((a) => { const l = el('a', '', el('b', '', `⚠️ ${a.event}`), el('span', '', `${a.city}, until ${clock(a.until)}`), el('small', '', `${a.severity ? a.severity + ', ' : ''}${a.by}. ${a.text}`)); l.href = a.url; l.target = '_blank'; l.rel = 'noopener noreferrer'; return el('li', '', l); }))) : null,
+    v.events.length ? el('div', '', el('h3', '', 'Happening now'), el('ul', 'now', ...v.events.map((e) => { const b = el('button', '', el('b', '', WHO[e.actor] ?? e.actor), el('span', '', EVENT[e.type] ?? e.type.replaceAll('_', ' ').toLowerCase().replace(/^./, (x) => x.toUpperCase())), el('small', '', `${e.awb} · ${past(e.at)}`)); b.type = 'button'; b.onclick = () => openRow({ id: e.id }); return el('li', '', b); }))) : null,
+    el('div', '', el('h3', '', 'Live sources'), el('ul', 'sources', source('Dellivery TMS', { at: t.lastPollAt, error: t.lastError }, `${t.total} open failed deliveries${t.lastWebhookAt ? `, last webhook ${past(t.lastWebhookAt)}` : ''}`), source('Weather', v.weather, `${v.weather.areas} areas, every slot of the next days`), source('Official alerts', v.official, `${v.official.read} alerts across India`)),
+      (() => { const p = el('p', 'credit', 'Weather by '), a = el('a', '', 'Open-Meteo.com'), n = el('a', '', 'NDMA Sachet'); a.href = 'https://open-meteo.com/'; n.href = 'https://sachet.ndma.gov.in/'; for (const x of [a, n]) { x.target = '_blank'; x.rel = 'noopener noreferrer'; } p.append(a, ', alerts by ', n, '. They get no customer data, and nothing here changes a booking by itself.'); return p; })()),
+  ].filter(Boolean), key = parts.map((p) => p.textContent).join('|');
+  if (key === liveKey || LIVE.contains(document.activeElement)) return; liveKey = key; LIVE.replaceChildren(...parts);
 }
 
 /** Opens the disputed conversations, with the places and reasons they cluster in beside them. */
@@ -183,7 +200,7 @@ $('more').onclick = () => { const f = $('filters'); f.hidden = !f.hidden; $('mor
 let typing; $('list').addEventListener('input', () => { clearTimeout(typing); typing = setTimeout(() => refresh().catch(fail), 200); });
 $('sim').onclick = async () => { try { fail(); await api('ops/simulate', {}); } catch (e) { fail(e); } };
 const refresh = async () => { if (!$('app').hidden) await Promise.all([metrics(), list(), detail()]); };
-let timer;
+let timer, line;
 /** After a sign-in, a failure here must be shown: the login was accepted, so silence would look like a wrong password. */
 async function start(signedIn = false) {
   // Ask first, so a visitor who has not signed in causes no refused requests.
@@ -193,6 +210,8 @@ async function start(signedIn = false) {
     throw new Error(e.message === 'Please sign in' ? 'The password is right, but this browser did not keep the sign-in cookie. Allow cookies for this site, or use another browser window.' : `Signed in, but the desk did not load: ${e.message}`);
   }
   $('login').hidden = true; $('app').hidden = false; clearInterval(timer); await refresh().catch(fail);
-  timer = setInterval(() => { if (!document.hidden && !hooks.paused && !$('app').hidden) refresh().catch(fail); }, 3000);
+  const again = () => (!document.hidden && !hooks.paused && !$('app').hidden ? refresh().catch(fail) : undefined); let ticks = 0;
+  line?.close(); line = live('/api/ops/stream', again, 700); // at most one redraw in 0.7 s, however much happens
+  timer = setInterval(() => { if (!line.on || ++ticks % 5 === 0) again(); }, 3000);
 }
 start();

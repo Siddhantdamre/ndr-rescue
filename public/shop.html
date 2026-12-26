@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sample shop · NDR Rescue</title>
+<link rel="icon" href="/icon.svg"><link rel="stylesheet" href="/base.css"><style>
+body{height:auto;background:#faf7f1}.bar{background:#3b2a4d;color:#fff;padding:14px clamp(16px,5vw,56px);display:flex;gap:16px;align-items:center;justify-content:space-between;flex-wrap:wrap}.bar b{font-size:1.35rem}.bar a{color:#fff}
+main{max-width:860px;margin:0 auto;padding:32px 18px 120px;display:grid;gap:26px}h1{font-size:1.9rem}h2{font-size:1.2rem;margin-bottom:8px}p{margin:6px 0}
+.order{background:#fff;border:1px solid var(--line);border-radius:14px;padding:20px;display:grid;gap:6px}.order .failed{justify-self:start;background:var(--red-bg);color:var(--red);font-weight:650;border-radius:20px;padding:4px 13px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:8px}.row label{font-weight:600}pre{background:#1d2b25;color:#e6f5ec;border-radius:12px;padding:15px;overflow-x:auto;white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0;font-size:.92rem}
+</style></head><body><div class="bar"><b>Meera Handlooms</b><span>Sample shop, not a real store. <a href="/">Back to NDR Rescue</a></span></div>
+<main><section class="order"><h1>Your order</h1><p>Cotton kurta set, cash on delivery</p><span class="failed">Delivery failed today</span>
+<p>The courier could not hand it over. Fix it here, without leaving the shop.</p>
+<div class="row"><label for="lang">Language</label><select id="lang"><option value="en">English</option><option value="hinglish">Hinglish</option><option value="hi">हिन्दी</option><option value="ta">தமிழ்</option></select><button class="primary" id="fix" type="button">Fix my delivery</button></div><p class="error" role="alert" id="err"></p></section>
+<section><h2>How a shop adds this</h2><p>One line on the order page. The chat link comes from the delivery system, one per order.</p><pre id="code"></pre>
+<p>The same link also works in an SMS, an email, an Instagram message or a QR code on the parcel. Apps and services such as WhatsApp use the signed channel address described in the README.</p></section></main>
+<script src="/shop.js"></script></body></html>

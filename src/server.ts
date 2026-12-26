@@ -5,6 +5,7 @@ import { promisify } from 'node:util';
 import { brotliCompress, constants as zlib } from 'node:zlib';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { changeFor } from './change.ts';
+import { signed } from './channels.ts';
 import { findPlaces } from './places.ts';
 import { findRoute, readPoint } from './routes.ts';
 import { metresApart } from '../public/pluscode.js';
@@ -15,6 +16,7 @@ import { doorWord, showWord } from './doorword.ts';
 import { locate } from './geo.ts';
 import { inr, metrics, RESCUED, viewOf } from './metrics.ts';
 import { cityFor } from './nlu.ts';
+import { warn } from './outside.ts';
 import { hmac, log } from './privacy.ts';
 import { keepAwake, Service } from './service.ts';
 import { StoreError } from './store.ts';
@@ -44,14 +46,17 @@ export function createApp(svc: Service, holdMs = 25_000) {
   const app = express();
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
-  app.use(express.json({ limit: '32kb' }));
+  // A channel signs the exact bytes it sent, so those are kept for that one route.
+  app.use(express.json({ limit: '32kb', verify: (req, _res, bytes) => { if (req.url?.startsWith('/api/channel/')) (req as Request & { raw?: string }).raw = bytes.toString('utf8'); } }));
   // Only the desk, the world map and their map worker (which follows its own policy, not the page's) may load map tiles, and only from the tile hosts.
   const TILES = 'https://tiles.openfreemap.org', WORLD = `${TILES} https://s3.amazonaws.com/elevation-tiles-prod/ https://tiles.maps.eox.at`, HOMES = 'https://overturemaps-extras-us-west-2.s3.us-west-2.amazonaws.com';
   // The desk may reach the street tiles only. Hills and satellite pictures are for the world map and the worker both maps share.
   const hosts = (path: string) => (path === '/earth-tiles.js' ? `${HOMES} ${TILES}` : /^\/(earth(?:\.html)?|vendor\/maplibre-gl-worker\.mjs)$/.test(path) ? WORLD : /^\/ops\/?$/.test(path) ? TILES : null);
-  const csp = (maps: string | null) => `default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:${maps ? ` blob: ${maps}; connect-src 'self' ${maps}; worker-src 'self' blob:` : ''}; frame-ancestors 'self'; base-uri 'none'`;
+  // Any shop may show the chat, and the map it opens, inside its own page. Whoever can show a chat already holds its secret link. The desk is never framed by others.
+  const framed = (path: string) => (/^\/(c\/[^/]+|earth(\.html)?)$/.test(path) ? `'self' ${config.embedSites}` : "'self'");
+  const csp = (maps: string | null, path: string) => `default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:${maps ? ` blob: ${maps}; connect-src 'self' ${maps}; worker-src 'self' blob:` : ''}; frame-ancestors ${framed(path)}; base-uri 'none'`;
   app.use((_req, res, next) => {
-    res.set({ 'content-security-policy': csp(hosts(_req.path)), 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'permissions-policy': 'camera=(), geolocation=(self), microphone=(self)' });
+    res.set({ 'content-security-policy': csp(hosts(_req.path), _req.path), 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'permissions-policy': 'camera=(), geolocation=(self), microphone=(self)' });
     if (_req.secure) res.set('strict-transport-security', 'max-age=15552000');
     next();
   });
@@ -92,6 +97,16 @@ export function createApp(svc: Service, holdMs = 25_000) {
     if (typeof awb === 'string' && /^[A-Z0-9]{6,40}$/.test(awb)) svc.nudge(awb).catch((e: Error) => log('webhook.failed', { message: e.message }));
   });
 
+  // ---- any other messaging service or app. Without CHANNEL_SECRET this door does not exist.
+  if (config.channelSecret) app.post('/api/channel/:name', throttle(600, 60), async (req, res) => {
+    if (!signed(config.channelSecret, req.get('x-timestamp') ?? '', (req as Request & { raw?: string }).raw ?? '', req.get('x-signature') ?? '')) throw new HttpError(401, 'The signature is wrong or older than five minutes');
+    const name = String(req.params.name), b = req.body ?? {}; if (!/^[a-z0-9-]{2,20}$/.test(name)) throw new HttpError(400, 'A channel name has 2 to 20 small letters, digits or hyphens');
+    const out = await svc.channels.take(name, str(b.awb, 'awb', 64), b.text === undefined ? undefined : str(b.text, 'text', 1000), b.message_id === undefined ? undefined : str(b.message_id, 'message_id', 200));
+    if (!out) throw new HttpError(404, 'No failed delivery for this awb'); res.json(out);
+  });
+  /** Keeps a line open to a page. When all lines are taken the page simply keeps asking. */
+  const listen = (room: string, req: Request, res: Response) => { if (!svc.hub.join(room, req, res)) res.set('retry-after', '60').status(503).json({ error: 'Too many open pages' }); };
+
   // ---- customer channel: the unguessable token in the link is the credential
   const byToken = (req: Request): Conversation => { const c = svc.store.all('conversation').find((x) => x.token === req.params.token); if (!c) throw new HttpError(404, 'This chat link is not valid'); return c; };
   app.post('/api/demo', throttle(8, 60), async (req, res) => {
@@ -109,9 +124,15 @@ export function createApp(svc: Service, holdMs = 25_000) {
     const l = LANGS.find((x) => x === req.query.lang) ?? 'en', list = (groups: typeof NOTE_GROUPS, items: { group: string; text: string }[]) => groups.map((g) => ({ name: g.name[l], items: items.filter((x) => x.group === g.id).map((x) => x.text) }));
     res.set('cache-control', 'public, max-age=3600').json({ tell: list(NOTE_GROUPS, NOTES.map((n) => ({ group: n.group, text: n.label[l] }))), ask: list(QUESTION_GROUPS, QUESTIONS.map((q) => ({ group: q.group, text: q.ask[l] }))) });
   });
+  /** Bad weather at the time they chose, or are about to confirm. It is shown beside the booking and changes nothing. */
+  const outside = (c: Conversation, s: Shipment) => {
+    const b = c.pending?.booking ?? s.applied.booking; if (!b || c.source === 'eval' || c.status === 'opted_out' || s.applied.rto) return null;
+    const d = svc.outside.danger(s.applied.address ?? s.address, b); return d && warn(d, c.lang);
+  };
+  app.get('/api/chat/:token/stream', throttle(60, 60, (req) => byToken(req).id), (req, res) => listen('chat:' + byToken(req).id, req, res));
   app.get('/api/chat/:token', (req, res) => {
     const c = byToken(req);
-    res.json({ brand: c.brand, lang: c.lang, voice: c.voice, optedOut: c.status === 'opted_out', withDesk: c.status === 'human', status: c.status, outcome: c.outcome, booking: svc.agent.shipmentOf(c).applied.booking ?? null, doorWord: wordFor(c, c.lang), change: changeFor(svc.agent.shipmentOf(c), c), notes: noteLines(c), near: near(svc.agent.shipmentOf(c)), disputed: c.account?.verdict === 'disputes' || c.visit?.answer === 'no', choices: svc.agent.choices(c), order: (({ awb, item, codAmount, paymentMode }) => ({ awb, item, amount: codAmount, cod: paymentMode === 'COD' }))(svc.agent.shipmentOf(c)), messages: c.messages });
+    res.json({ weather: outside(c, svc.agent.shipmentOf(c)), brand: c.brand, lang: c.lang, voice: c.voice, optedOut: c.status === 'opted_out', withDesk: c.status === 'human', status: c.status, outcome: c.outcome, booking: svc.agent.shipmentOf(c).applied.booking ?? null, doorWord: wordFor(c, c.lang), change: changeFor(svc.agent.shipmentOf(c), c), notes: noteLines(c), near: near(svc.agent.shipmentOf(c)), disputed: c.account?.verdict === 'disputes' || c.visit?.answer === 'no', choices: svc.agent.choices(c), order: (({ awb, item, codAmount, paymentMode }) => ({ awb, item, amount: codAmount, cod: paymentMode === 'COD' }))(svc.agent.shipmentOf(c)), messages: c.messages });
   });
   // Counted per chat, because thousands of customers on one mobile network can share an address.
   const perChat = (req: Request) => byToken(req).id;
@@ -152,6 +173,7 @@ export function createApp(svc: Service, holdMs = 25_000) {
   const conv = (req: Request) => { const c = svc.store.get('conversation', String(req.params.id)); if (!c) throw new HttpError(404, 'Unknown conversation'); return c; };
 
   const place = (s: Shipment) => ({ item: s.item, amount: s.codAmount, cod: s.paymentMode === 'COD', city: s.address.city, pincode: s.address.pincode });
+  ops.get('/stream', (req, res) => listen('desk', req, res));
   ops.get('/metrics', (req, res) => { res.json(metrics(svc, String(req.query.source ?? 'pilot'))); });
   ops.get('/conversations', (req, res) => {
     const q = Object.fromEntries(Object.entries(req.query).map(([k, v]) => [k, String(v)])) as Record<string, string | undefined>;
@@ -307,7 +329,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   // Let running requests finish, save what is left, then leave. The host allows 30 seconds.
   const stop = async (code = 0) => {
     if (stopping) return; stopping = true;
-    setTimeout(() => process.exit(1), 28_000).unref();
+    setTimeout(() => process.exit(1), 28_000).unref(); svc.hub.close();
     await Promise.race([new Promise((ok) => { server.close(ok); server.closeIdleConnections(); }), new Promise((ok) => setTimeout(ok, 6000))]);
     await svc.stop(); process.exit(code);
   };

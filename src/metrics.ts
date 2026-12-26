@@ -1,8 +1,9 @@
 import { estimate, type GroupCount } from './audit.ts';
 import { config } from './config.ts';
+import { istDate, SLOTS } from './dates.ts';
 import { tmsStats } from './tms.ts';
 import type { Service } from './service.ts';
-import type { Conversation } from './types.ts';
+import type { Conversation, Slot } from './types.ts';
 import { atLeast } from './witness.ts';
 
 const median = (xs: number[]) => { if (!xs.length) return null; const a = [...xs].sort((x, y) => x - y), m = a.length >> 1; return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2; };
@@ -71,6 +72,23 @@ export function metrics(svc: Service, source: string) {
     reports: courierReports(contacted.filter((c) => c.lastCustomerAt).map((c) => ({ reason: c.reason, area: area(svc, c), verdict: c.account?.verdict }))),
     audit: visitAudit(contacted.filter((c) => c.visit).map((c) => ({ area: area(svc, c), answer: c.visit!.answer }))),
     queue: svc.store.all('shipment').filter((s) => s.tenant === svc.liveTenant && s.open && !s.conversationId).length,
+    live: liveView(svc, all),
     tms: { ...tmsStats, ...svc.sync, pendingWrites: svc.store.all('outbox').filter((o) => o.state === 'pending').length },
+  };
+}
+
+/** What just happened, and what outside the building may get in the way of the next visits. */
+function liveView(svc: Service, all: Conversation[]) {
+  const now = new Date(), today = istDate(now), events: { at: string; type: string; actor: string; awb: string; id: string }[] = [], risks = new Map<string, { danger: string; date: string; slot: string; city: string; pincode: string; n: number; id: string }>();
+  for (const c of all) {
+    const s = svc.agent.shipmentOf(c), e = s.timeline.at(-1), b = s.applied.booking, at = s.applied.address ?? s.address;
+    if (e) events.push({ at: e.at, type: e.type, actor: e.actor, awb: s.awb, id: c.id });
+    if (!b || b.date < today || s.applied.rto || s.applied.optOut || c.source === 'eval') continue;
+    const danger = svc.outside.danger(at, b); if (!danger) continue;
+    const key = [danger, b.date, b.slot, at.pincode].join(), r = risks.get(key); if (r) r.n++; else risks.set(key, { danger, ...b, city: at.city, pincode: at.pincode, n: 1, id: c.id });
+  }
+  return {
+    events: events.sort((a, b) => b.at.localeCompare(a.at)).slice(0, 6), risks: [...risks.values()].sort((a, b) => a.date.localeCompare(b.date) || SLOTS.indexOf(a.slot as Slot) - SLOTS.indexOf(b.slot as Slot) || b.n - a.n).slice(0, 8),
+    alerts: svc.outside.current(), weather: { ...svc.outside.weather, areas: svc.outside.watching }, official: svc.outside.official,
   };
 }

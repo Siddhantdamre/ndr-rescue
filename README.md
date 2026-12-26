@@ -29,6 +29,15 @@ Built for India AI Open, Round 2, Forward Deployed Engineer.
 | Bonus | Voice call to customers who do not reply | In the web page (Chrome and a microphone), not over the phone network | `public/chat.js` |
 | Hooks | `/api/eval/...` | [Test hooks](#test-hooks); on for the live link | `src/server.ts` |
 
+Beyond the brief, live on the same link:
+
+| | Where to see it | Code |
+|---|---|---|
+| Pages update the moment something changes | Open a customer chat next to the desk, and write in either | `src/live.ts`, `public/live.js`; `tests/live.test.ts` |
+| Live weather for each booked slot, and official disaster alerts | Desk, start page: **Live sources**. A warning appears on the chat's booking card when bad weather is likely | `src/outside.ts` |
+| The chat inside any website, with one line | [`/shop`](https://ndr-rescue-oapc.onrender.com/shop) | `public/widget.js` |
+| A signed door for WhatsApp, Telegram, SMS or an app | Off on the live link; needs a secret and an account with that service | `src/channels.ts` |
+
 ## Try it
 
 **Live:** https://ndr-rescue-oapc.onrender.com (free hosting, kept awake; if the host happens to be restarting it, reload after a minute)
@@ -74,6 +83,26 @@ The 300 pilot conversations came with the client brief and are not ours to publi
 ## Deploy
 
 `Dockerfile` runs anywhere. `render.yaml` is a Render blueprint. Set `DATABASE_URL` to a Postgres database so data survives deploys, `APP_SECRET`, and `EVAL_HOOKS=1`. Run one instance only. `render.yaml` uses the free plan. Render stops a free server after 15 idle minutes, and a stopped one sometimes answers 502 before it starts, so the app visits its own address every 5 minutes (`KEEP_AWAKE_MINUTES`, 0 turns it off). That uses about 744 of the 750 free hours a month, so keep no other free web service in the same Render workspace. For a real pilot, use a paid plan.
+
+## Everywhere else
+
+**On a website or in an app.** One line on the order page, with that order's chat link:
+
+```html
+<script src="https://ndr-rescue-oapc.onrender.com/widget.js" data-chat="https://ndr-rescue-oapc.onrender.com/c/…" async></script>
+```
+
+The chat stays in a frame on our server, so the shop can neither read nor change it. The same link works in an SMS, an email or a QR code. `EMBED_SITES` limits which sites may show it.
+
+**Through another messaging service.** Set `CHANNEL_SECRET`, then send each customer message to `POST /api/channel/<name>`:
+
+```json
+{ "awb": "DLVT…", "text": "kal shaam", "message_id": "the service's own id" }
+```
+
+Leave out `text` to open the chat. The answer holds `messages` to send, `choices` for buttons, `status` and `chat_url`. A repeated `message_id` gets the same answer and is never acted on twice. Reminders and desk replies are posted to `CHANNEL_WEBHOOK_URL`, and tried again until it answers 2xx. Both directions carry `x-timestamp` (Unix seconds) and `x-signature`: `sha256=` plus the HMAC-SHA256 of `timestamp.body`.
+
+This is tested against a stand-in, not yet against a real WhatsApp or Telegram account.
 
 ## Test hooks
 
@@ -148,7 +177,7 @@ M1 to M6, G1 and G2 are done and work on the live link, and so are the three bon
 | Beyond the brief | Map of failed deliveries on real streets and 3D buildings | Done; needs openfreemap.org, and the lists work without it |
 | Optional | Model reader for messages the rules miss | Built and tested with a stub; needs `ANTHROPIC_API_KEY` |
 
-Known limits: one server instance; many sandbox pincodes do not exist on the open map, so the desk shows those at their city's centre and says how many; quiet hours exist but are off until Dellivery picks them (`QUIET_HOURS`); customer data is never deleted automatically; hand-written rules miss new phrasings, which is what the optional model reader is for; it has only been tested with a stub.
+Known limits: weather and alerts only inform, and no booking moves because of them; Open-Meteo's free service is for non-commercial use, so a paying pilot needs its paid plan; alerts are matched by city name; one server instance; many sandbox pincodes do not exist on the open map, so the desk shows those at their city's centre and says how many; quiet hours exist but are off until Dellivery picks them (`QUIET_HOURS`); customer data is never deleted automatically; hand-written rules miss new phrasings, which is what the optional model reader is for; it has only been tested with a stub.
 
 ## Map data
 
@@ -160,6 +189,8 @@ The world map also uses:
 - Hills: [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/). Satellite pictures from far away: [EOxCloudless](https://cloudless.eox.at) by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2016 & 2017).
 - Search: [Photon](https://photon.komoot.io). Routes: OSRM at [routing.openstreetmap.de](https://routing.openstreetmap.de). Both are free shared services, so our server asks for each visitor, keeps the answers and limits the pace. A busy pilot should run its own.
 - Google's photorealistic 3D is not built in: it covers selected cities only and needs a billed key. Links open the same spot in Google Maps, Street View and Google Earth instead.
+
+Weather: [Open-Meteo](https://open-meteo.com/) (CC BY 4.0). It gets coordinates rounded to about 11 km. Alerts: [NDMA Sachet](https://sachet.ndma.gov.in/). It gets nothing about us but the request.
 
 A customer's address is never sent to any of these services. When customers open "Show my door", the map loads the area of their pincode, and the tile hosts can see which area that is.
 

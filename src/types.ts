@@ -75,6 +75,8 @@ export interface Conversation {
   hint?: Booking & { notes: string[]; habit: boolean };
   /** Words we did not know, and what the customer turned out to mean. */
   puzzle?: { phrase: string; means?: Meaning; used?: boolean };
+  /** Where else this chat runs (channels.ts): how many of its messages went out there, and which incoming ones were read. */
+  channel?: { name: string; sent: number; seen: string[] };
   handoffReason: string | null; takenBy: string | null;
   cost: { outbound: number; llmCalls: number; llmUsd: number };
 }

@@ -28,7 +28,7 @@ export async function chrome() {
     const p: Page = {
       errors,
       async run(code) { const r = await on('Runtime.evaluate', { expression: `(async () => { ${/\breturn\b/.test(code) ? code : `return (${code});`} })()`, awaitPromise: true, returnByValue: true, userGesture: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text); return r.result.value; },
-      async go(url, size = [1280, 800]) { await on('Emulation.setDeviceMetricsOverride', { width: size[0], height: size[1], deviceScaleFactor: 1, mobile: size[0] < 800 }); await on('Emulation.setGeolocationOverride', { latitude: 26.1542, longitude: 85.8918, accuracy: 12 }); await on('Page.navigate', { url: 'about:blank' }); await on('Page.navigate', { url: origin + url }); await p.until("document.readyState === 'complete'"); },
+      async go(url, size = [1280, 800]) { await on('Emulation.setDeviceMetricsOverride', { width: size[0], height: size[1], deviceScaleFactor: 1, mobile: size[0] < 800 }); await on('Emulation.setGeolocationOverride', { latitude: 26.1542, longitude: 85.8918, accuracy: 12 }); await on('Page.navigate', { url: 'about:blank' }); await on('Page.navigate', { url: /^http/.test(url) ? url : origin + url }); await p.until("document.readyState === 'complete'"); },
       async until(code, ms = 15000) { const end = Date.now() + ms; for (;;) { if (await p.run(code).catch(() => false)) return; if (Date.now() > end) throw new Error('Waited too long for: ' + code); await wait(60); } },
       async shot() { return Buffer.from((await on('Page.captureScreenshot', { format: 'png' })).data, 'base64'); },
     };

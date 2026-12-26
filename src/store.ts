@@ -60,6 +60,8 @@ export class Store {
   readonly durable: string;
   superseded = false;
   onSuperseded: () => void = () => {};
+  /** Called after every save, so that open pages can be told. It must be quick and must not throw. */
+  onChange: (kind: Kind, id: string) => void = () => {};
   failingSince: string | null = null;
 
   constructor(opts: { databaseUrl?: string; sqlitePath?: string; backend?: Backend }) {
@@ -75,6 +77,7 @@ export class Store {
     this.maps[kind].set(id, doc);
     this.dirty.set(kind + '\0' + id, { kind, id });
     if (!this.writing && !this.superseded) this.writing = this.drain();
+    this.onChange(kind, id);
   }
   private async drain() {
     await new Promise((r) => setImmediate(r)); // batch everything saved in this tick

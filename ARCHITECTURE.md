@@ -12,6 +12,8 @@ flowchart LR
     Client[TMS client<br/>limit, retry, backoff]
     Worker[Silence worker<br/>reminder → voice → desk]
     Store[(SQLite or Postgres)]
+    Hub[Live line<br/>something changed]
+    Outside[Weather and alerts<br/>inform only]
   end
   Chat[Customer chat and voice page]
   Ops[Ops console]
@@ -26,6 +28,9 @@ flowchart LR
   Worker --> Agent
   Agent --> Store
   Outbox --> Store
+  Store --> Hub --> Chat & Ops
+  Web[Open-Meteo, NDMA] --> Outside --> Chat & Ops
+  Else[Shop websites, other messengers] <--> Agent
 ```
 
 ## One message, end to end
@@ -38,6 +43,13 @@ flowchart LR
 5. On a yes, `outbox.ts` stores the intent and its idempotency key, then calls the TMS.
 6. `choices.ts` offers one-tap replies for the open question. A tap sends plain text through the same path, so a button can do nothing that typing cannot. The eval hooks do not return them.
 7. The reply says "done" only if the TMS accepted the write.
+
+## Live, inside and outside
+
+- **Instant pages:** every save passes `store.ts`, which tells `live.ts`, which signals the pages looking at that chat and the desks. The signal (Server-Sent Events) carries no data. The page then asks the normal, checked route, so a lost signal costs seconds and nothing private is in the stream. If the line drops, or all 400 lines are taken, pages ask on their own clock as before.
+- **Always reading:** the TMS every minute and on each webhook, weather for up to 80 areas every 20 minutes, official alerts every 5 minutes. Each source shows its age on the desk. A forecast older than 6 hours is not used.
+- **Outside only informs:** `outside.ts` puts a warning beside a booking and lists it on the desk. It never writes to the customer or the TMS, so a wrong forecast cannot move a delivery, and the eval hooks answer the same with or without it.
+- **Other places:** `widget.js` frames the chat page in a shop's site. `channels.ts` lets a messaging service carry it, with signed requests. Both reach the same `agent.receive`, so no channel has rules of its own. Only the chat and its map may be framed by others; the desk may not. A site that can frame a chat already holds its secret link.
 
 ## The second witness
 
@@ -169,6 +181,8 @@ Sandbox behaviour found by testing, not in its docs: page size is capped at 50; 
 | The same start arrives several times at once | One conversation |
 | A flood of fake webhooks | They use the background share of the TMS limit, never the part kept for customers |
 | The optional model fails, hangs or returns rubbish | After 8 seconds the rules' answer is used. The model cannot turn a written doubt into a yes |
+| The weather or alert service is down, slow or returns rubbish | The last reading is used while fresh, then no warning is shown. Nothing else changes |
+| A messaging service sends one message twice, or misses our answer | The same answer again, one booking |
 | Hostile or malformed requests | A 4xx answer, never a crash |
 
 These run against a mock TMS on one machine. They do not cover a real WhatsApp number, the live model, or a loss of the hosting region.
