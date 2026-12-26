@@ -33,6 +33,11 @@ maplibre.addProtocol('homes', async ({ url }) => {
 /** The full set of homes takes over once it has really arrived. Until then, or if it never does, the simpler buildings stay. */
 function swapHomes(on) { if (homes === on || !map?.getLayer('building-3d')) return; homes = on; for (const id of ['building-3d', 'roofs']) map.setLayerZoomRange(id, 13.5, on ? 14.4 : 24); for (const id of ['shadow', 'shade']) map.setLayerZoomRange(id, 14.5, on ? 14.6 : 24); }
 
+/** Without a graphics card the processor draws the map, and a slightly softer one moves far better. */
+function drawnByProcessor() {
+  const gl = document.createElement('canvas').getContext('webgl2'), info = gl?.getExtension('WEBGL_debug_renderer_info'), name = info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : '';
+  gl?.getExtension('WEBGL_lose_context')?.loseContext(); return /swiftshader|llvmpipe|softpipe|software|basic render/i.test(name);
+}
 const M = 111320, empty = { type: 'FeatureCollection', features: [] };
 let light = 'day', hills = 1, tapping = null, relit = null, place = null, map = null, marker = null, trip = 0, visit = 0;
 const tell = (name, about) => { if (PICK && ASK) { $('name').textContent = ASK[0]; $('about').textContent = ASK[1]; return; } if (name) $('name').textContent = name; if (about) $('about').textContent = about; };
@@ -292,7 +297,7 @@ const linked = () => { const h = decodeURIComponent(location.hash.slice(1)); ret
 async function open(first) { const l = linked(); if (l.q) { $('q').value = l.q; const [h] = await whereTo.look(l.q); if (h) return goTo(h); } else if (l.at) return goTo(l.at, { fast: first }); if (first) goTo({ name: 'Gurugram', detail: 'Haryana, India', lat: PICKS[0][1], lon: PICKS[0][2], zoom: PICKS[0][3] }); }
 let tap = 0;
 try {
-  map = new maplibre.Map({ container: 'map', style: await makeStyle(), center: [77, 22], zoom: small() ? 1.2 : 2.2, maxPitch: 78, maxZoom: 19, attributionControl: { compact: false } });
+  map = new maplibre.Map({ container: 'map', style: await makeStyle(), center: [77, 22], zoom: small() ? 1.2 : 2.2, maxPitch: 78, maxZoom: 19, attributionControl: { compact: false }, ...(drawnByProcessor() ? { pixelRatio: 0.6, fadeDuration: 0 } : { pixelRatio: Math.min(2, devicePixelRatio) }) });
   map.addControl(new maplibre.NavigationControl({ visualizePitch: true }), 'top-right');
   if (!map.isStyleLoaded()) await new Promise((ok) => map.once('style.load', ok));
   paintWalls(); map.setTerrain({ source: 'heights', exaggeration: 1 });

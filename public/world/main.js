@@ -2,6 +2,7 @@
 import * as THREE from '/vendor/three.module.js';
 import { loadArt } from './art.js';
 import { materials } from './kit.js';
+import { breathe } from './city.js';
 import { buildStreet, PLACES } from './street.js';
 import { daylight } from './daylight.js';
 import { story } from './story.js';
@@ -32,12 +33,17 @@ let current = 'area', live = null, world = null;
 const say = (title, text) => { $('title').textContent = title; $('text').textContent = text; };
 
 // ---------------------------------------------------------------- the 3D world
-function createWorld(place) {
-  const renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: true, powerPreference: 'high-performance' });
-  let ratio = Math.min(devicePixelRatio, small() ? 1.6 : 2); renderer.setPixelRatio(ratio);
-  renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.86; renderer.shadowMap.enabled = true; renderer.shadowMap.autoUpdate = false; renderer.shadowMap.type = THREE.PCFShadowMap;
-  const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(42, 1, 0.1, 3600), mats = materials(), street = buildStreet(scene, mats, place);
-  const sky = daylight(scene, renderer, mats, small() ? 1024 : 2048), play = story(scene, mats, street, still), said = answers(scene, still, street.rows);
+/** No graphics card, or one the browser may not use: then the processor draws every picture, and only a plain, smaller one is quick enough. */
+function drawnByProcessor() {
+  const gl = document.createElement('canvas').getContext('webgl2'), info = gl?.getExtension('WEBGL_debug_renderer_info'), name = info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : '';
+  gl?.getExtension('WEBGL_lose_context')?.loseContext(); return /swiftshader|llvmpipe|softpipe|software|basic render/i.test(name);
+}
+async function createWorld(place) {
+  const weak = drawnByProcessor(), renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: !weak, powerPreference: 'high-performance' });
+  let ratio = weak ? 0.5 : Math.min(devicePixelRatio, small() ? 1.6 : 2), rarely = 5; renderer.setPixelRatio(ratio);
+  renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.86; renderer.shadowMap.enabled = !weak; renderer.shadowMap.autoUpdate = false; renderer.shadowMap.type = THREE.PCFShadowMap;
+  const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(42, 1, 0.1, 3600), mats = materials(), street = await buildStreet(scene, mats, place); await breathe();
+  const sky = daylight(scene, renderer, mats, small() ? 1024 : 2048); await breathe(); const play = story(scene, mats, street, still), said = answers(scene, still, street.rows);
 
   // tools.js may slow the story down, look from somewhere else, thicken the air, or draw something of its own.
   const mod = { speed: 1, eye: null, fog: null, each: null };
@@ -90,9 +96,11 @@ function createWorld(place) {
   const keep = (x, margin) => Math.max(margin, Math.min(innerWidth - margin, x));
   let last = performance.now(), clock = 0, slow = 0, frames = 0;
   function frame(now) {
-    const raw = (now - last) / 1000, dt = Math.max(0, Math.min(raw, 0.1)); last = now; clock += dt; step(dt); renderer.render(scene, camera);
+    const raw = (now - last) / 1000, dt = Math.max(0, Math.min(raw, 0.25)); last = now; clock += dt; step(dt); renderer.render(scene, camera);
     // If the machine struggles, trade sharpness for smoothness instead of stuttering.
-    if (++frames > 20 && raw < 0.5) { slow = slow * 0.95 + raw * 0.05; if (slow > 0.026 && ratio > 0.75) { ratio = Math.max(0.75, ratio * 0.85); renderer.setPixelRatio(ratio); size(); slow = 0.02; frames = 0; } }
+    // The slowest machines are the ones that need it most, so a very long frame counts too; `run` starts afresh after the page was hidden.
+    if (++frames <= (raw > 0.1 ? 3 : 20)) return; slow = slow * 0.95 + Math.min(raw, 0.5) * 0.05;
+    if (slow > 0.026 && ratio > 0.5) { ratio = Math.max(0.5, ratio * 0.85); if (ratio < 0.8) rarely = 12; renderer.setPixelRatio(ratio); size(); slow = 0.02; frames = 0; }
   }
   function step(dt) {
     play.update(dt * mod.speed, clock, sky.night); said.update(dt, clock); if (!still) sky.clock.value = clock;
@@ -105,12 +113,17 @@ function createWorld(place) {
     // From high up the depth buffer needs a nearer limit further away, or distant roads flicker.
     const near = Math.max(0.1, Math.min(6, camera.position.y * 0.02)); if (Math.abs(near - camera.near) > 0.02) { camera.near = near; camera.updateProjectionMatrix(); }
     // From high up nobody can see a shadow lag by a few frames, and skipping them saves a third of the work.
-    renderer.shadowMap.needsUpdate = !stop.free || !!flight || ++drawn % 5 === 0;
+    renderer.shadowMap.needsUpdate = ++drawn % (stop.free && !flight ? rarely : rarely > 5 ? 3 : 1) === 0;
     for (const { b, at, when, shown } of pins) { V.copy(at).project(camera); b.hidden = stop !== STOPS[when] || (shown && !shown()) || !!flight || Math.abs(V.x) > 0.95 || Math.abs(V.y) > 0.9 || ((1 - V.y) / 2) * innerHeight < ceiling + (when === 'two' ? 34 : 60); if (!b.hidden) b.style.transform = `translate(-50%,-100%) translate(${keep(((V.x + 1) / 2) * innerWidth, b.offsetWidth / 2 + 8)}px,${((1 - V.y) / 2) * innerHeight}px)`; }
   }
   const run = () => { last = performance.now(); renderer.setAnimationLoop(document.hidden ? null : frame); };
   document.addEventListener('visibilitychange', run);
-  goTo(STOPS.area, 0); sky.set(STOPS.area.hour); play.round(); run();
+  goTo(STOPS.area, 0); sky.set(STOPS.area.hour); play.round(); step(0);
+  // The graphics driver prepares every material beside the page, and the pictures go over one at a time. Doing both in the first frame would freeze the page.
+  await Promise.race([renderer.compileAsync(scene, camera), new Promise((ok) => setTimeout(ok, 8000))]);
+  const pictures = new Set(); scene.traverse((o) => { for (const m of [o.material].flat()) if (m) for (const v of Object.values(m)) if (v?.isTexture && v.image) pictures.add(v); });
+  for (const t of pictures) { renderer.initTexture(t); await breathe(); }
+  run();
   return { goTo, hourTo, play, renderer, mod, sky, scene, camera, home, speed: () => slow, courierSays(word) { spoken.b.textContent = word ? `Courier: “${word}”` : ''; }, step(seconds) { for (let t = 0; t < seconds; t += 0.04) { clock += 0.04; step(0.04); } renderer.render(scene, camera); } };
 }
 
@@ -162,7 +175,7 @@ addEventListener('message', (e) => {
   else if (s.status === 'syncing') say('Saving to the TMS', 'The TMS hasn’t confirmed yet. The write is retried with the same key, so it can’t book twice.');
 });
 
-try { await document.fonts.load('700 40px "Anek Latin"').catch(() => {}); await Promise.all(['चाय', 'தமிழ்'].map((t, i) => document.fonts.load(`700 40px "Anek ${i ? 'Tamil' : 'Devanagari'}"`, t))).catch(() => {}); const [place] = await Promise.all([fetch('/world/place.json').then((r) => r.json()), loadArt()]); world = createWorld(place); window.ndrWorld = world; document.body.classList.add('ready'); }
+try { await document.fonts.load('700 40px "Anek Latin"').catch(() => {}); await Promise.all(['चाय', 'தமிழ்'].map((t, i) => document.fonts.load(`700 40px "Anek ${i ? 'Tamil' : 'Devanagari'}"`, t))).catch(() => {}); const [place] = await Promise.all([fetch('/world/place.json').then((r) => r.json()), loadArt()]); world = await createWorld(place); window.ndrWorld = world; document.body.classList.add('ready'); }
 catch (e) { console.warn('3D view unavailable:', e.message); document.body.classList.add('flat'); }
 go(Object.hasOwn(STOPS, location.hash.slice(1)) && location.hash !== '#visit' ? location.hash.slice(1) : 'area');
 if (world) (await import('/world/tools.js')).start({ THREE, world, STOPS, ORDER, go, still, stop: () => current });

@@ -54,7 +54,9 @@ function walls(p, h, floors) {
 }
 
 /** `house` draws a detailed front for the plots beside the road; `staged` lists the stretches where the story's own buildings stand. */
-export function buildCity(scene, mats, place, { house, staged, walls: colours }) {
+/** Lets the page answer taps between two pieces of heavy work. */
+export const breathe = () => new Promise((ok) => setTimeout(ok));
+export async function buildCity(scene, mats, place, { house, staged, walls: colours }) {
   const b = new Batch(mats), rows = [], roads = place.roads.map(([w, d]) => ({ w, p: points(d) }));
   const add = (batch, mat, geo, colour) => batch.add(mat, geo, colour);
   const edge = [[-1700, -1700], [1700, -1700], [1700, 1700], [-1700, 1700]].map(([x, z]) => new THREE.Vector2(x, z)); add(b, 'soil', flat(edge, -0.3, 7), 0xffffff);
@@ -70,7 +72,9 @@ export function buildCity(scene, mats, place, { house, staged, walls: colours })
   const taken = new Set(), cellOf = (x, z) => `${Math.round(x / 2)},${Math.round(z / 2)}`;
   for (const { w, p } of roads) for (const q of broken(p, 1.5, 0)) for (let k = -w / 2; k <= w / 2; k += 1.5) { const [a, c] = q, l = a.distanceTo(c) || 1; taken.add(cellOf(a.x - ((c.y - a.y) / l) * k, a.y + ((c.x - a.x) / l) * k)); }
   const far = new Batch(mats), detail = new Batch(mats);
+  let since = performance.now(); await breathe();
   for (const d of place.buildings) {
+    if (performance.now() - since > 30) { await breathe(); since = performance.now(); }
     let p = points(d, 1); const f = d[0], box = bounds(p), w = box.x1 - box.x0, dz = box.z1 - box.z0, x = (box.x0 + box.x1) / 2, z = (box.z0 + box.z1) / 2, h = f * FLOOR;
     for (let i = box.x0 - 1; i <= box.x1 + 1; i += 1.5) for (let k = box.z0 - 1; k <= box.z1 + 1; k += 1.5) taken.add(cellOf(i, k));
     // Two or three plots make room for the hub, the desk and the customer's house, which are part of the story.
@@ -87,7 +91,7 @@ export function buildCity(scene, mats, place, { house, staged, walls: colours })
     const away = Math.hypot(x, z), g = walls(p, h, f); add(far, 'facade', g, colour); add(far, 'roof', flat(p, h, 13), new THREE.Color(colour).lerp(new THREE.Color(0xffffff), 0.75));
     if (away < 480 && w > 5 && dz > 5 && Math.abs(areaOf(p)) / (w * dz) > 0.6) { far.tube('plain', 0x24282c, 0.75, 0.78, 1.4, x + w * 0.12, h + 1.1, z, 9); if (rnd() < 0.7) far.box('plaster', colour, 2.6, 2.3, 2.6, x - w * 0.12, h, z + dz * 0.12); }
   }
-  detail.build(scene, { cell: 80 }); far.build(scene, { cell: 240 }); b.build(scene, { cell: 1e6, shadow: false });
+  await breathe(); detail.build(scene, { cell: 80 }); await breathe(); far.build(scene, { cell: 240 }); await breathe(); b.build(scene, { cell: 1e6, shadow: false });
 
   // Where side roads meet the street, so the footpath can stop there.
   const main = roads.filter((r) => r.w === 8.4).flatMap((r) => r.p.map((q) => q.x + ',' + q.y)), gaps = { '-1': [], 1: [] };

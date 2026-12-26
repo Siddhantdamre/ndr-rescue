@@ -7,7 +7,7 @@ import { join } from 'node:path';
 
 const PLACES = [process.env.CHROME, 'C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium'];
 export const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
-export interface Page { run<T = any>(code: string): Promise<T>; go(url: string, size?: [number, number]): Promise<void>; until(code: string, ms?: number): Promise<void>; shot(): Promise<Buffer>; key(name: 'Tab' | 'Enter' | 'Escape'): Promise<void>; net(how: 'offline' | 'slow' | 'normal'): Promise<void>; errors: string[] }
+export interface Page { run<T = any>(code: string): Promise<T>; go(url: string, size?: [number, number]): Promise<void>; until(code: string, ms?: number): Promise<void>; shot(): Promise<Buffer>; key(name: 'Tab' | 'Enter' | 'Escape'): Promise<void>; net(how: 'offline' | 'slow' | 'normal'): Promise<void>; cpu(times: number): Promise<void>; errors: string[] }
 /** Things a headless browser cannot show are recorded instead: printed pages, spoken lines, saved files and opened windows. */
 const RECORD = `window.__did = { print: [], say: [], file: [], open: [] };
 window.print = () => __did.print.push(document.getElementById('paper')?.innerText ?? ''); window.open = (u) => { __did.open.push(String(u)); return null; };
@@ -31,6 +31,8 @@ export async function chrome() {
       async go(url, size = [1280, 800]) { await on('Emulation.setDeviceMetricsOverride', { width: size[0], height: size[1], deviceScaleFactor: 1, mobile: size[0] < 800 }); await on('Emulation.setGeolocationOverride', { latitude: 26.1542, longitude: 85.8918, accuracy: 12 }); await on('Page.navigate', { url: 'about:blank' }); await on('Page.navigate', { url: /^http/.test(url) ? url : origin + url }); await p.until("document.readyState === 'complete'"); },
       async until(code, ms = 15000) { const end = Date.now() + ms; for (;;) { if (await p.run(code).catch(() => false)) return; if (Date.now() > end) throw new Error('Waited too long for: ' + code); await wait(60); } },
       async key(name) { const code = { Tab: 9, Enter: 13, Escape: 27 }[name], k = { key: name, code: name, windowsVirtualKeyCode: code, ...(name === 'Enter' ? { text: '\r' } : {}) }; await on('Input.dispatchKeyEvent', { type: 'keyDown', ...k }); await on('Input.dispatchKeyEvent', { type: 'keyUp', ...k }); },
+      /** Makes the processor this many times slower, as on a cheap phone. */
+      async cpu(times) { await on('Emulation.setCPUThrottlingRate', { rate: times }); },
       // "slow" is a weak 3G signal: 400 kbit a second and 800 ms for every question.
       async net(how) { await on('Network.enable'); await on('Network.emulateNetworkConditions', { offline: how === 'offline', latency: how === 'slow' ? 800 : 0, downloadThroughput: how === 'slow' ? 50_000 : -1, uploadThroughput: how === 'slow' ? 50_000 : -1 }); },
       async shot() { return Buffer.from((await on('Page.captureScreenshot', { format: 'png' })).data, 'base64'); },

@@ -128,6 +128,8 @@ A reply is returned after any TMS write has finished. After STOP, `messages` is 
 | Reply time with 50 new customers a second, on a laptop with a mock TMS | 95% within 165 ms; 500 of 500 booked once. At 200 a second: 95% within 1.4 s, 2,000 of 2,000 booked once |
 | Random days (`tests/anything.test.ts`): customers in four languages, the desk, clock jumps, network faults and restarts mixed at random; nothing unasked, nothing twice, nothing after STOP, both sides agree at the end | 2,000 days, 0 broken rules on the last run; 48 in every test run |
 | Whole deliveries on a 320 px phone (`npm run test:browser -- people`): every reason in every language, weak 3G, a dropped line, keyboard only, and the desk from sign-in to booking | 27 / 27 |
+| Speed on an ordinary laptop (Intel Iris Xe): 3D street and world map | 60 frames a second; about 45 with the processor slowed 4 times. Without a graphics card the pictures get smaller by themselves |
+| Speed of the chat with the processor slowed 4 times | your words on screen in 10 ms, the answer in 35 ms (local server) |
 | Every tool on every page, used in a real Chrome (`npm run test:browser`) | 168 / 168 on the last run; the phone tools in all four languages, and the guided tour on a laptop and a phone |
 | First one-tap time is the one the customer wants, 1,200 **made-up** customers with hidden habits (`npm run eval:learn`) | 4% if it always offers the earliest time; 56% after learning, where the best possible is about 55%. After every habit changes it falls to 3% and returns to 56%. 0 wrong bookings |
 | Estimated cost per rescued shipment | ₹0.65 with no model calls |

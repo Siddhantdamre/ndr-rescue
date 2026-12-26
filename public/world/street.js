@@ -3,7 +3,7 @@
 import * as THREE from '/vendor/three.module.js';
 import { Batch, canvas, pick, rnd, sign } from './kit.js';
 import { parcel, person } from './actors.js';
-import { buildCity } from './city.js';
+import { breathe, buildCity } from './city.js';
 
 export const PLACES = { hub: -55.1, desk: -17.1, home: 34 };
 const WALLS = [0xe9c9a0, 0xd98f73, 0x9fc4bd, 0xf0dfb8, 0xc7d3b0, 0xe3b7ad, 0xa9bdd0, 0xe8e2d4, 0xd9ab5f];
@@ -134,12 +134,12 @@ function hub(b, moving) {
 
 const inside = (x, z, p) => { let on = false; for (let i = 0, j = p.length - 1; i < p.length; j = i++) if (p[i][1] > z !== p[j][1] > z && x < ((p[j][0] - p[i][0]) * (z - p[i][1])) / (p[j][1] - p[i][1]) + p[i][0]) on = !on; return on; };
 
-export function buildStreet(scene, mats, place) {
+export async function buildStreet(scene, mats, place) {
   const b = new Batch(mats), moving = new THREE.Group(), wires = []; scene.add(moving);
   poles(b, wires);
   const line = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(wires), new THREE.LineBasicMaterial({ color: 0x25282a })); scene.add(line);
   const belt = hub(b, moving), office = deskOffice(b, moving), home = homeBlock(b, moving);
-  const city = buildCity(scene, mats, place, { house, walls: WALLS, staged: [[PLACES.hub - 14, PLACES.hub + 14], [PLACES.desk - 7, PLACES.desk + 7], [PLACES.home - 7.5, PLACES.home + 7.5]] });
+  const city = await buildCity(scene, mats, place, { house, walls: WALLS, staged: [[PLACES.hub - 14, PLACES.hub + 14], [PLACES.desk - 7, PLACES.desk + 7], [PLACES.home - 7.5, PLACES.home + 7.5]] });
   footpath(b, city.gaps);
   const outline = (d) => { let x = 0, z = 0; const p = []; for (let i = 0; i < d.length; i += 2) p.push([(x += d[i]) / 10, (z += d[i + 1]) / 10]); return p; }, lakes = place.water.map(outline);
   // Street trees, poles and parked detail are set dressing. The trees in the park areas and the mapped ones follow the map.
