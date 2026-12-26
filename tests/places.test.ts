@@ -14,3 +14,11 @@ test('a broken place service is an error, never an empty answer that looks true,
   await assert.rejects(findPlaces('kochi', (async () => new Response('busy', { status: 503 })) as unknown as typeof fetch)); await assert.rejects(findPlaces('kochi', (async () => new Response('{}')) as unknown as typeof fetch));
   assert.equal((await findPlaces('kochi', (async () => new Response(JSON.stringify({ features: [feature('Kochi', 9.9, 76.2)] }))) as unknown as typeof fetch)).length, 1);
 });
+
+test('when the place service is down, pressing Go asks the stand-in, typing never does, and nobody waits twice', async () => {
+  const asked: string[] = [], ask = (async (url: string) => { asked.push(new URL(url).hostname); if (/photon/.test(url)) throw new Error('down'); return new Response(JSON.stringify([{ name: 'Burj Khalifa', lat: '25.19703', lon: '55.27413', addresstype: 'tourism', address: { road: 'Sheikh Road', city: 'Dubai', country: 'United Arab Emirates' } }, { name: 'Broken' }])); }) as unknown as typeof fetch;
+  await assert.rejects(findPlaces('burj', ask)); assert.deepEqual(asked, ['photon.komoot.io']);
+  const [p, ...rest] = await findPlaces('burj', ask, true); assert.equal(rest.length, 0); assert.deepEqual([p.name, p.detail, p.lat, p.zoom], ['Burj Khalifa', 'Sheikh Road, Dubai, United Arab Emirates', 25.19703, 15.5]);
+  assert.deepEqual(asked, ['photon.komoot.io', 'nominatim.openstreetmap.org'], 'the broken one is left alone for a minute');
+  await findPlaces('burj', ask); assert.equal(asked.length, 2, 'and the answer is kept');
+});

@@ -21,9 +21,9 @@ const WAIT = 15000, PICK = new URLSearchParams(location.search).has('pick') && p
 const ASK = { en: ['Where is your door?', 'Move the map and tap your building. Drag the pin to the exact door.', 'I’m at my door', 'Use this door', 'My door'], hinglish: ['Aapka darwaza kahan hai?', 'Map ko khiskaiye aur apni building dabaiye. Pin ko darwaze tak le jaiye.', 'Main ghar par hoon', 'Yahi darwaza hai', 'Mera darwaza'], hi: ['आपका दरवाज़ा कहाँ है?', 'मैप को खिसकाइए और अपनी बिल्डिंग दबाइए। पिन को दरवाज़े तक ले जाइए।', 'मैं घर पर हूँ', 'यही दरवाज़ा है', 'मेरा दरवाज़ा'], ta: ['உங்கள் கதவு எங்கே?', 'வரைபடத்தை நகர்த்தி உங்கள் கட்டிடத்தைத் தட்டுங்கள். பின்னைச் சரியான கதவுக்கு இழுங்கள்.', 'நான் வீட்டில் இருக்கிறேன்', 'இதுதான் என் கதவு', 'என் கதவு'] }[new URLSearchParams(location.search).get('lang')] ?? null;
 // ---------------------------------------------------------------- homes, one tile at a time, prepared beside the page
 const jobs = new Map(); let worker = null, job = 0, homes = false;
-function tile(theme, z, x, y) {
+function tile(theme, z, x, y, around) {
   if (!worker) { worker = new Worker('/earth-tiles.js'); worker.onmessage = ({ data }) => { const j = jobs.get(data.id); jobs.delete(data.id); if (data.error) j?.no(new Error(data.error)); else j?.ok(data.data); }; worker.onerror = () => { for (const j of jobs.values()) j.no(new Error('Homes could not be read')); jobs.clear(); }; }
-  return new Promise((ok, no) => { const id = ++job; jobs.set(id, { ok, no }); setTimeout(() => { if (jobs.delete(id)) no(new Error('Homes took too long')); }, 40000); worker.postMessage({ id, theme, z, x, y }); });
+  return new Promise((ok, no) => { const id = ++job; jobs.set(id, { ok, no }); setTimeout(() => { if (jobs.delete(id)) no(new Error('Homes took too long')); }, 40000); worker.postMessage({ id, theme, z, x, y, around }); });
 }
 maplibre.addProtocol('homes', async ({ url }) => {
   const [, theme, z, x, y] = /^homes:\/\/(\w+)\/(\d+)\/(\d+)\/(\d+)/.exec(url), one = () => tile(theme, +z, +x, +y);
@@ -112,16 +112,16 @@ function paint(l) {
 const WALLS = { low: ['#ecd9bb', '#d9a37f', '#cdbfa6', '#e6e0d2', '#b98468', '#d3cdb6'], mid: ['#cfc3b0', '#b7a48f', '#c4c6c4'], high: ['#8fa6b5', '#a7aeb0', '#7d94a6'] };
 const mix = (a, b, t) => '#' + [1, 3, 5].map((i) => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - t) + parseInt(b.slice(i, i + 2), 16) * t).toString(16).padStart(2, '0')).join('');
 function wall(kind, i, k) {
-  const n = 4, cell = 16, g = Object.assign(document.createElement('canvas'), { width: n * cell, height: n * cell }).getContext('2d'), base = WALLS[kind][i];
+  const n = 4, cell = 16, g = Object.assign(document.createElement('canvas'), { width: n * cell * 2, height: n * cell * 2 }).getContext('2d'), base = WALLS[kind][i]; g.scale(2, 2);
   g.fillStyle = k === 'night' ? mix(base, '#262d42', 0.74) : k === 'sunset' ? mix(base, '#ffb27a', 0.34) : base; g.fillRect(0, 0, 64, 64);
   for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
     const v = ((x * 7 + y * 13 + i * 5) * 37) % 10, on = k === 'night' ? v < (kind === 'high' ? 5 : 4) : k === 'sunset' && v < 2, glass = on ? ['#ffd58a', '#ffc36b', '#ffe7b8'][v % 3] : k === 'night' ? '#141c30' : k === 'sunset' ? ['#8b6f78', '#a37d78', '#755f70'][v % 3] : ['#5f7886', '#6f8996', '#4f6673'][v % 3];
     g.fillStyle = glass; if (kind === 'high') g.fillRect(x * cell + 1, y * cell + 3, cell - 2, cell - 5); else if (kind === 'mid') g.fillRect(x * cell + 2, y * cell + 4, cell - 4, cell - 8); else g.fillRect(x * cell + 4, y * cell + 4, 8, 9);
     if (kind === 'low' && k !== 'night') { g.fillStyle = '#ffffff66'; g.fillRect(x * cell + 3, y * cell + 13, 10, 1.5); }
   }
-  return g.getImageData(0, 0, 64, 64);
+  return g.getImageData(0, 0, 128, 128);
 }
-function paintWalls() { for (const k of Object.keys(LIGHTS)) for (const kind of Object.keys(WALLS)) WALLS[kind].forEach((_, i) => map.addImage(`${k}-${kind}-${i}`, wall(kind, i, k), { pixelRatio: 3 })); }
+function paintWalls() { for (const k of Object.keys(LIGHTS)) for (const kind of Object.keys(WALLS)) WALLS[kind].forEach((_, i) => map.addImage(`${k}-${kind}-${i}`, wall(kind, i, k), { pixelRatio: 6 })); }
 function setLight(next) {
   light = next; for (const b of $('light').children) b.setAttribute('aria-pressed', String(b.dataset.k === next));
   if (!map) return; for (const l of map.getStyle().layers) for (const [k, v] of Object.entries(paint(l))) map.setPaintProperty(l.id, k, v);
@@ -142,16 +142,16 @@ async function goTo(p, { fast = false } = {}) {
   if (still || fast) map.jumpTo(view); else map.flyTo({ ...view, duration: Math.min(9000, 2600 + 700 * Math.log2(1 + new maplibre.LngLat(p.lon, p.lat).distanceTo(map.getCenter()) / 20000)), curve: 1.5, essential: false });
   if (!still && !fast) await new Promise((ok) => { map.once('moveend', ok); setTimeout(ok, 10000); });
   await settled(); if (mine !== visit) return;
-  const n = close ? count(p) : null, roads = close && graph().size > 4;
+  const n = close ? await count(p) : null; if (mine !== visit) return; const roads = close && graph().size > 4;
   tell(null, !close ? 'Zoom in, or search for a street or landmark, to see its buildings in 3D.' : (p.detail ? p.detail + '. ' : '') + (n.all ? `${n.all.toLocaleString('en-IN')} mapped buildings within 500 m. ${n.known === n.all ? 'All heights are recorded.' : n.known ? `${n.known.toLocaleString('en-IN')} ${n.known === 1 ? 'height is' : 'heights are'} recorded; the rest are estimated.` : 'Shapes are real; heights are estimated.'} Tap one to choose its door.` : roads ? 'Nobody has mapped the buildings here yet, so only the roads and hills show.' : 'No roads or buildings are mapped within 500 m of here.'));
   $('run').disabled = !roads;
 }
 
-/** Buildings around the door, each counted once although tiles repeat the ones on their edges. */
-function count(p) {
-  const seen = new Set(); let known = 0; if (!homes) return { all: map.querySourceFeatures('openmaptiles', { sourceLayer: 'building' }).length, known: 0 };
-  for (const k of ['building', 'part']) for (const f of map.querySourceFeatures('homes', { sourceLayer: k })) { const [lon, lat] = first(f.geometry), id = `${lon.toFixed(5)},${lat.toFixed(5)}`; if (seen.has(id) || metresApart(p, { lat, lon }) > 500) continue; seen.add(id); if (!f.properties.e) known++; }
-  return { all: seen.size, known };
+/** Buildings around the door, each counted once, whatever the screen shows. The simpler map stands in when the homes did not come. */
+async function count(p) {
+  if (homes) try { return await tile('buildings', 14, 0, 0, { lat: p.lat, lon: p.lon, reach: 500 }); } catch (e) { console.warn('Count:', e.message); }
+  const seen = new Set(); for (const f of map.querySourceFeatures('openmaptiles', { sourceLayer: 'building' })) { const [lon, lat] = first(f.geometry); if (metresApart(p, { lat, lon }) <= 500) seen.add(`${lon.toFixed(5)},${lat.toFixed(5)}`); }
+  return { all: seen.size, known: 0 };
 }
 const first = (g) => { let c = g.coordinates; while (Array.isArray(c[0])) c = c[0]; return c; };
 
@@ -278,14 +278,15 @@ function searchBox(form, box, list, pick) {
     list.replaceChildren(...(note ? [el('li', 'none', note)] : hits.map((h, i) => { const li = el('li'); li.id = list.id + i; li.setAttribute('role', 'option'); li.setAttribute('aria-selected', String(i === at)); li.append(el('b', '', h.name), el('span', '', h.detail)); li.onclick = () => take(h); return li; })));
     list.hidden = false; box.setAttribute('aria-expanded', 'true'); if (at >= 0) box.setAttribute('aria-activedescendant', list.id + at); else box.removeAttribute('aria-activedescendant');
   }
-  async function look(text) {
+  /** `go`: Go was pressed. Only then may the server ask the stand-in service, when the first one is down. */
+  async function look(text, go = false) {
     const mine = ++asked;
-    try { const r = await fetch('/api/places?' + new URLSearchParams({ q: text }), { signal: AbortSignal.timeout(9000) }), d = await r.json(); if (mine !== asked) return []; if (!r.ok) throw new Error(d.error); hits = d.places; at = -1; show(hits.length ? '' : 'No place found. Check the spelling, or add the city or country.'); return hits; }
+    try { const r = await fetch('/api/places?' + new URLSearchParams(go ? { q: text, go: '1' } : { q: text }), { signal: AbortSignal.timeout(12000) }), d = await r.json(); if (mine !== asked) return []; if (!r.ok) throw new Error(go ? d.error : 'Press Go to search.'); hits = d.places; at = -1; show(hits.length ? '' : 'No place found. Check the spelling, or add the city or country.'); return hits; }
     catch (e) { if (mine === asked) { hits = []; show(e.name === 'TimeoutError' || e instanceof TypeError ? 'Search isn’t answering. You can still type coordinates, like 28.61, 77.21.' : e.message); } return []; }
   }
   box.addEventListener('input', () => { clearTimeout(timer); const t = box.value.trim(); if (t.length < 3 || coords(t)) { close(); return; } timer = setTimeout(() => look(t), 350); });
   box.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); if (!hits.length || !['ArrowDown', 'ArrowUp'].includes(e.key)) return; e.preventDefault(); at = (at + (e.key === 'ArrowDown' ? 1 : hits.length + (at < 0 ? 0 : -1))) % hits.length; show(); $(list.id + at).scrollIntoView({ block: 'nearest' }); });
-  form.addEventListener('submit', async (e) => { e.preventDefault(); const t = box.value.trim(); if (!t || !map) return; clearTimeout(timer); const h = coords(t) ?? hits[Math.max(0, at)] ?? (await look(t))[0]; if (h) take(h); });
+  form.addEventListener('submit', async (e) => { e.preventDefault(); const t = box.value.trim(); if (!t || !map) return; clearTimeout(timer); const h = coords(t) ?? hits[Math.max(0, at)] ?? (await look(t, true))[0]; if (h) take(h); });
   return { close, look };
 }
 const whereTo = searchBox($('search'), $('q'), $('hits'), (h) => goTo(h));
@@ -294,10 +295,13 @@ for (const [name, lat, lon, zoom] of PICKS) { const b = el('button', '', name); 
 
 // ---------------------------------------------------------------- start
 const linked = () => { const h = decodeURIComponent(location.hash.slice(1)); return h.startsWith('q=') ? { q: h.slice(2) } : { at: coords(h) }; };
-async function open(first) { const l = linked(); if (l.q) { $('q').value = l.q; const [h] = await whereTo.look(l.q); if (h) return goTo(h); } else if (l.at) return goTo(l.at, { fast: first }); if (first) goTo({ name: 'Gurugram', detail: 'Haryana, India', lat: PICKS[0][1], lon: PICKS[0][2], zoom: PICKS[0][3] }); }
+async function open(first) { const l = linked(); if (l.q) { $('q').value = l.q; const [h] = await whereTo.look(l.q, true); if (h) return goTo(h); } else if (l.at) return goTo(l.at, { fast: first }); if (first) goTo({ name: 'Gurugram', detail: 'Haryana, India', lat: PICKS[0][1], lon: PICKS[0][2], zoom: PICKS[0][3] }); }
+// Drawn finer than the screen, so edges and labels stay crisp. A machine that cannot keep up gives some of it back.
+const soft = drawnByProcessor(); let sharp = Math.min(2, small() ? devicePixelRatio : devicePixelRatio * 1.6), drawnAt = 0, pace = 17, moves = 0;
 let tap = 0;
 try {
-  map = new maplibre.Map({ container: 'map', style: await makeStyle(), center: [77, 22], zoom: small() ? 1.2 : 2.2, maxPitch: 78, maxZoom: 19, attributionControl: { compact: false }, ...(drawnByProcessor() ? { pixelRatio: 0.6, fadeDuration: 0 } : { pixelRatio: Math.min(2, devicePixelRatio) }) });
+  map = new maplibre.Map({ container: 'map', style: await makeStyle(), center: [77, 22], zoom: small() ? 1.2 : 2.2, maxPitch: 78, maxZoom: 19, attributionControl: { compact: false }, ...(soft ? { pixelRatio: 0.6, fadeDuration: 0 } : { pixelRatio: sharp }) });
+  if (!soft) map.on('render', () => { const now = performance.now(), gap = now - drawnAt; drawnAt = now; if (gap > 400 || !map.isMoving() || !map.areTilesLoaded()) return; pace = pace * 0.94 + gap * 0.06; if (++moves > 40 && pace > 27 && sharp > 1) { sharp = Math.max(1, sharp * 0.8); map.setPixelRatio(sharp); pace = 17; moves = 0; } });
   map.addControl(new maplibre.NavigationControl({ visualizePitch: true }), 'top-right');
   if (!map.isStyleLoaded()) await new Promise((ok) => map.once('style.load', ok));
   paintWalls(); map.setTerrain({ source: 'heights', exaggeration: 1 });

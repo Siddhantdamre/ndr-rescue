@@ -35,6 +35,7 @@ Beyond the brief, live on the same link:
 |---|---|---|
 | Pages update the moment something changes | Open a customer chat next to the desk, and write in either | `src/live.ts`, `public/live.js`; `tests/live.test.ts` |
 | Live weather for each booked slot, and official disaster alerts | Desk, start page: **Live sources**. A warning appears on the chat's booking card when bad weather is likely | `src/outside.ts` |
+| Installs like an app on a phone or laptop: icon, full screen, shortcuts to the desk and the map. It is this website, not a store app, and needs a connection | Browser menu, **Install** or **Add to Home Screen** | `public/app.webmanifest` |
 | The chat inside any website, with one line | [`/shop`](https://ndr-rescue-oapc.onrender.com/shop) | `public/widget.js` |
 | A signed door for WhatsApp, Telegram, SMS or an app | Off on the live link; needs a secret and an account with that service | `src/channels.ts` |
 
@@ -128,6 +129,7 @@ A reply is returned after any TMS write has finished. After STOP, `messages` is 
 | Reply time with 50 new customers a second, on a laptop with a mock TMS | 95% within 165 ms; 500 of 500 booked once. At 200 a second: 95% within 1.4 s, 2,000 of 2,000 booked once |
 | Random days (`tests/anything.test.ts`): customers in four languages, the desk, clock jumps, network faults and restarts mixed at random; nothing unasked, nothing twice, nothing after STOP, both sides agree at the end | 2,000 days, 0 broken rules on the last run; 48 in every test run |
 | Whole deliveries on a 320 px phone (`npm run test:browser -- people`): every reason in every language, weak 3G, a dropped line, keyboard only, and the desk from sign-in to booking | 27 / 27 |
+| World map against published figures, 24 landmarks on six continents (26 Dec) | An outline on the spot for 23, the last 22 m away. Height close to the published one for 16; missing or too low in the open data for 8. Most Indian homes have no recorded height, so theirs are estimates, and the page says so |
 | Speed on an ordinary laptop (Intel Iris Xe): 3D street and world map | 60 frames a second; about 45 with the processor slowed 4 times. Without a graphics card the pictures get smaller by themselves |
 | Speed of the chat with the processor slowed 4 times | your words on screen in 10 ms, the answer in 35 ms (local server) |
 | Every tool on every page, used in a real Chrome (`npm run test:browser`) | 168 / 168 on the last run; the phone tools in all four languages, and the guided tour on a laptop and a phone |
@@ -191,7 +193,7 @@ The world map also uses:
 
 - Buildings, house numbers and names of shops, schools and temples: [Overture Maps](https://docs.overturemaps.org/attribution), which joins OpenStreetMap, Google Open Buildings and Microsoft outlines. Shapes and places are real. Where nobody recorded a height, the map estimates one from the size of the building and says so. Names Overture is unsure of are paler and show only close up; closed places and names it hardly trusts are left out. Places nobody has mapped stay empty.
 - Hills: [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/). Satellite pictures from far away: [EOxCloudless](https://cloudless.eox.at) by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2016 & 2017).
-- Search: [Photon](https://photon.komoot.io). Routes: OSRM at [routing.openstreetmap.de](https://routing.openstreetmap.de). Both are free shared services, so our server asks for each visitor, keeps the answers and limits the pace. A busy pilot should run its own.
+- Search: [Photon](https://photon.komoot.io); when it is down, [Nominatim](https://nominatim.org) answers once you press Go. Routes: OSRM at [routing.openstreetmap.de](https://routing.openstreetmap.de). All are free shared services, so our server asks for each visitor, keeps the answers and limits the pace. A busy pilot should run its own.
 - Google's photorealistic 3D is not built in: it covers selected cities only and needs a billed key. Links open the same spot in Google Maps, Street View and Google Earth instead.
 
 Weather: [Open-Meteo](https://open-meteo.com/) (CC BY 4.0). It gets coordinates rounded to about 11 km. Alerts: [NDMA Sachet](https://sachet.ndma.gov.in/). It gets nothing about us but the request.

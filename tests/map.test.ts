@@ -44,3 +44,15 @@ test('place names: junk and closed ones are left out, unsure ones are marked, an
   const out = trim(Uint8Array.from(layer('place', keys, [place('CAFE MOTI', 0.9, 110), place('Cafe Moti', 0.9, 3000), place('Ram Stores', 0.8, 500, { phones: '+919999999999' }), place('ram stores', 0.7, 505), place('Old Mill', 0.9, 700, { operating_status: 'permanently_closed' }), place('Safurdcrordspo', 0.1, 800), place('Maybe Tailor', 0.3, 900)])).buffer as ArrayBuffer, 14, 7000, known), said = new TextDecoder().decode(out);
   for (const yes of ['Cafe Moti', 'Ram Stores', 'Maybe Tailor']) assert.ok(said.includes(yes), yes); for (const no of ['CAFE MOTI', 'ram stores', 'Old Mill', 'Safurd', '9999999999']) assert.ok(!said.includes(no), no);
 });
+
+test('a home nobody measured gets the height of its measured neighbours, and every building is counted once', () => {
+  const box = { importScripts() {}, pmtiles: {}, TextDecoder, TextEncoder, Uint8Array, DataView, fetch: () => Promise.reject(new Error('offline')), Math, Map, Error, console }; vm.createContext(box);
+  vm.runInContext(readFileSync(new URL('../public/earth-tiles.js', import.meta.url), 'utf8') + ';globalThis.trim = trim; globalThis.like = likeNeighbours;', box);
+  const { trim, like } = box as never as { trim(b: ArrayBuffer, z: number, y: number, known: undefined, tally: unknown[]): Uint8Array; like(h: unknown[]): void };
+  const home = (x: number, h: number, known: boolean, size = 100) => ({ tall: ['h', h], known, size, x, y: 50 }), street = (rest: number) => [home(0, 20, true), home(10, 22, true), home(20, 90, true), home(500, 5, true), home(15, 3.4, false), home(12, 3, false, 5), ...Array.from({ length: rest }, (_, i) => home(5000 + i * 300, 4, false))];
+  const some = street(10), few = street(400); like(some); like(few);
+  assert.equal(some[4].tall[1], 22, 'the middle one of the three close by'); assert.equal(some[5].tall[1], 3, 'a shed is not a tower'); assert.equal(some[6].tall[1], 4, 'nobody close by'); assert.equal(few[4].tall[1], 3.4, 'three measured towers say nothing about a city');
+  const tally: [number, number, boolean][] = [], b = (x: number, props = {}) => ({ props, geom: square(x, 100, 20) });
+  trim(Uint8Array.from([...layer('building', ['height', 'has_parts', 'is_underground'], [b(10), b(300, { height: 30, has_parts: true }), b(4090), b(-15), b(500, { is_underground: true })]), ...layer('building_part', ['height'], [b(300, { height: 30 }), b(305, { height: 40 })])]).buffer as ArrayBuffer, 14, 7000, undefined, tally);
+  assert.deepEqual(Array.from(tally, (t) => t[2]), [false, true]);
+});

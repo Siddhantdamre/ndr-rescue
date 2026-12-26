@@ -271,7 +271,7 @@ export function createApp(svc: Service, holdMs = 25_000) {
   // ---- place search for the world map
   app.get('/api/places', throttle(40, 60), async (req, res) => {
     const q = str(req.query.q, 'q', 120);
-    try { res.set('cache-control', 'public, max-age=86400').json({ places: await findPlaces(q) }); } catch (e) { log('places.failed', { message: (e as Error).message }); res.set('cache-control', 'no-store').status(502).json({ error: 'Search isn’t answering. You can still type coordinates, like 28.61, 77.21.' }); }
+    try { res.set('cache-control', 'public, max-age=86400').json({ places: await findPlaces(q, fetch, req.query.go === '1') }); } catch (e) { log('places.failed', { message: (e as Error).message }); res.set('cache-control', 'no-store').status(502).json({ error: 'Search isn’t answering. You can still type coordinates, like 28.61, 77.21.' }); }
   });
 
   app.get('/api/route', throttle(20, 60), async (req, res) => {

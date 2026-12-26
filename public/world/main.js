@@ -41,6 +41,8 @@ function drawnByProcessor() {
 async function createWorld(place) {
   const weak = drawnByProcessor(), renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: !weak, powerPreference: 'high-performance' });
   let ratio = weak ? 0.5 : Math.min(devicePixelRatio, small() ? 1.6 : 2), rarely = 5; renderer.setPixelRatio(ratio);
+  // The sharpest picture worth drawing: finer than the screen, so thin edges do not crawl. It is reached in steps, and only while every frame is on time.
+  let best = weak ? 0.5 : small() ? Math.min(2, devicePixelRatio) : Math.min(2, devicePixelRatio * 1.6), before = 0, calm = 0;
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.86; renderer.shadowMap.enabled = !weak; renderer.shadowMap.autoUpdate = false; renderer.shadowMap.type = THREE.PCFShadowMap;
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(42, 1, 0.1, 3600), mats = materials(), street = await buildStreet(scene, mats, place); await breathe();
   const sky = daylight(scene, renderer, mats, small() ? 1024 : 2048); await breathe(); const play = story(scene, mats, street, still), said = answers(scene, still, street.rows);
@@ -100,7 +102,10 @@ async function createWorld(place) {
     // If the machine struggles, trade sharpness for smoothness instead of stuttering.
     // The slowest machines are the ones that need it most, so a very long frame counts too; `run` starts afresh after the page was hidden.
     if (++frames <= (raw > 0.1 ? 3 : 20)) return; slow = slow * 0.95 + Math.min(raw, 0.5) * 0.05;
-    if (slow > 0.026 && ratio > 0.5) { ratio = Math.max(0.5, ratio * 0.85); if (ratio < 0.8) rarely = 12; renderer.setPixelRatio(ratio); size(); slow = 0.02; frames = 0; }
+    if (before && slow > 0.0195) { best = ratio = before; before = calm = 0; renderer.setPixelRatio(ratio); size(); slow = 0.0167; frames = 0; return; }
+    calm = slow < 0.0178 && !flight ? calm + 1 : 0;
+    if (calm > 90 && ratio < best) { before = ratio; ratio = Math.min(best, ratio * 1.2); renderer.setPixelRatio(ratio); size(); calm = 0; slow = Math.min(slow, 0.0167); frames = 0; return; }
+    if (slow > 0.026 && ratio > 0.5) { best = ratio * 0.85; before = 0; ratio = Math.max(0.5, ratio * 0.85); if (ratio < 0.8) rarely = 12; renderer.setPixelRatio(ratio); size(); slow = 0.02; frames = 0; }
   }
   function step(dt) {
     play.update(dt * mod.speed, clock, sky.night); said.update(dt, clock); if (!still) sky.clock.value = clock;

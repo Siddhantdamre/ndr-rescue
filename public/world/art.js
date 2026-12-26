@@ -10,7 +10,7 @@ const twice = (fn) => fn().catch(() => new Promise((ok) => setTimeout(ok, 600)).
 
 export async function loadArt() {
   const loader = new THREE.TextureLoader(), picture = (name) => twice(() => loader.loadAsync(`/world/art/${name}.webp`)).then((t) => {
-    t.colorSpace = COLOUR.includes(name) ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = 8; if (name !== 'twig') t.wrapS = t.wrapT = THREE.RepeatWrapping; art.pictures[name] = t;
+    t.colorSpace = COLOUR.includes(name) ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = 16; if (name !== 'twig') t.wrapS = t.wrapT = THREE.RepeatWrapping; art.pictures[name] = t;
   });
   const [index, bin] = await Promise.all([twice(() => get('/world/art/models.json').then((r) => r.json())), twice(() => get('/world/art/models.bin').then((r) => r.arrayBuffer())), ...[...COLOUR, ...DATA].map(picture)]);
   for (const [name, parts] of Object.entries(index)) art.models[name] = parts.map((p) => unpack(bin, p));
