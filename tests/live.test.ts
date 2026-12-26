@@ -113,7 +113,7 @@ test('while the client’s system saves nothing, a demo runs to the end on a pra
   const cookie = await login(w.base), ops = async (p: string) => (await fetch(w.base + '/api/ops/' + p, { headers: { cookie } })).json(), rows = (await ops('conversations')).rows; assert.equal(rows.length, 4); assert.ok(rows.every((r: { practice: boolean }) => r.practice)); assert.equal((await ops('metrics')).contacted, 0, 'practice is not a result');
   const tms = await ops(`conversations/${rows[0].id}/tms`); assert.equal(tms.status, 'REATTEMPT_SCHEDULED'); assert.ok(!Number.isNaN(Date.parse(tms.timeline[0].at)));
   // The judges' door always talks to the real system, and the demo goes back to it by itself.
-  assert.equal((await post('/api/eval/conversations', { awb: rows[0].awb, tms_api_key: 'k' })).status, 404); w.tms.chaos = {};
+  assert.equal((await post('/api/eval/conversations', { awb: rows[0].awb, tms_api_key: 'k' })).status, 404); w.tms.chaos = {}; await w.svc.probe();
   const back = (await post('/api/demo', { reason: 'ADDRESS_ISSUE', language: 'en' })).body; assert.equal((await (await fetch(`${w.base}/api/chat/${back.url.split('/c/')[1]}`)).json()).practice, false); await w.close();
 });
 test('the practice system keeps the rules of the real one', async () => {

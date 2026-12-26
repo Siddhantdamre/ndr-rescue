@@ -1,11 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { Agent } from './agent.ts';
 import { brandConfig, config } from './config.ts';
-import { inHours, istDate, weekday } from './dates.ts';
+import { bookableSlots, inHours, istDate, weekday } from './dates.ts';
 import { locate } from './geo.ts';
 import { anthropicClient, type LlmClient } from './llm.ts';
 import { Hub } from './live.ts';
 import { addEvent, Outbox, type WriteResult } from './outbox.ts';
+import { viewOf } from './metrics.ts';
 import { checkDue } from './check.ts';
 import { Outside } from './outside.ts';
 import { log, open, phoneHash, seal, sha } from './privacy.ts';
@@ -24,6 +25,13 @@ const RELATIVE: [number, RegExp, string][] = [[2, /day after tomorrow/i, 'Monday
 export const workingDay = (text: string, now: Date) => RELATIVE.reduce((t, [days, word, monday]) => weekday(istDate(now, days)) === 0 ? t.replace(word, monday) : t, text);
 
 export interface ServiceOptions { store?: Store; tms?: TmsOptions; llm?: LlmClient | null; now?: () => Date; ask?: typeof fetch }
+
+/** Made-up customers for the desk during an outage: [failure, language, what they write]. "SLOT" taps the last time on offer. */
+const WAITING: [string, string, ...string[]][] = [
+  ['CUSTOMER_NOT_REACHABLE', 'en', 'Nobody called me and I was home all day. I want to talk to a person'], ['ADDRESS_ISSUE', 'hinglish', 'mujhe kisi insaan se baat karni hai'], ['COD_NOT_READY', 'hi', 'मुझे किसी व्यक्ति से बात करनी है'],
+  ['CUSTOMER_REFUSED', 'en', 'The box was damaged. Let me talk to a person'], ['FUTURE_DELIVERY_REQUESTED', 'ta', 'ஒருவரிடம் பேச வேண்டும்'],
+];
+const FINISHED: [string, string, ...string[]][] = [['CUSTOMER_NOT_REACHABLE', 'hi', 'SLOT', 'SLOT', 'हाँ'], ['FUTURE_DELIVERY_REQUESTED', 'hinglish', 'SLOT', 'SLOT', 'haan'], ['CUSTOMER_NOT_REACHABLE', 'ta', 'SLOT', 'SLOT', 'ஆம்']];
 
 const words = (v: unknown, other = '') => (typeof v === 'string' && v.trim() ? v : typeof v === 'number' ? String(v) : other);
 /** Visits our own public address, so that the host counts a visitor. A failed visit is only logged; the next one comes soon. */
@@ -142,7 +150,32 @@ export class Service {
   }
 
   /** Can a booking be finished in the client's system right now? */
-  private saves() { const c = this.client(this.liveTenant); return !!c && !c.failing('write'); }
+  private saves() { const c = this.client(this.liveTenant); return !!c && !c.brokenSince; }
+  /** Since when their system saves nothing, for the desk. */
+  outage() { const since = this.liveTenant ? this.client(this.liveTenant)?.brokenSince : null; return since ? { since } : null; }
+  private trial: string | null = null; private tried = false;
+  /**
+   * Finds out by itself whether their sandbox saves, with one made-up delivery, so that no visitor has to. Once at the start, then only
+   * while something is wrong. Never with a key somebody gave us: that system may hold real parcels.
+   */
+  async probe() {
+    if (config.tmsKey || !this.liveTenant) return;
+    const live = this.client(this.liveTenant)!;
+    if (!this.tried || live.brokenSince) try {
+      if (!this.trial || live.failing('create')) this.trial = (await live.sandboxNdr({ reason_code: 'CUSTOMER_NOT_REACHABLE', language: 'en', customer_name: 'Connection Check' })).awb;
+      await live.write(this.trial, 'reattempt', bookableSlots(new Date()).at(-1), 'check-' + this.trial, true); this.trial = null;
+    } catch (e) { if (!(e instanceof TmsError)) throw e; log('sandbox.not_saving', { message: e.message }); }
+    this.tried = true; if (this.outage()) await this.stock();
+  }
+  /** While nothing can be saved there, the desk still needs customers it can help to the end: practice ones, never counted as results. */
+  private async stock() {
+    const mine = this.store.all('conversation').filter((c) => c.shipmentKey.startsWith(PRACTICE + ':')), waiting = mine.filter((c) => viewOf(c) === 'urgent').length, todo = [...WAITING.slice(0, Math.max(0, WAITING.length - waiting)), ...(mine.some((c) => c.source === 'simulated' && c.status === 'resolved') ? [] : FINISHED)];
+    for (const [reason_code, language, ...turns] of todo) {
+      const c = this.agent.start(this.upsert(PRACTICE, await this.practice.sandboxNdr({ reason_code, language })), 'simulated');
+      for (const t of turns) await this.agent.receive(c.id, t === 'SLOT' ? this.agent.choices(c).at(-1)!.text : t);
+    }
+    await this.store.flush();
+  }
   async startDemo(reason: string, language: string, name: string): Promise<Conversation> {
     const wish = { reason_code: reason, language, customer_name: name }, live = this.saves() ? this.client(this.liveTenant) : null; let raw: RawNdr | null = null;
     if (live) try { raw = await live.sandboxNdr(wish); } catch (e) { if (!(e instanceof TmsError)) throw e; log('demo.practice', { message: e.message }); }
@@ -198,6 +231,7 @@ export class Service {
     every('outreach', 20, async () => this.outreach());
     every('silence', 10, () => this.silence());
     every('checks', 60, () => this.checkVisits());
+    every('probe', 300, () => this.probe());
     every('outbox', 15, () => this.drainOutbox(true));
     every('readback', 15, () => this.readBack());
     if (config.outside) {

@@ -53,7 +53,7 @@ export class TmsClient {
   /** Somebody is looking at the screen, so a call may take this long and no longer. What is not done by then is finished in the background. */
   hurry = false;
   /** Calls that failed on every try, one after the other. In a known outage one try is enough: more would only keep people waiting. */
-  private down = new Map<string, { times: number; at: number }>();
+  private down = new Map<string, { times: number; at: number; since: number }>();
   constructor(key: string, options: TmsOptions = {}) {
     this.key = key;
     this.o = { base: config.tmsBase, limit: 29, windowMs: 60_000, timeoutMs: 8_000, maxAttempts: 6, backoffMs: 250, deadlineMs: 70_000, ...options };
@@ -62,6 +62,9 @@ export class TmsClient {
 
   /** Did the last call of this kind fail on every try, not long ago? */
   failing(kind: 'create' | 'write') { const bad = this.down.get(kind); return !!bad && Date.now() - bad.at < 600_000; }
+
+  /** Since when nothing new, or nothing booked, can be saved. Null while all is well. */
+  get brokenSince(): string | null { const at = (['create', 'write'] as const).filter((k) => this.failing(k)).map((k) => this.down.get(k)!.since); return at.length ? new Date(Math.min(...at)).toISOString() : null; }
 
   private async request<T>(method: string, path: string, call: Call = {}): Promise<T> {
     const deadline = Date.now() + (call.within ?? (call.background ? 300_000 : this.hurry ? Math.min(HURRY_MS, this.o.deadlineMs) : this.o.deadlineMs));
@@ -98,7 +101,7 @@ export class TmsClient {
       log('tms.retry', { method, path: path.split('?')[0], attempt, code: last.code, waitMs: Math.round(wait) });
       await sleep(wait);
     }
-    if (kind) this.down.set(kind, { times: (this.down.get(kind)?.times ?? 0) + 1, at: Date.now() });
+    if (kind) { const was = this.down.get(kind); this.down.set(kind, { times: (was?.times ?? 0) + 1, at: Date.now(), since: was?.since ?? Date.now() }); }
     throw last;
   }
 

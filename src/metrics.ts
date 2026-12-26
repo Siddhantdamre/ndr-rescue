@@ -52,10 +52,12 @@ export function courierReports(rows: { reason: string; area: string; verdict?: s
  * It is a leading indicator: whether the parcel was then delivered is only known after the courier's next run.
  */
 export const practised = (c: Conversation) => c.shipmentKey.startsWith(PRACTICE + ':');
+/** Which conversations a choice of the desk's "Source" filter shows. */
+export const fromSource = (c: Conversation, source: string) => source === 'all' || (source === 'pilot' ? c.source !== 'eval' : source === 'practice' ? practised(c) : c.source === source);
 export function metrics(svc: Service, source: string) {
-  const all = svc.store.all('conversation').filter((c) => (source === 'all' ? true : source === 'pilot' ? c.source !== 'eval' : c.source === source));
+  const all = svc.store.all('conversation').filter((c) => fromSource(c, source));
   // Practice deliveries never reached the client's system, so they do not count as results.
-  const contacted = all.filter((c) => c.messages.some((m) => m.from === 'agent') && !practised(c));
+  const contacted = all.filter((c) => c.messages.some((m) => m.from === 'agent') && (source === 'practice' || !practised(c)));
   const rescued = contacted.filter((c) => c.outcome && RESCUED.includes(c.outcome));
   const resolved = contacted.filter((c) => c.resolvedAt || ['closed', 'opted_out'].includes(c.status));
   const cost = contacted.reduce((n, c) => n + inr(c), 0);
@@ -76,6 +78,7 @@ export function metrics(svc: Service, source: string) {
     audit: visitAudit(contacted.filter((c) => c.visit).map((c) => ({ area: area(svc, c), answer: c.visit!.answer }))),
     queue: svc.store.all('shipment').filter((s) => s.tenant === svc.liveTenant && s.open && !s.conversationId).length,
     live: liveView(svc, all),
+    outage: svc.outage(),
     tms: { ...tmsStats, ...svc.sync, pendingWrites: svc.store.all('outbox').filter((o) => o.state === 'pending').length },
   };
 }

@@ -13,7 +13,7 @@ import { bookableSlots, istDate } from './dates.ts';
 import { courierNotes, LANGS, NOTE_GROUPS, NOTES, noteLines, pinLink, QUESTION_GROUPS, QUESTIONS, TOP_NOTES, TOP_QUESTIONS } from './doorstep.ts';
 import { doorWord, showWord } from './doorword.ts';
 import { locate } from './geo.ts';
-import { inr, metrics, practised, RESCUED, viewOf } from './metrics.ts';
+import { fromSource, inr, metrics, practised, RESCUED, viewOf } from './metrics.ts';
 import { cityFor } from './nlu.ts';
 import { canCheck, checked, checkPlanned } from './check.ts';
 import { warn } from './outside.ts';
@@ -188,7 +188,7 @@ export function createApp(svc: Service, holdMs = 25_000) {
     const q = Object.fromEntries(Object.entries(req.query).map(([k, v]) => [k, String(v)])) as Record<string, string | undefined>;
     const needle = (q.q ?? '').trim().toLowerCase();
     const rows = svc.store.all('conversation').map((c) => ({ c, s: svc.agent.shipmentOf(c) })).filter(({ c, s }) =>
-      (!q.source || q.source === 'all' || (q.source === 'pilot' ? c.source !== 'eval' : c.source === q.source)) && (!q.status || c.status === q.status) && (!q.reason || c.reason === q.reason) &&
+      fromSource(c, q.source || 'all') && (!q.status || c.status === q.status) && (!q.reason || c.reason === q.reason) &&
       (!q.lang || c.lang === q.lang) && (!q.brand || c.brand === q.brand) && (!q.outcome || c.outcome === q.outcome) && (!q.account || c.account?.verdict === q.account) && (!needle || finds(s, needle)));
     const last = (c: Conversation) => c.messages.at(-1)?.at ?? c.createdAt;
     const views = { urgent: 0, silent: 0, active: 0, done: 0 };
@@ -246,7 +246,7 @@ export function createApp(svc: Service, holdMs = 25_000) {
       const p = places.get(at.key) ?? { ...at, total: 0, queue: 0, urgent: 0, rescued: 0, disputed: 0, reasons: {} }; places.set(at.key, p);
       p.total++; p.reasons[s.reason] = (p.reasons[s.reason] ?? 0) + 1; if (!c) p.queue++; else { if (viewOf(c) === 'urgent') p.urgent++; if (c.outcome && RESCUED.includes(c.outcome)) p.rescued++; if (c.account?.verdict === 'disputes') p.disputed++; }
     };
-    for (const c of svc.store.all('conversation')) if (source === 'all' || (source === 'pilot' ? c.source !== 'eval' : c.source === source)) add(svc.agent.shipmentOf(c), c);
+    for (const c of svc.store.all('conversation')) if (fromSource(c, source)) add(svc.agent.shipmentOf(c), c);
     for (const s of svc.store.all('shipment')) if (s.tenant === svc.liveTenant && s.open && !s.conversationId) add(s);
     res.json({ unplaced, places: [...places.values()].sort((a, b) => a.key.localeCompare(b.key)) });
   });

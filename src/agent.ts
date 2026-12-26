@@ -561,7 +561,8 @@ export class Agent {
   }
   private prompt(c: Conversation, s: Shipment, now: Date, r?: Reading): string {
     const l = c.lang, d = c.draft;
-    if (d.date || d.slot) return askWhen(now, l, d.date, d.slot);
+    const lacks = this.wantsAddress(c, s) && !(d.line1 && d.pincode); // with a day and a time already given, the address is what is missing
+    if ((d.date || d.slot) && !lacks) return askWhen(now, l, d.date, d.slot);
     if (this.wantsAddress(c, s)) {
       if (!d.line1) { d.houseAsked = true; return say('ask_line1', l) + ' ' + say('ask_pincode', l); }
       return say(!d.pincode ? 'ask_pincode' : 'ask_landmark', l);

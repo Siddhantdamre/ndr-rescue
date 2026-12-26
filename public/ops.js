@@ -9,7 +9,7 @@ const NAMES = {
   outcome: { reattempt: 'Re-attempt booked', address_update: 'Address fixed', prepaid: 'Switched to prepaid', rto: 'Return confirmed', opt_out: 'Opted out', close_politely: 'Closed politely', no_reply: 'No reply' },
   account: { disputes: 'Disputes the courier', agrees: 'Agrees with the courier', unclear: 'Says both' },
   claim: { no_visit: 'nobody came', no_call: 'nobody called', was_home: 'was at home', not_refused: 'did not refuse', had_cash: 'had the cash', not_rescheduled: 'did not ask for later', not_what_happened: 'it did not happen that way' },
-  source: { pilot: 'Pilot (no test runs)', live: 'Live outreach', demo: 'Demo chats', simulated: 'Simulated', eval: 'Automated tests', all: 'Everything' },
+  source: { pilot: 'Pilot (no test runs)', live: 'Live outreach', demo: 'Demo chats', simulated: 'Simulated', practice: 'Practice deliveries', eval: 'Automated tests', all: 'Everything' },
 };
 const REQUESTS = { guard: 'leave with the security guard', neighbour: 'give to the neighbour', reception: 'leave at reception', family: 'someone else will receive it', call_first: 'call before coming' };
 const TONE = { needs_human: 'warn', awaiting_slot: 'warn', syncing: 'warn', human: 'info', resolved: 'good', opted_out: 'bad' };
@@ -105,9 +105,18 @@ function reportView(r, a) {
     table('Area', r.byArea, (x) => x), table('Reason', r.byReason, (x) => NAMES.reason[x]),
     el('p', '', '"At least" is the lower end of a 95% range, so a few replies cannot put an area on top. This is what customers say, not proof. Check call and location records before acting on a courier.'));
 }
+/** Their system saves nothing: say so, and open the desk on deliveries that can be finished. True when the list on screen has just been switched. */
+let told = null;
+function drawOutage(o) {
+  const box = $('outage'), show = (v) => { $('source').value = v; view = 'urgent'; setTab('chats'); home(); refresh().catch(fail); }; box.hidden = !o;
+  if (!o) { const was = told; told = null; if (was && $('source').value === 'practice') { $('source').value = 'pilot'; list().catch(fail); return true; } return false; }
+  const practice = $('source').value === 'practice';
+  if (!told && $('source').value === 'pilot') { told = o.since; $('source').value = 'practice'; list().catch(fail); return true; } told = o.since;
+  box.replaceChildren(el('p', '', el('b', '', 'Dellivery’s test system is not saving anything right now. '), practice ? 'These are practice deliveries, so everything here works to the end. Real ones wait safely and are sent by themselves when it is back.' : 'What you book on a real delivery is kept here and sent by itself when it is back. Until then it shows “Saving to TMS”.'), btn(practice ? 'Show real deliveries' : 'Use practice deliveries', () => show(practice ? 'live' : 'practice'))); return false;
+}
 async function metrics() {
   const m = await api('ops/metrics?source=' + ($('source').value || 'pilot'));
-  latest = m; overview();
+  latest = m; overview(); if (drawOutage(m.outage)) return metrics();
   const tile = (v, label, title, cls) => { const d = el('div', cls, el('b', '', String(v)), el('span', '', label)); if (title) d.title = title; return d; };
   $('metrics').replaceChildren(
     tile(m.contacted, 'Contacted'), tile(m.replied, 'Replied'), tile(m.resolved, 'Resolved'), tile(m.rescued, m.slotMissing ? `Rescued, ${m.slotMissing} need a slot` : 'Rescued', 'Customer confirmed a new slot, address or online payment, and the TMS accepted it'),
@@ -175,7 +184,7 @@ async function detail() {
   const check = btn('Compare with TMS', async () => { const t = await api(`ops/conversations/${c.id}/tms`); const l = el('ol'); for (const e of t.timeline ?? []) l.append(el('li', 'tms', el('b', '', e.event), e.detail, el('div', '', el('small', '', clock(e.at))))); tms.replaceChildren(el('p', '', `${c.practice ? 'Practice system' : 'TMS'} status: ${t.status}${t.next_attempt ? `, next attempt ${t.next_attempt.date} ${t.next_attempt.slot}` : ''}`), l); });
   const ol = el('ol'); for (const e of [...s.timeline].reverse()) ol.append(el('li', e.actor === 'tms' || /SCHEDULED|UPDATED|LINK_SENT|RTO_|OPTED/.test(e.type) ? 'tms' : '', el('b', '', e.type.replaceAll('_', ' ').toLowerCase().replace(/^./, (x) => x.toUpperCase())), e.detail, el('div', '', el('small', '', `${clock(e.at)} · ${e.actor}`))));
   const side = el('aside', 'side', el('h3', '', 'Shipment'), dl, el('h3', '', 'Timeline'), ol, check, tms);
-  const compose = el('div', 'compose');
+  const compose = el('div', 'compose'); if (latest?.outage && !c.practice && ['human', 'needs_human'].includes(c.status)) compose.append(el('p', 'later', 'Dellivery’s test system is not saving right now. What you book here is kept and sent by itself when it is back.'));
   if (c.status === 'human') {
     const input = el('input'); input.placeholder = 'Reply as the support team'; input.setAttribute('aria-label', 'Reply'); input.maxLength = 2000;
     const f = el('form', '', input, el('button', 'primary', 'Send')); f.onsubmit = async (e) => { e.preventDefault(); if (!input.value.trim()) return; try { await act('say', { text: input.value })(); } catch (x) { fail(x); } };

@@ -34,6 +34,7 @@ Beyond the brief, live on the same link:
 | | Where to see it | Code |
 |---|---|---|
 | Pages update the moment something changes | Open a customer chat next to the desk, and write in either | `src/live.ts`, `public/live.js`; `tests/live.test.ts` |
+| **The desk when the client's system is down.** It says so, opens on practice deliveries that can be finished, and keeps what is booked on real ones until it can be sent. The app checks by itself every 5 minutes and switches back | Desk, `/ops`, while their sandbox refuses saves | `probe` and `stock` in `src/service.ts`; `tests/desk-outage.test.ts` |
 | **Ready on the day.** Before each booked visit the agent asks once: is someone at home, is the cash ready? One tap says yes, changes the time or pays online, while there is still time to act. The desk sees the answer | Book a slot in the chat, then **Demo: ask me now**. Real deliveries are asked by the clock: 6 pm the evening before a morning visit, three hours before the others | `src/check.ts`; `tests/check.test.ts` |
 | A card for whoever is at home: time, cash and door word in their own language, with "Did they say it?". It follows every change of plan and shows no chat, name or address | Book a slot in the chat, then **Someone else at home?** | `public/home.js`, `/api/home` in `src/server.ts` |
 | Is this delivery message a trick? Paste it and see the warning signs. The text never leaves the phone | [`/check`](https://ndr-rescue-oapc.onrender.com/check), or **+** in the chat | `public/suspect.js`; `tests/suspect.test.ts` |
