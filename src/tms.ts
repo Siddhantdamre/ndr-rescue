@@ -58,6 +58,9 @@ export class TmsClient {
     this.limiter = new Limiter(this.o.limit, this.o.windowMs);
   }
 
+  /** Did the last call of this kind fail on every try, not long ago? */
+  failing(kind: 'create' | 'write') { const bad = this.down.get(kind); return !!bad && Date.now() - bad.at < 600_000; }
+
   private async request<T>(method: string, path: string, call: Call = {}): Promise<T> {
     const deadline = Date.now() + (call.background ? 300_000 : this.hurry ? Math.min(HURRY_MS, this.o.deadlineMs) : this.o.deadlineMs);
     let last = new TmsError(0, 'UNREACHABLE', 'TMS did not answer', true); const kind = method === 'GET' ? '' : path.startsWith('/v1/sandbox') ? 'create' : 'write', bad = this.down.get(kind);

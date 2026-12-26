@@ -4,17 +4,17 @@ import { readFile } from 'node:fs/promises';
 import { promisify } from 'node:util';
 import { brotliCompress, constants as zlib } from 'node:zlib';
 import express, { type NextFunction, type Request, type Response } from 'express';
-import { changeFor } from './change.ts';
+import { cash, changeFor } from './change.ts';
 import { signed } from './channels.ts';
 import { findPlaces } from './places.ts';
 import { findRoute, readPoint } from './routes.ts';
 import { metresApart } from '../public/pluscode.js';
 import { config, TEST_PASSWORD } from './config.ts';
-import { bookableSlots } from './dates.ts';
-import { courierNotes, LANGS, NOTE_GROUPS, NOTES, noteLines, pinLink, QUESTION_GROUPS, QUESTIONS } from './doorstep.ts';
+import { bookableSlots, istDate } from './dates.ts';
+import { courierNotes, LANGS, NOTE_GROUPS, NOTES, noteLines, pinLink, QUESTION_GROUPS, QUESTIONS, TOP_NOTES, TOP_QUESTIONS } from './doorstep.ts';
 import { doorWord, showWord } from './doorword.ts';
 import { locate } from './geo.ts';
-import { inr, metrics, RESCUED, viewOf } from './metrics.ts';
+import { inr, metrics, practised, RESCUED, viewOf } from './metrics.ts';
 import { cityFor } from './nlu.ts';
 import { warn } from './outside.ts';
 import { hmac, log } from './privacy.ts';
@@ -111,7 +111,6 @@ export function createApp(svc: Service, holdMs = 25_000) {
   const byToken = (req: Request): Conversation => { const c = svc.store.all('conversation').find((x) => x.token === req.params.token); if (!c) throw new HttpError(404, 'This chat link is not valid'); return c; };
   app.post('/api/demo', throttle(8, 60), async (req, res) => {
     const reason = str(req.body?.reason, 'reason', 40), language = str(req.body?.language, 'language', 12);
-    if (!svc.liveTenant) throw new HttpError(503, 'Connecting to the TMS. Try again in a few seconds.');
     if (!['CUSTOMER_NOT_REACHABLE', 'ADDRESS_ISSUE', 'FUTURE_DELIVERY_REQUESTED', 'CUSTOMER_REFUSED', 'COD_NOT_READY'].includes(reason) || !['en', 'hi', 'hinglish', 'ta'].includes(language)) throw new HttpError(400, 'Unknown reason or language');
     const c = await svc.startDemo(reason, language, 'Demo Customer');
     res.json({ url: `/c/${c.token}` });
@@ -122,7 +121,7 @@ export function createApp(svc: Service, holdMs = 25_000) {
   // Everything a customer can tell the courier or ask, in one language. It holds no personal data, so it may be cached.
   app.get('/api/words', (req, res) => {
     const l = LANGS.find((x) => x === req.query.lang) ?? 'en', list = (groups: typeof NOTE_GROUPS, items: { group: string; text: string }[]) => groups.map((g) => ({ name: g.name[l], items: items.filter((x) => x.group === g.id).map((x) => x.text) }));
-    res.set('cache-control', 'public, max-age=3600').json({ tell: list(NOTE_GROUPS, NOTES.map((n) => ({ group: n.group, text: n.label[l] }))), ask: list(QUESTION_GROUPS, QUESTIONS.map((q) => ({ group: q.group, text: q.ask[l] }))) });
+    res.set('cache-control', 'public, max-age=3600').json({ tell: list(NOTE_GROUPS, NOTES.map((n) => ({ group: n.group, text: n.label[l] }))), ask: list(QUESTION_GROUPS, QUESTIONS.map((q) => ({ group: q.group, text: q.ask[l] }))), first: { tell: TOP_NOTES.map((id) => NOTES.find((n) => n.id === id)!.label[l]), ask: TOP_QUESTIONS.map((id) => QUESTIONS.find((q) => q.id === id)!.ask[l]) } });
   });
   /** Bad weather at the time they chose, or are about to confirm. It is shown beside the booking and changes nothing. */
   const outside = (c: Conversation, s: Shipment) => {
@@ -132,7 +131,7 @@ export function createApp(svc: Service, holdMs = 25_000) {
   app.get('/api/chat/:token/stream', throttle(60, 60, (req) => byToken(req).id), (req, res) => listen('chat:' + byToken(req).id, req, res));
   app.get('/api/chat/:token', (req, res) => {
     const c = byToken(req);
-    res.json({ weather: outside(c, svc.agent.shipmentOf(c)), brand: c.brand, lang: c.lang, voice: c.voice, optedOut: c.status === 'opted_out', withDesk: c.status === 'human', status: c.status, outcome: c.outcome, booking: svc.agent.shipmentOf(c).applied.booking ?? null, doorWord: wordFor(c, c.lang), change: changeFor(svc.agent.shipmentOf(c), c), notes: noteLines(c), near: near(svc.agent.shipmentOf(c)), disputed: c.account?.verdict === 'disputes' || c.visit?.answer === 'no', choices: svc.agent.choices(c), order: (({ awb, item, codAmount, paymentMode }) => ({ awb, item, amount: codAmount, cod: paymentMode === 'COD' }))(svc.agent.shipmentOf(c)), messages: c.messages });
+    res.json({ practice: practised(c), weather: outside(c, svc.agent.shipmentOf(c)), brand: c.brand, lang: c.lang, voice: c.voice, optedOut: c.status === 'opted_out', withDesk: c.status === 'human', status: c.status, outcome: c.outcome, booking: svc.agent.shipmentOf(c).applied.booking ?? null, doorWord: wordFor(c, c.lang), change: changeFor(svc.agent.shipmentOf(c), c), notes: noteLines(c), near: near(svc.agent.shipmentOf(c)), disputed: c.account?.verdict === 'disputes' || c.visit?.answer === 'no', choices: svc.agent.choices(c), order: (({ awb, item, codAmount, paymentMode }) => ({ awb, item, amount: codAmount, cod: paymentMode === 'COD' }))(svc.agent.shipmentOf(c)), messages: c.messages });
   });
   // Counted per chat, because thousands of customers on one mobile network can share an address.
   const perChat = (req: Request) => byToken(req).id;
@@ -144,6 +143,18 @@ export function createApp(svc: Service, holdMs = 25_000) {
   app.post('/api/chat/:token/voice', throttle(40, 60, perChat), async (req, res) => {
     await svc.agent.voiceStatus(byToken(req), req.body?.status === 'answered' ? 'answered' : 'missed');
     res.json({ ok: true });
+  });
+
+  // ---- the card for whoever is at home: a mother, a neighbour, the guard. It shows the visit and nothing else: no chat, no address, no name.
+  app.post('/api/chat/:token/home', throttle(10, 60, perChat), async (req, res) => {
+    const c = byToken(req); if (!svc.agent.shipmentOf(c).applied.booking) throw new HttpError(409, 'No delivery time is booked yet');
+    if (!c.home) { c.home = randomBytes(12).toString('base64url'); svc.store.save('conversation', c.id, c); await svc.store.flush(); } res.json({ url: `/h/${c.home}` });
+  });
+  const byCard = (req: Request): Conversation => { const c = svc.store.all('conversation').find((x) => x.home && x.home === req.params.card); if (!c) throw new HttpError(404, 'This card is not valid'); return c; };
+  app.get('/api/home/:card/stream', throttle(60, 60, (req) => byCard(req).id), (req, res) => listen('chat:' + byCard(req).id, req, res));
+  app.get('/api/home/:card', (req, res) => {
+    const c = byCard(req), s = svc.agent.shipmentOf(c), lang = LANGS.find((l) => l === req.query.lang) ?? c.lang, as = { ...c, lang, pin: undefined }, b = s.applied.booking, planned = !!b && b.date >= istDate(new Date()) && !s.applied.rto && c.status !== 'opted_out';
+    res.set('cache-control', 'no-store').json({ lang, brand: c.brand, practice: practised(c), planned, ...(planned ? { item: s.item, awb: s.awb, booking: b, doorWord: wordFor(c, lang), cash: cash(s, c) ? s.codAmount : 0, change: changeFor(s, c), notes: noteLines(as), weather: outside(as, s) } : {}) });
   });
 
   // ---- ops console
@@ -190,13 +201,13 @@ export function createApp(svc: Service, holdMs = 25_000) {
     const words = (c: Conversation) => (q.view === 'urgent' ? c.messages.findLast((m) => m.from === 'customer') : c.messages.at(-1))?.text.replace(/\s+/g, ' ').slice(0, 110) ?? '';
     res.json({
       total: shown.length, views, brands: [...new Set(svc.store.all('conversation').map((c) => c.brand))].sort(),
-      rows: shown.slice(0, 200).map(({ c, s }) => ({ id: c.id, awb: s.awb, name: s.customer.name, brand: c.brand, reason: c.reason, lang: c.lang, status: c.status, outcome: c.outcome, disputed: c.account?.verdict === 'disputes', source: c.source, handoffReason: c.handoffReason ?? c.hub, complaint: !!c.complaint, atDoor: !!c.atDoor, wrote: c.status === 'human' && c.messages.at(-1)?.from === 'customer', ...place(s), at: q.view === 'urgent' ? c.lastCustomerAt ?? last(c) : last(c), last: words(c) })),
+      rows: shown.slice(0, 200).map(({ c, s }) => ({ id: c.id, awb: s.awb, name: s.customer.name, brand: c.brand, reason: c.reason, lang: c.lang, status: c.status, outcome: c.outcome, disputed: c.account?.verdict === 'disputes', source: c.source, practice: practised(c), handoffReason: c.handoffReason ?? c.hub, complaint: !!c.complaint, atDoor: !!c.atDoor, wrote: c.status === 'human' && c.messages.at(-1)?.from === 'customer', ...place(s), at: q.view === 'urgent' ? c.lastCustomerAt ?? last(c) : last(c), last: words(c) })),
     });
   });
   ops.get('/conversations/:id', (req, res) => {
     const c = conv(req), s = svc.agent.shipmentOf(c);
-    const { token, ...rest } = c;
-    res.json({ ...rest, chatUrl: `/c/${token}`, costInr: inr(c), doorWord: wordFor(c, 'en'), sentNote: s.applied.booking ? svc.agent.sentNote(s) : '', change: changeFor(s, c), courierNotes: courierNotes(c), pinLink: c.pin ? pinLink(c.pin) : null, near: near(s), slots: bookableSlots(new Date()), pendingWrites: svc.store.all('outbox').filter((o) => o.shipmentKey === s.key && o.state === 'pending').length,
+    const { token, home: _home, ...rest } = c;
+    res.json({ ...rest, practice: practised(c), chatUrl: `/c/${token}`, costInr: inr(c), doorWord: wordFor(c, 'en'), sentNote: s.applied.booking ? svc.agent.sentNote(s) : '', change: changeFor(s, c), courierNotes: courierNotes(c), pinLink: c.pin ? pinLink(c.pin) : null, near: near(s), slots: bookableSlots(new Date()), pendingWrites: svc.store.all('outbox').filter((o) => o.shipmentKey === s.key && o.state === 'pending').length,
       shipment: { awb: s.awb, name: s.customer.name, phone: '••••••' + s.customer.phoneLast4, item: s.item, amount: s.codAmount, paymentMode: s.paymentMode, address: s.address, remark: s.remark, attemptNo: s.attemptNo, attemptedAt: s.attemptedAt, applied: s.applied, timeline: s.timeline } });
   });
   /** What the TMS says right now, next to what we believe. The first thing to open when a reschedule is disputed. */
@@ -262,7 +273,6 @@ export function createApp(svc: Service, holdMs = 25_000) {
   let simulating = false;
   ops.post('/simulate', (_req, res) => {
     if (simulating) throw new HttpError(409, 'A simulation is already running');
-    if (!svc.liveTenant) throw new HttpError(503, 'Connecting to the TMS. Try again in a few seconds.');
     simulating = true;
     svc.simulate(8).catch((e: Error) => log('simulate.failed', { message: e.message })).finally(() => { simulating = false; });
     res.json({ ok: true });
@@ -306,6 +316,7 @@ export function createApp(svc: Service, holdMs = 25_000) {
   const pub = fileURLToPath(new URL('../public', import.meta.url));
   app.use(express.static(pub, { extensions: ['html'] }));
   app.get('/c/:token', (_req, res) => { res.sendFile('chat.html', { root: pub }); });
+  app.get('/h/:card', (_req, res) => { res.sendFile('home.html', { root: pub }); });
   app.use((_req, res) => { res.status(404).sendFile('index.html', { root: pub }); });
 
   app.use((err: Error & { status?: number }, _req: Request, res: Response, _next: NextFunction) => {

@@ -33,7 +33,7 @@ let voice = 0;
 /** Reads text aloud in the nearest voice the computer has. */
 export function aloud(lines, lang = 'en-IN') { if (!window.speechSynthesis) throw new Error('This browser cannot read aloud.'); speechSynthesis.cancel(); const mineNow = ++voice; for (const t of [lines].flat()) { const u = new SpeechSynthesisUtterance(t.replace(/https?:\S+/g, '').replace(/[^\p{L}\p{M}\p{N}\p{P}\s₹]/gu, '')); u.lang = lang; const v = speechSynthesis.getVoices().find((x) => x.lang.replace('_', '-').startsWith(lang.slice(0, 2))); if (v) u.voice = v; if (mineNow === voice) speechSynthesis.speak(u); } return 'Reading aloud. Choose it again to start over.'; }
 
-export function toolbox({ page, list, run, flip = {}, title = 'Tools', button, ready = () => true }) {
+export function toolbox({ page, list, top = [], run, flip = {}, title = 'Tools', button, ready = () => true }) {
   const state = {}, d = el('dialog', 'toolbox'), find = el('input'), box = el('div', 'inside'), shut = el('button', 'shut', '×'); d.id = 'toolbox'; d.setAttribute('aria-label', title);
   find.type = 'search'; find.placeholder = 'What do you want to do?'; find.setAttribute('aria-label', 'Search the tools'); shut.type = 'button'; shut.setAttribute('aria-label', 'Close'); shut.onclick = () => d.close(); d.append(el('div', 'top', find, shut), box); document.body.append(d); d.addEventListener('click', (e) => { if (e.target === d) d.close(); });
   async function go(id) {
@@ -44,17 +44,19 @@ export function toolbox({ page, list, run, flip = {}, title = 'Tools', button, r
       if (said) toast(said); return said ?? '';
     } catch (e) { const said = e?.message || 'That did not work.'; toast(said); return 'Error: ' + said; }
   }
+  let all = false; // the few that matter first; everything else is one tap or a search away
   function draw() {
     const words = find.value.toLowerCase().split(/\s+/).filter(Boolean), out = []; let group = '';
     // Learned from use, kept in this browser: what this person opens most comes first.
-    const used = mine.get('used:' + page) ?? {}, most = words.length ? [] : list.filter((x) => used[x.id] > 1).sort((a, b) => used[b.id] - used[a.id]).slice(0, 5).map((x) => ({ ...x, group: 'You use these most' }));
-    for (const x of [...most, ...list]) {
+    const used = mine.get('used:' + page) ?? {}, most = words.length ? [] : list.filter((x) => used[x.id] > 1).sort((a, b) => used[b.id] - used[a.id]).slice(0, 5).map((x) => ({ ...x, group: 'You use these most' })), few = !words.length && !all && top.length, first = top.map((id) => list.find((x) => x.id === id)).filter((x) => !most.some((m) => m.id === x.id)).map((x) => ({ ...x, group: 'Start here' }));
+    for (const x of [...most, ...(few ? first : list)]) {
       if (!words.every((w) => `${x.name} ${x.note} ${x.group}`.toLowerCase().includes(w))) continue; if (x.group !== group) out.push(el('h3', '', group = x.group));
       const b = el('button', 'tool', el('b', '', x.name), x.key ? el('kbd', '', x.key === ' ' ? 'Space' : x.key) : null, el('small', '', x.note)); b.type = 'button'; b.dataset.id = x.id; if (flip[x.id]) b.setAttribute('aria-pressed', String(!!state[x.id])); b.onclick = () => go(x.id); out.push(b);
     }
+    if (few) { const b = el('button', 'more', `Show all ${list.length} tools`); b.type = 'button'; b.onclick = () => { all = true; draw(); box.querySelector('.tool')?.focus({ preventScroll: true }); }; out.push(b); }
     box.replaceChildren(...(out.length ? out : [el('p', '', 'No tool matches. Try another word.')])); box.scrollTop = 0;
   }
-  const open = () => { if (!ready()) return; find.value = ''; draw(); d.showModal(); find.focus(); };
+  const open = () => { if (!ready()) return; find.value = ''; all = false; draw(); d.showModal(); find.focus(); };
   find.oninput = draw; find.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); box.querySelector('.tool')?.click(); } if (e.key === 'ArrowDown') { e.preventDefault(); box.querySelector('.tool')?.focus(); } };
   box.onkeydown = (e) => { const all = [...box.querySelectorAll('.tool')], i = all.indexOf(document.activeElement); if (i < 0 || !['ArrowDown', 'ArrowUp'].includes(e.key)) return; e.preventDefault(); if (e.key === 'ArrowUp' && !i) find.focus(); else all[Math.min(all.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1))].focus(); };
   addEventListener('keydown', (e) => {

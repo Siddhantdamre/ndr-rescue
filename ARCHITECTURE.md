@@ -171,6 +171,8 @@ Sandbox behaviour found by testing, not in its docs: page size is capped at 50; 
 
 Nobody waits for a broken TMS: a customer or the desk gets an answer within about five seconds, and at once when the outage is already known (`hurry` in `src/tms.ts`). The save goes on in the background under its first key. The test hooks keep the longer patience, because they promise an answer after the write.
 
+**The demo has a practice copy of the TMS** (`src/practice.ts`). It is another `TmsClient` with its own tenant, so the agent, the outbox and the desk run the same code. A new demo uses it only when the sandbox cannot create a delivery, or when its last save failed on every try in the past ten minutes. The chat and the desk say "Practice", its deliveries are left out of the rescue numbers, and the test hooks and real outreach never use it. The next demo returns to the sandbox by itself. A chat that already started on the sandbox stays there and waits for its save.
+
 `tests/anything.test.ts` mixes everything at random and checks the rules after every step. A failure prints its seed, and `SEED=… DAYS=1` plays that day again. What it found is kept as plain cases in `tests/lessons.test.ts`.
 
 `tests/worstcase.test.ts` breaks things on purpose. Each row is a test that must end with nothing booked twice and nothing booked unasked.

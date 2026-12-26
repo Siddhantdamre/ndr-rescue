@@ -296,7 +296,8 @@ export class Agent {
       return [...notes, askWhen(now, l) + ' ' + say('or_later', l)];
     }
     // The slot is already in the TMS, so a request that comes afterwards can only reach the courier through the desk.
-    if (asks && s.applied.booking && !r.date && !r.slot && !Object.keys(c.draft).length) return [...notes, ...this.handoff(c, s, `After booking, asks the courier to: ${[x.request && COURIER_NOTE[x.request], paysNew && `bring ₹${changeFor(s, c)?.back ?? 0} change for ₹${c.tender}`, ...courierNotes({ ...c, notes: fresh }), pinNew && `find the door at ${pinLink(c.pin!)}`].filter(Boolean).join('; ')}`)];
+    const saving = c.status === 'syncing' && this.d.store.all('outbox').some((o) => o.shipmentKey === s.key && o.state === 'pending' && ['reattempt', 'rto'].includes(o.action));
+    if (asks && (s.applied.booking || saving) && !r.date && !r.slot && !Object.keys(c.draft).length) return [...notes, ...this.handoff(c, s, `After booking, asks the courier to: ${[x.request && COURIER_NOTE[x.request], paysNew && `bring ₹${changeFor(s, c)?.back ?? 0} change for ₹${c.tender}`, ...courierNotes({ ...c, notes: fresh }), pinNew && `find the door at ${pinLink(c.pin!)}`].filter(Boolean).join('; ')}`)];
     if (r.addressOk) { c.draft.addressOk = true; c.draft.newAddress = false; }
     if (r.prepaid && !s.applied.prepaid) c.draft.prepaid = true;
     if (r.noOnline) c.draft.prepaid = false;
@@ -336,6 +337,8 @@ export class Agent {
       return [...notes, ...(lead ? [lead] : []), say('already_done', l, { what: this.summary(s, l) })];
     }
     const answered = this.answer(r, s, l);
+    // They agreed and the save is on its way. Asking for a day again would undo "you do not need to repeat it".
+    if (saving && !r.negate && !Object.keys(c.draft).length) return [...notes, ...(answered ? [answered] : r.thanks ? [say('welcome', l)] : []), say('saving', l)];
     if (answered || r.thanks || r.affirm || r.wants || r.noCash || r.keep || notes.length || r.noOnline || asks) {
       const greeting = notes.length || answered || r.negate ? '' : /^\W*(?:hi+|hello|hey|(?:is )?any ?(?:one|body) (?:there|here)|are you there|koi hai|namaste|vanakkam|नमस्ते|வணக்கம்)/iu.test(text) ? say('hello', l) : r.thanks && !r.affirm ? say('welcome', l) : asks ? say(x.request || fresh.length ? 'noted_wish' : 'ack', l) : r.affirm ? say('ack', l) : '';
       return [...notes, ...(answered ? [answered] : []), [greeting, this.prompt(c, s, now, r)].filter(Boolean).join(' ')];

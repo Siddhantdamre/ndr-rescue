@@ -136,6 +136,6 @@ export function start(ctx) {
   // On a slow connection the map is still arriving when somebody presses. Wait for it instead of saying that nothing is there.
   const arrived = async () => { for (let i = 0; i < 40 && (!ctx.homes() || !map.areTilesLoaded()); i++) await new Promise((r) => setTimeout(r, 200)); };
   for (const id of ['tallest', 'crowded', 'mapped_by', 'landmarks', 'nearest_street', 'directions', 'print']) if (run[id]) { const go = run[id]; run[id] = async () => { await arrived(); return go(); }; }
-  const box = toolbox({ page: 'earth', list: LIST, run, flip, title: 'Map tools', button: $('tools') });
+  const box = toolbox({ page: 'earth', list: LIST, run, flip, title: 'Map tools', top: ['directions', 'for_courier', 'landmarks', 'walk', 'link', 'me'], button: $('tools') });
   ctx.relit(() => { if (box.is('sure')) roofs(); });
 }

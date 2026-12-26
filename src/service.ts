@@ -9,6 +9,7 @@ import { Hub } from './live.ts';
 import { addEvent, Outbox } from './outbox.ts';
 import { Outside } from './outside.ts';
 import { log, open, phoneHash, seal, sha } from './privacy.ts';
+import { PRACTICE, PracticeTms } from './practice.ts';
 import { Store, StoreError } from './store.ts';
 import { createSandboxTenant, TmsClient, TmsError, type RawNdr, type TmsOptions } from './tms.ts';
 import type { Conversation, Lang, Reason, Shipment } from './types.ts';
@@ -34,7 +35,7 @@ export function keepAwake(url: string, minutes: number, visit: typeof fetch = fe
 export class Service {
   readonly store: Store; readonly agent: Agent; readonly outbox: Outbox;
   readonly hub = new Hub(); readonly outside: Outside; readonly channels: Channels;
-  liveTenant = '';
+  liveTenant = ''; readonly practice: PracticeTms;
   sync = { lastPollAt: null as string | null, lastError: null as string | null, total: 0, lastWebhookAt: null as string | null };
   private clients = new Map<string, TmsClient>();
   private tmsOptions: TmsOptions;
@@ -48,6 +49,7 @@ export class Service {
   constructor(o: ServiceOptions = {}) {
     this.store = o.store ?? new Store({ databaseUrl: config.databaseUrl, sqlitePath: config.sqlitePath });
     this.tmsOptions = o.tms ?? {};
+    this.practice = new PracticeTms(this.store, o.now);
     const client = (tenant: string) => this.client(tenant);
     this.outbox = new Outbox(this.store, client);
     this.agent = new Agent({ store: this.store, outbox: this.outbox, client, llm: o.llm === undefined ? anthropicClient() : o.llm, now: o.now });
@@ -71,6 +73,7 @@ export class Service {
   /** Judges and scripts that call the test hooks wait for the real result. Customers and the desk get an answer within seconds. */
   client(tenant: string): TmsClient | null { const c = this.clientOf(tenant); if (c) c.hurry = tenant === this.liveTenant; return c; }
   private clientOf(tenant: string): TmsClient | null {
+    if (tenant === PRACTICE) return this.practice;
     const known = this.clients.get(tenant);
     if (known) return known;
     const saved = this.store.get('tenant', tenant);
@@ -138,15 +141,12 @@ export class Service {
     return c;
   }
 
+  /** Can a booking be finished in the client's system right now? */
+  private saves() { const c = this.client(this.liveTenant); return !!c && !c.failing('write'); }
   async startDemo(reason: string, language: string, name: string): Promise<Conversation> {
-    let s: Shipment;
-    try { s = this.upsert(this.liveTenant, await this.client(this.liveTenant)!.sandboxNdr({ reason_code: reason, language, customer_name: name })); }
-    catch (e) {
-      // Seen on 26 Dec 2026: the sandbox could not create deliveries while the rest of it worked. One of its own waiting deliveries serves as well.
-      if (!(e instanceof TmsError) || !e.transient) throw e;
-      const spare = this.store.all('shipment').find((x) => x.tenant === this.liveTenant && x.open && !x.conversationId && x.reason === reason && !x.applied.optOut && !this.store.get('optout', x.customer.phoneHash)); if (!spare) throw e;
-      log('demo.spare_used', { message: e.message }); s = spare; s.customer.lang = LANGS[language] ?? null;
-    }
+    const wish = { reason_code: reason, language, customer_name: name }, live = this.saves() ? this.client(this.liveTenant) : null; let raw: RawNdr | null = null;
+    if (live) try { raw = await live.sandboxNdr(wish); } catch (e) { if (!(e instanceof TmsError)) throw e; log('demo.practice', { message: e.message }); }
+    const s = raw ? this.upsert(this.liveTenant, raw) : this.upsert(PRACTICE, await this.practice.sandboxNdr(wish));
     const c = this.agent.start(s, 'demo');
     await this.store.flush();
     return c;
@@ -302,10 +302,14 @@ export class Service {
   /** Plays customers we wrote ourselves (the client's pilot conversations stay private) against open sandbox NDRs so the console has something to show. Always labelled "simulated". */
   async simulate(count: number) {
     this.samples ??= JSON.parse(readFileSync(new URL('../eval/data/demo.json', import.meta.url), 'utf8'));
-    const free = this.store.all('shipment').filter((s) => s.tenant === this.liveTenant && s.open && !s.conversationId);
+    const some = <T>(list: T[]) => list[Math.floor(Math.random() * list.length)], free = this.saves() ? this.store.all('shipment').filter((s) => s.tenant === this.liveTenant && s.open && !s.conversationId) : [];
     const picked = Array.from({ length: Math.min(count, free.length) }, () => free.splice(Math.floor(Math.random() * free.length), 1)[0]);
-    for (const s of picked) {
-      if (s.conversationId) continue; // the agent wrote to them while the earlier ones were playing
+    // Nothing to play with, or nothing can be saved: the same customers, on practice deliveries.
+    const one = async () => this.upsert(PRACTICE, await this.practice.sandboxNdr({ reason_code: some(this.samples!).reason_code, language: some(['en', 'hinglish', 'hi', 'ta']) }));
+    if (!picked.length) for (let i = 0; i < count; i++) picked.push(await one());
+    for (const waiting of picked) {
+      if (waiting.conversationId) continue; // the agent wrote to them while the earlier ones were playing
+      const s = waiting.tenant === PRACTICE || this.saves() ? waiting : await one(); // it may have broken while the earlier ones were playing
       const options = this.samples!.filter((x) => x.reason_code === s.reason && x.customer_turns.length); if (!options.length) continue;
       const turns = options[Math.floor(Math.random() * options.length)].customer_turns;
       const c = this.agent.start(s, 'simulated');

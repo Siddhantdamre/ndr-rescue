@@ -2,6 +2,7 @@ import { estimate, type GroupCount } from './audit.ts';
 import { config } from './config.ts';
 import { istDate, SLOTS } from './dates.ts';
 import { tmsStats } from './tms.ts';
+import { PRACTICE } from './practice.ts';
 import type { Service } from './service.ts';
 import type { Conversation, Slot } from './types.ts';
 import { atLeast } from './witness.ts';
@@ -50,9 +51,11 @@ export function courierReports(rows: { reason: string; area: string; verdict?: s
  * "Rescued" means the customer confirmed an outcome that keeps the parcel moving and the TMS accepted it.
  * It is a leading indicator: whether the parcel was then delivered is only known after the courier's next run.
  */
+export const practised = (c: Conversation) => c.shipmentKey.startsWith(PRACTICE + ':');
 export function metrics(svc: Service, source: string) {
   const all = svc.store.all('conversation').filter((c) => (source === 'all' ? true : source === 'pilot' ? c.source !== 'eval' : c.source === source));
-  const contacted = all.filter((c) => c.messages.some((m) => m.from === 'agent'));
+  // Practice deliveries never reached the client's system, so they do not count as results.
+  const contacted = all.filter((c) => c.messages.some((m) => m.from === 'agent') && !practised(c));
   const rescued = contacted.filter((c) => c.outcome && RESCUED.includes(c.outcome));
   const resolved = contacted.filter((c) => c.resolvedAt || ['closed', 'opted_out'].includes(c.status));
   const cost = contacted.reduce((n, c) => n + inr(c), 0);

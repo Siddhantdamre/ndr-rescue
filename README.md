@@ -18,7 +18,7 @@ Built for India AI Open, Round 2, Forward Deployed Engineer.
 |---|---|---|---|
 | M1 | Discovery note | [docs/discovery.md](docs/discovery.md), two pages | |
 | M2 | TMS client: retries, backoff, rate limit, pagination, idempotent writes | Desk: open a chat, **Compare with TMS** | `src/tms.ts`, `src/outbox.ts`; `tests/tms.test.ts` |
-| M3 | Conversation agent: four languages, read-back, pincode check, one reminder, polite close | `/`: choose a reason and a language, press **Fail a delivery** | `src/agent.ts`, `src/nlu.ts`; `npm run eval` |
+| M3 | Conversation agent: four languages, read-back, pincode check, one reminder, polite close | `/`: choose a reason and a language, press **Rescue a failed delivery** | `src/agent.ts`, `src/nlu.ts`; `npm run eval` |
 | M4 | Write-back and timeline | Desk: open a chat, right-hand panel | `src/outbox.ts` |
 | M5 | Ops console: live list, filters, takeover, metrics | `/ops`, test login below | `public/ops.js`; `tests/desk.test.ts` |
 | M6 | Masking, no promises, STOP | Ask for a discount, then send STOP | `src/privacy.ts`; `tests/worstcase.test.ts` |
@@ -34,6 +34,8 @@ Beyond the brief, live on the same link:
 | | Where to see it | Code |
 |---|---|---|
 | Pages update the moment something changes | Open a customer chat next to the desk, and write in either | `src/live.ts`, `public/live.js`; `tests/live.test.ts` |
+| A card for whoever is at home: time, cash and door word in their own language, with "Did they say it?". It follows every change of plan and shows no chat, name or address | Book a slot in the chat, then **Someone else at home?** | `public/home.js`, `/api/home` in `src/server.ts` |
+| Is this delivery message a trick? Paste it and see the warning signs. The text never leaves the phone | [`/check`](https://ndr-rescue-oapc.onrender.com/check), or **+** in the chat | `public/suspect.js`; `tests/suspect.test.ts` |
 | Live weather for each booked slot, and official disaster alerts | Desk, start page: **Live sources**. A warning appears on the chat's booking card when bad weather is likely | `src/outside.ts` |
 | Installs like an app on a phone or laptop: icon, full screen, shortcuts to the desk and the map. It is this website, not a store app, and needs a connection | Browser menu, **Install** or **Add to Home Screen** | `public/app.webmanifest` |
 | The chat inside any website, with one line | [`/shop`](https://ndr-rescue-oapc.onrender.com/shop) | `public/widget.js` |
@@ -46,14 +48,14 @@ Beyond the brief, live on the same link:
 **In a hurry?** Press **Tour** on the first page. It follows one parcel from failed delivery to booked slot, then to the desk and the world map, in about two minutes.
 
 1. Open `/` for the 3D street. It is a real one: Sector 17C Road, Gurugram, with 2,037 building outlines, the roads, parks and water from OpenStreetMap. Building heights are estimated, the fronts, trees and parked vehicles are typical rather than photographed, and the hub, the desk and the delivery are staged. Drag to look around, scroll to move closer, and use the route bar or arrow keys to visit the hub, the van, the doorstep, the customer and the desk. **Two stories** shows one failed visit as the courier recorded it and as the customer tells it. **Pattern** shows a stretch where neighbours agree that nobody came; its answers are made up.
-   Then pick a failure reason and a language, press **Fail a delivery**, and chat as the customer. This creates a real NDR in the TMS sandbox. If you say that nobody came, the street shows both accounts. When the TMS accepts a slot, the street plays that visit at the booked time of day. A browser without WebGL gets the same form and opens the plain chat.
+   Then pick a failure reason and a language, press **Rescue a failed delivery**, and chat as the customer. This creates a real NDR in the TMS sandbox. If the sandbox cannot save (it could not for hours on 26 December 2026), the demo runs on a built-in practice system instead and says so on the chat and the desk; see [Worst cases](ARCHITECTURE.md#worst-cases). If you say that nobody came, the street shows both accounts. When the TMS accepts a slot, the street plays that visit at the booked time of day. A browser without WebGL gets the same form and opens the plain chat.
    Once the slot is booked, the chat shows a **door word**. Reply "he does not know the word" to see what happens when a stranger is at the door.
 2. Open `/ops` to work the desk. **Test login** (or press **Fill in the test login** there):
    - Email: `ops@dellivery.test` ("dellivery" has two l's)
    - Password: `rescue-demo-2026`
 3. Press **Simulate customers** to play eight scripted customers against sandbox shipments. They are labelled "Simulated".
 4. Open a conversation, press **Take over**, reply, book a slot or correct the address, then press **Compare with TMS**.
-5. Press **Tools** (or Ctrl + K) on the desk, the street or the world map, and **+** in the chat, to see what else each page can do. [The full list](docs/features.md) counts 326 different things: 181 the customer can say or ask, and 145 tools. **What it has learned**, under the desk's numbers, shows what the app picked up from customers' choices.
+5. Press **Tools** (or Ctrl + K) on the desk, the street or the world map, and **+** in the chat, to see what else each page can do. [The full list](docs/features.md) counts 328 different things: 181 the customer can say or ask, and 147 tools. Each menu opens with the few that matter most; the rest is behind **Show all** or the search. **What it has learned**, under the desk's numbers, shows what the app picked up from customers' choices.
 6. Open **Map** to see every failed delivery by pincode over real streets and 3D buildings. Filter by who is waiting, disputed or rescued, and open a pincode's conversations from it.
 7. Press **Dispute the courier** in the top row to see where customers contradict the failure reason.
 
@@ -127,6 +129,7 @@ A reply is returned after any TMS write has finished. After STOP, `messages` is 
 | Wrong bookings when 10% to 50% of words have a typo | 0.5% to 0.6%, with a customer who says yes to everything |
 | Customer disputes of the courier's reason, 94 labelled messages | 94 / 94 after fixes; 90 / 94 on first run |
 | Reply time with 50 new customers a second, on a laptop with a mock TMS | 95% within 165 ms; 500 of 500 booked once. At 200 a second: 95% within 1.4 s, 2,000 of 2,000 booked once |
+| Outages (`tests/outage.test.ts`): 40 customers over the web address while the TMS fails and recovers at random and our server restarts twice; every visit shown on a screen exists in the system behind it, none twice. A practice delivery is checked against the practice system | 28 / 28 different runs |
 | Random days (`tests/anything.test.ts`): customers in four languages, the desk, clock jumps, network faults and restarts mixed at random; nothing unasked, nothing twice, nothing after STOP, both sides agree at the end | 2,000 days, 0 broken rules on the last run; 48 in every test run |
 | Whole deliveries on a 320 px phone (`npm run test:browser -- people`): every reason in every language, weak 3G, a dropped line, keyboard only, and the desk from sign-in to booking | 27 / 27 |
 | World map against published figures, 24 landmarks on six continents (26 Dec) | An outline on the spot for 23, the last 22 m away. Height close to the published one for 16; missing or too low in the open data for 8. Most Indian homes have no recorded height, so theirs are estimates, and the page says so |

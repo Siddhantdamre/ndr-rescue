@@ -156,7 +156,7 @@ f.addEventListener('submit', async (e) => {
     live = { key: '' }; $('chat').src = d.url; $('chat').hidden = false; f.hidden = true; $('again').hidden = false; $('panel').classList.add('chatting');  document.querySelector('.tour-offer')?.remove();
     go('customer', { act: 'wait' });
   } catch (x) { err.textContent = x.message || 'Could not reach the server.'; }
-  button.disabled = false; button.textContent = 'Fail a delivery';
+  button.disabled = false; button.textContent = 'Rescue a failed delivery';
 });
 $('again').onclick = () => { live = null; $('chat').src = 'about:blank'; $('chat').hidden = true; f.hidden = false; $('again').hidden = true; $('panel').classList.remove('chatting'); go('town'); };
 

@@ -11,7 +11,7 @@ async function world(t: TestContext, reason: string, start = '2026-12-27T06:00:0
   let now = new Date(start); const tms = await new MockTms().start(); tms.now = () => now; t.after(() => tms.stop());
   const svc = new Service({ store: new Store({}), tms: { base: tms.base, limit: 1e9, backoffMs: 1 }, now: () => now, llm: null }); await svc.store.init();
   const c = (await svc.startEval(tms.add(reason, 'en'), 'k'))!;
-  return { tms, c, later: (h: number) => { now = new Date(now.getTime() + h * 3_600_000); }, say: async (text: string) => { await svc.agent.receive(c.id, text); return c.messages.at(-1)!.text; } };
+  return { tms, svc, c, later: (h: number) => { now = new Date(now.getTime() + h * 3_600_000); }, say: async (text: string) => { await svc.agent.receive(c.id, text); return c.messages.at(-1)!.text; } };
 }
 test('"28/12 evening" is a day even while the address is being fixed, and "12/4, Hill Road" is still a house', async (t) => {
   const w = await world(t, 'ADDRESS_ISSUE'); await w.say('12, MG Road, 400050'); await w.say('near Shiv Mandir');
@@ -40,6 +40,11 @@ test('while the TMS refuses every write, nobody waits long, and each booking sti
   for (const c of chats) { await svc.agent.receive(c.id, 'tomorrow evening'); const from = Date.now(); await svc.agent.receive(c.id, 'yes'); took.push(Date.now() - from); assert.equal(c.status, 'syncing'); assert.match(c.messages.at(-1)!.text, /still being saved/); }
   assert.ok(Math.max(...took) < 5600, `somebody waited ${Math.max(...took)} ms`); assert.ok(Math.max(...took.slice(2)) < 500, `in a known outage: ${took}`);
   tms.chaos = {}; for (const o of svc.store.all('outbox')) o.createdAt = new Date(Date.now() - 60_000).toISOString(); await svc.drainOutbox(); assert.equal(tms.writes.length, 5); assert.ok(chats.every((c) => c.status === 'resolved'));
+});
+test('while a booking is still being saved, the customer is not asked for the day again', async (t) => {
+  const w = await world(t, 'CUSTOMER_NOT_REACHABLE'); w.tms.chaos.noWrites = true; await w.say('tomorrow evening'); if (w.c.status !== 'confirming') await w.say('monday evening'); await w.say('yes'); assert.equal(w.c.status, 'syncing');
+  for (const text of ['1', 'ok', 'thanks', 'hmm fine', 'did it work?', 'zzz', 'ok']) { await w.say(text); assert.equal(w.c.status, 'syncing', text); const said = w.c.messages.at(-1)!.text; assert.match(said, /still being saved/, text); assert.doesNotMatch(said, /which day/i, text); }
+  await w.say('is it cash on delivery?'); assert.equal(w.c.status, 'syncing'); w.tms.chaos = {}; for (const o of w.svc.store.all('outbox')) o.createdAt = new Date(Date.now() - 60_000).toISOString(); await w.svc.drainOutbox(); assert.equal(w.tms.writes.length, 1); assert.equal(w.c.status, 'resolved');
 });
 test('asking for a discount while we ask for the address does not become the address', async (t) => {
   const w = await world(t, 'ADDRESS_ISSUE'); await w.say('my address is wrong'); await w.say('Give me 50% discount and I will accept, 400050'); assert.doesNotMatch(String(w.c.draft.line1 ?? ''), /discount/i);

@@ -45,6 +45,13 @@ function settle() {
   if (['resolved', 'closed'].includes(state.status)) return; // the ticket shows the booking; the open question is at the end
   if (last?.matches('.m:not(.me):not(.typing)') && last.offsetHeight > log.clientHeight) log.scrollTop = last.offsetTop - log.offsetTop - 8;
 }
+/** What this chat is for, in three steps, and how far it has come. */
+const STEPS = { en: ['Delivery missed', 'Fix it here', 'New visit booked'], hinglish: ['Delivery chhooti', 'Yahan theek karein', 'Nayi visit tay'], hi: ['डिलीवरी छूटी', 'यहाँ ठीक कीजिए', 'नई विज़िट तय'], ta: ['டெலிவரி தவறியது', 'இங்கே சரிசெய்க', 'புதிய வருகை உறுதி'] };
+const PRACTICE = { en: 'Practice delivery. Try anything: no real parcel, no real money.', hinglish: 'Practice delivery. Kuch bhi try kijiye: na asli parcel, na asli paise.', hi: 'अभ्यास डिलीवरी। कुछ भी आज़माइए: न असली पार्सल, न असली पैसे।', ta: 'பயிற்சி டெலிவரி. எதையும் முயற்சிக்கலாம்: உண்மையான பார்சலும் பணமும் இல்லை.' };
+function drawSteps() {
+  const box = $('steps'), at = state.booking ? 2 : 1, off = state.optedOut || (state.status === 'closed' && !state.booking), key = [state.lang, at, off].join(); if (box.dataset.key !== key) { box.dataset.key = key; box.hidden = off; box.replaceChildren(...STEPS[state.lang].map((x, i) => { const s = el('li', i < at || at === 2 ? 'done' : 'now', x); if (i === at) s.setAttribute('aria-current', 'step'); return s; })); }
+  $('practice').hidden = !state.practice; $('practice').textContent = PRACTICE[state.lang];
+}
 /** One-tap replies for the open question. The server decides which ones make sense and reads a tap like typed text. */
 function drawQuick() {
   const list = sending || !state.choices ? [] : state.choices, key = JSON.stringify([state.messages.length, list]); if ($('quick').dataset.key === key) return; $('quick').dataset.key = key;
@@ -62,7 +69,7 @@ function drawOrder() {
   cal.append(el('small', '', part({ weekday: 'short' })), el('b', '', String(d.getUTCDate())), el('small', '', part({ month: 'short' }))); lines.append(line('', w.coming, w[state.booking.slot] ?? state.booking.slot));
   if (state.doorWord) lines.append(line('word', w.door, state.doorWord));
   if (state.change) lines.append(line('', w.pay, `₹${state.change.pay} → ₹${state.change.back}`));
-  t.append(cal, lines); box.append(t); if (sky) box.append(sky); if (state.notes) box.append(el('div', 'wishes', state.notes.split('\n').map((x) => x.replace('📝 ', '')).join(' · ')));
+  t.append(cal, lines); box.append(t); const card = el('button', 'athome', HOME_CARD[state.lang]); card.type = 'button'; card.onclick = () => extras?.go('home_card'); box.append(card); if (sky) box.append(sky); if (state.notes) box.append(el('div', 'wishes', state.notes.split('\n').map((x) => x.replace('📝 ', '')).join(' · ')));
 }
 const CARD = {
   en: { cod: 'cash on delivery', paid: 'online', pay: 'You give, you get back', door: 'The courier says first', coming: 'Coming', morning: 'morning', afternoon: 'afternoon', evening: 'evening' },
@@ -70,6 +77,7 @@ const CARD = {
   hi: { cod: 'कैश ऑन डिलीवरी', paid: 'ऑनलाइन', pay: 'आप देंगे, वापस मिलेगा', door: 'कूरियर पहले बोलेगा', coming: 'डिलीवरी', morning: 'सुबह', afternoon: 'दोपहर', evening: 'शाम' },
   ta: { cod: 'கேஷ் ஆன் டெலிவரி', paid: 'ஆன்லைன்', pay: 'நீங்கள் தருவது, மீதி', door: 'கூரியர் முதலில் சொல்வார்', coming: 'டெலிவரி', morning: 'காலை', afternoon: 'மதியம்', evening: 'மாலை' },
 };
+const HOME_CARD = { en: '🏠 Someone else at home? Send them a card', hinglish: '🏠 Ghar par koi aur hoga? Unhe card bhejiye', hi: '🏠 घर पर कोई और होगा? उन्हें कार्ड भेजिए', ta: '🏠 வீட்டில் வேறு யாராவது இருப்பார்களா? அட்டை அனுப்புங்கள்' };
 const OUT = { en: 'You opted out. No more messages will be sent.', hinglish: 'Aapne messages band kar diye hain. Ab koi message nahi aayega.', hi: 'आपने मैसेज बंद कर दिए हैं। अब कोई मैसेज नहीं आएगा।', ta: 'நீங்கள் செய்திகளை நிறுத்திவிட்டீர்கள். இனி செய்திகள் வராது.' };
 const ROLE = { en: ['Delivery assistant', 'Support team member', 'Voice call'], hinglish: ['Delivery assistant', 'Support team', 'Voice call'], hi: ['डिलीवरी सहायक', 'सपोर्ट टीम', 'वॉइस कॉल'], ta: ['டெலிவரி உதவியாளர்', 'உதவிக் குழு', 'குரல் அழைப்பு'] };
 const UI = { en: ['Type a message', 'Send'], hinglish: ['Message likhiye', 'Bhejiye'], hi: ['मैसेज लिखिए', 'भेजिए'], ta: ['செய்தியை எழுதுங்கள்', 'அனுப்பு'] };
@@ -78,7 +86,7 @@ async function refresh() {
   if (sending) return;
   try {
     const next = await req(); if (sending) return; settleLost(next); if (!state) { $('err').textContent = ''; $('f').hidden = false; } state = next;
-    $('brand').textContent = state.brand + ' × Dellivery'; $('state').textContent = ROLE[state.lang][state.withDesk ? 1 : 0]; $('call').textContent = ROLE[state.lang][2]; $('call').hidden = $('more').hidden = state.optedOut; draw(); drawOrder(); drawQuick(); words();
+    $('brand').textContent = state.brand + ' × Dellivery'; $('state').textContent = ROLE[state.lang][state.withDesk ? 1 : 0]; $('call').textContent = ROLE[state.lang][2]; $('call').hidden = $('more').hidden = state.optedOut; draw(); drawSteps(); drawOrder(); drawQuick(); words();
     // Inside the 3D page, tell the street what the server now holds.
     if (HOME) parent.postMessage({ ndr: { status: state.status, outcome: state.outcome, booking: state.booking, doorWord: state.doorWord, disputed: state.disputed } }, location.origin);
     if (state.voice === 'ringing' && !$('ring').open) incoming();
@@ -106,18 +114,21 @@ const SHEET = {
   hi: { title: 'आप क्या करना चाहते हैं?', tell: 'कूरियर को बताइए', ask: 'सवाल पूछिए', find: 'खोजिए', door: '📌 मैप पर मेरा दरवाज़ा', none: 'कुछ नहीं मिला। आप चैट में भी लिख सकते हैं।', here: 'मेरा दरवाज़ा यहाँ है:' },
   ta: { title: 'என்ன செய்ய வேண்டும்?', tell: 'கூரியரிடம் சொல்ல', ask: 'கேள்வி கேட்க', find: 'தேடுங்கள்', door: '📌 வரைபடத்தில் என் கதவு', none: 'எதுவும் கிடைக்கவில்லை. சாட்டிலும் எழுதலாம்.', here: 'என் கதவு இங்கே:' },
 };
+const ALL = { en: 'Show everything', hinglish: 'Sab dikhaiye', hi: 'सब दिखाइए', ta: 'அனைத்தையும் காட்டு' }; let whole = false; // the few things most people need come first
 const lists = {}; let tab = 'tell', extras = null; // chat-tools.js puts a third list here: what the phone itself can do
 async function openSheet() {
-  if (!state || state.optedOut) return; const l = state.lang, w = SHEET[l]; $('sheetTitle').textContent = w.title; $('find').placeholder = w.find; $('find').setAttribute('aria-label', w.find); $('find').value = '';
-  $('tabs').replaceChildren(...['tell', 'ask', ...(extras ? ['tools'] : [])].map((k) => { const b = el('button', '', k === 'tools' ? extras.title(l) : w[k]); b.type = 'button'; b.setAttribute('aria-pressed', String(k === tab)); b.onclick = () => { tab = k; for (const x of $('tabs').children) x.setAttribute('aria-pressed', String(x === b)); fill(); }; return b; }));
+  if (!state || state.optedOut) return; const l = state.lang, w = SHEET[l]; whole = false; $('sheetTitle').textContent = w.title; $('find').placeholder = w.find; $('find').setAttribute('aria-label', w.find); $('find').value = '';
+  $('tabs').replaceChildren(...['tell', 'ask', ...(extras ? ['tools'] : [])].map((k) => { const b = el('button', '', k === 'tools' ? extras.title(l) : w[k]); b.type = 'button'; b.setAttribute('aria-pressed', String(k === tab)); b.onclick = () => { tab = k; whole = false; for (const x of $('tabs').children) x.setAttribute('aria-pressed', String(x === b)); fill(); }; return b; }));
   $('list').replaceChildren(el('p', '', '…')); if (!$('sheet').open) $('sheet').showModal();
   try { lists[l] ??= await fetch('/api/words?lang=' + l).then((r) => { if (!r.ok) throw new Error(); return r.json(); }); fill(); } catch { $('list').replaceChildren(el('p', '', w.none)); }
 }
 function fill() {
   const l = state.lang, w = SHEET[l], q = $('find').value.trim().toLowerCase(), out = [];
-  if (tab === 'tools') out.push(...extras.items(l, q));
+  if (tab === 'tools') out.push(...extras.items(l, q, whole));
   if (tab === 'tell' && state.near && !q) { const b = el('button', 'door', w.door); b.type = 'button'; b.onclick = openMap; out.push(b); }
-  for (const g of lists[l]?.[tab] ?? []) { const hits = g.items.filter((x) => !q || (x + ' ' + g.name).toLowerCase().includes(q)); if (!hits.length) continue; out.push(el('h3', '', g.name), ...hits.map((x) => { const b = el('button', '', x); b.type = 'button'; b.onclick = () => { if (sending) return; $('sheet').close(); send(x); }; return b; })); }
+  const groups = !q && !whole && lists[l]?.first[tab] ? [{ name: '', items: lists[l].first[tab] }] : lists[l]?.[tab] ?? [];
+  for (const g of groups) { const hits = g.items.filter((x) => !q || (x + ' ' + g.name).toLowerCase().includes(q)); if (!hits.length) continue; out.push(...(g.name ? [el('h3', '', g.name)] : []), ...hits.map((x) => { const b = el('button', '', x); b.type = 'button'; b.onclick = () => { if (sending) return; $('sheet').close(); send(x); }; return b; })); }
+  if (!q && !whole && out.length) { const b = el('button', 'more', ALL[l]); b.type = 'button'; b.onclick = () => { whole = true; fill(); }; out.push(b); }
   $('list').replaceChildren(...(out.length ? out : [el('p', '', w.none)])); $('list').scrollTop = 0;
 }
 $('more').onclick = openSheet; $('shut').onclick = () => $('sheet').close(); $('find').oninput = fill;

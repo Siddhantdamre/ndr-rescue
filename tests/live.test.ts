@@ -72,6 +72,7 @@ test('the weather service gets an area only, is asked rarely, and an old forecas
   assert.equal(o.danger(delhi, { date: '2026-12-28', slot: 'morning' }), 'rain'); now += 60 * 60_000; assert.equal(o.danger(delhi, { date: '2026-12-28', slot: 'morning' }), null, 'the rain at nine is over');
   const url = new URL(asked[0]); assert.match(url.searchParams.get('latitude')!, /^\d+\.\d$/); assert.doesNotMatch(asked[0], /110001|Delhi/); assert.equal(o.danger({ city: 'Nowhere', pincode: '1' }, storm), null);
   await o.readWeather(); await o.readWeather(); assert.equal(asked.length, 2); down = true; now += 21 * 60_000; await assert.rejects(o.readWeather()); assert.equal(o.weather.error, 'down'); assert.equal(o.danger(delhi, storm), 'storm', 'the last forecast still counts');
+  await o.readWeather(); assert.equal(asked.length, 3, 'a busy service gets a rest'); now += 61_000; await assert.rejects(o.readWeather()); assert.equal(asked.length, 4);
   now += 6.1 * 3600_000; assert.equal(o.danger(delhi, { date: '2026-12-28', slot: 'evening' }), null, 'but not for ever');
 });
 test('alerts are read once each, and end by the clock', async () => {
@@ -105,11 +106,34 @@ test('another messaging service carries the same chat: signed, once each, and ne
   await w.svc.channels.deliver(url, 'channel-test-secret'); up = true; await w.svc.channels.deliver(url, 'channel-test-secret'); await w.svc.channels.deliver(url, 'channel-test-secret');
   assert.equal(got.length, 1); assert.ok(got[0].sig); assert.equal(got[0].body.awb, awb); assert.equal(got[0].body.messages.at(-1)!.text, 'This is the desk.'); theirs.closeAllConnections(); theirs.close(); await w.close();
 });
-test('the demo still opens while the sandbox cannot create deliveries, each time with another waiting one', async () => {
-  const w = await world(); for (let i = 0; i < 2; i++) w.tms.add('ADDRESS_ISSUE', 'en'); w.tms.add('COD_NOT_READY', 'en'); await w.svc.poll(true); w.tms.chaos.noNew = true;
-  const demo = async () => { const r = await fetch(w.base + '/api/demo', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ reason: 'ADDRESS_ISSUE', language: 'ta' }) }); return { status: r.status, body: await r.json() }; };
-  const [a, b] = await Promise.all([demo(), demo()]); assert.equal(a.status, 200); assert.equal(b.status, 200); assert.notEqual(a.body.url, b.body.url); assert.equal((await demo()).status, 503, 'none left with this reason');
-  const c = w.svc.store.all('conversation'); assert.equal(c.length, 2); assert.equal(new Set(c.map((x) => x.shipmentKey)).size, 2); assert.ok(c.every((x) => x.reason === 'ADDRESS_ISSUE' && x.lang === 'ta' && x.source === 'demo')); await w.close();
+test('while the client’s system saves nothing, a demo runs to the end on a practice delivery that is labelled and never sent to them', async () => {
+  const w = await world(); w.tms.add('ADDRESS_ISSUE', 'en'); await w.svc.poll(true); w.tms.chaos.noNew = w.tms.chaos.noWrites = true;
+  const post = async (path: string, body: unknown) => { const r = await fetch(w.base + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }); return { status: r.status, body: await r.json() }; };
+  for (const lang of ['en', 'hinglish', 'hi', 'ta'] as const) {
+    const { url } = (await post('/api/demo', { reason: 'CUSTOMER_NOT_REACHABLE', language: lang })).body, path = '/api/chat/' + url.split('/c/')[1], get = async () => (await fetch(w.base + path)).json();
+    assert.equal((await get()).practice, true); await post(path, { text: evening[lang] }); await post(path, { text: { en: 'yes', hinglish: 'haan', hi: 'हाँ', ta: 'ஆம்' }[lang] }); const d = await get(); assert.equal(d.status, 'resolved'); assert.ok(d.doorWord); assert.ok(d.booking);
+  }
+  assert.equal(w.tms.writes.length, 0); assert.equal(w.svc.store.all('outbox').filter((o) => o.state !== 'done').length, 0);
+  const cookie = await login(w.base), ops = async (p: string) => (await fetch(w.base + '/api/ops/' + p, { headers: { cookie } })).json(), rows = (await ops('conversations')).rows; assert.equal(rows.length, 4); assert.ok(rows.every((r: { practice: boolean }) => r.practice)); assert.equal((await ops('metrics')).contacted, 0, 'practice is not a result');
+  const tms = await ops(`conversations/${rows[0].id}/tms`); assert.equal(tms.status, 'REATTEMPT_SCHEDULED'); assert.ok(!Number.isNaN(Date.parse(tms.timeline[0].at)));
+  // The judges' door always talks to the real system, and the demo goes back to it by itself.
+  assert.equal((await post('/api/eval/conversations', { awb: rows[0].awb, tms_api_key: 'k' })).status, 404); w.tms.chaos = {};
+  const back = (await post('/api/demo', { reason: 'ADDRESS_ISSUE', language: 'en' })).body; assert.equal((await (await fetch(`${w.base}/api/chat/${back.url.split('/c/')[1]}`)).json()).practice, false); await w.close();
+});
+test('the practice system keeps the rules of the real one', async () => {
+  const w = await world(), p = w.svc.practice, { awb } = await p.sandboxNdr({ reason_code: 'COD_NOT_READY', language: 'en' }), day = [1, 2].map((n) => istDate(new Date(), n)).find((d) => new Date(d).getUTCDay() !== 0)!;
+  const bad = (action: string, body: unknown, code: string) => assert.rejects(p.write(awb, action, body, Math.random().toString()), (e: { code: string; transient: boolean }) => e.code === code && !e.transient);
+  await bad('reattempt', { date: istDate(new Date(), 9), slot: 'morning' }, 'BAD_DATE'); await bad('address', { line1: 'x', city: 'y', pincode: '999999' }, 'NOT_SERVICEABLE'); assert.match((await p.write(awb, 'payment-mode', {}, 'a')).payment_link!, /practice-payment$/);
+  await p.write(awb, 'reattempt', { date: day, slot: 'morning' }, 'b'); const n = (await p.shipment(awb)).timeline!.length; await p.write(awb, 'reattempt', { date: day, slot: 'evening' }, 'b'); assert.equal((await p.shipment(awb)).timeline!.length, n, 'one key, one booking'); assert.equal((await p.shipment(awb)).next_attempt!.slot, 'morning');
+  await p.write(awb, 'opt-out', {}, 'c'); await bad('rto', { reason: 'x' }, 'OPTED_OUT'); await w.close();
+});
+test('the card for whoever is at home shows the visit in their language, follows changes, and gives nothing else away', async () => {
+  const w = await world(), c = await w.svc.startDemo('CUSTOMER_NOT_REACHABLE', 'en', 'Asha Rao'), ask = () => fetch(`${w.base}/api/chat/${c.token}/home`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+  assert.equal((await ask()).status, 409); await w.svc.agent.receive(c.id, evening.en); await w.svc.agent.receive(c.id, 'yes'); const { url } = await (await ask()).json(); assert.equal((await (await ask()).json()).url, url, 'one card for one chat');
+  const id = url.split('/h/')[1], get = async (l = '') => (await fetch(`${w.base}/api/home/${id}${l}`)).json(), d = await get(), hi = await get('?lang=hi'), s = w.svc.agent.shipmentOf(c); assert.equal(d.planned, true); assert.equal(d.awb, s.awb); assert.match(hi.doorWord, /[ऀ-ॿ]/);
+  const all = JSON.stringify([d, hi]); for (const x of [c.token, c.id, 'Asha', s.address.line1, s.address.pincode]) assert.ok(!all.includes(x), x); assert.equal((await fetch(w.base + url)).status, 200); assert.equal((await fetch(w.base + '/api/home/nope')).status, 404); assert.equal((await fetch(`${w.base}/api/chat/${id}`)).status, 404, 'the card does not open the chat');
+  const detail = await (await fetch(`${w.base}/api/ops/conversations/${c.id}`, { headers: { cookie: await login(w.base) } })).text(); assert.ok(!detail.includes(id));
+  await w.svc.agent.receive(c.id, 'STOP'); assert.deepEqual(Object.keys(await get()).sort(), ['brand', 'lang', 'planned', 'practice']); await w.close();
 });
 test('a broken or endless alert page is dropped quickly, and everybody else is still answered', async () => {
   for (const x of ['<a ', '<item>', '<a identifier=1', '<item><title>', '<a identifier=123456>', '<![CDATA[']) { const t = performance.now(); readAlertList(x.repeat(3_000_000 / x.length)); readAlert('1', 'Pune', x.repeat(500_000 / x.length)); readAlert('1', 'Pune', '<expires>'.repeat(50_000)); assert.ok(performance.now() - t < 1500, `${x} took ${Math.round(performance.now() - t)} ms`); }

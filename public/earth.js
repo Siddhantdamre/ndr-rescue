@@ -6,7 +6,7 @@ import { metresApart, plusCode } from '/pluscode.js';
 
 const $ = (id) => document.getElementById(id), still = matchMedia('(prefers-reduced-motion: reduce)').matches, small = () => innerWidth < 820;
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
-const PICKS = [['Gurugram', 28.4595, 77.0266, 16], ['Mumbai', 18.9267, 72.8235, 16], ['Chennai', 13.0827, 80.2757, 16], ['New York', 40.7527, -73.9840, 15.6], ['Paris', 48.8566, 2.2960, 15.8], ['Tokyo', 35.6595, 139.7005, 16], ['Dubai', 25.1972, 55.2744, 15.6], ['Rio de Janeiro', -22.9640, -43.1790, 15], ['Cape Town', -33.9258, 18.4232, 15], ['Zermatt', 46.0207, 7.7491, 14.6]];
+const PICKS = [['Gurugram', 28.4595, 77.0266, 16], ['Mumbai', 18.9267, 72.8235, 16], ['Chennai', 13.0827, 80.2757, 16], ['Delhi', 28.6315, 77.2167, 16], ['Bengaluru', 12.9756, 77.6050, 16], ['Kolkata', 22.5535, 88.3520, 16], ['Hyderabad', 17.3616, 78.4747, 16], ['Jaipur', 26.9239, 75.8267, 16]];
 
 // Three lights. Each is a full set of colours, because a night map is not a day map with the lamp turned down.
 const LIGHTS = {

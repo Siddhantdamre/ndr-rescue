@@ -67,6 +67,6 @@ export function start({ THREE, world, STOPS, ORDER, go, still, stop }) {
   };
   // Only comfort settings come back on the next visit; the story always starts fresh.
   for (const id of Object.keys(flip)) if (!['big', 'light'].includes(id)) { try { localStorage.removeItem('ndr:street:' + id); } catch { /* private window */ } }
-  const list = LIST.map((x) => ({ ...x, key: x.key === 'Space' ? ' ' : x.key })), box = toolbox({ page: 'street', list, run, flip, title: 'Street tools', button: $('tools') });
+  const list = LIST.map((x) => ({ ...x, key: x.key === 'Space' ? ' ' : x.key })), box = toolbox({ page: 'street', list, run, flip, title: 'Street tools', top: ['tour', 'replay_fail', 'replay_good', 'eyes', 'big', 'light'], button: $('tools') });
   Object.assign(box, { rain: () => drops.visible, mod, sky });
 }

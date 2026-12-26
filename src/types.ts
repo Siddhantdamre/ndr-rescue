@@ -77,6 +77,8 @@ export interface Conversation {
   puzzle?: { phrase: string; means?: Meaning; used?: boolean };
   /** Where else this chat runs (channels.ts): how many of its messages went out there, and which incoming ones were read. */
   channel?: { name: string; sent: number; seen: string[] };
+  /** The secret part of the link for whoever is at home. Made when somebody asks for it. */
+  home?: string;
   handoffReason: string | null; takenBy: string | null;
   cost: { outbound: number; llmCalls: number; llmUsd: number };
 }

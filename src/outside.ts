@@ -102,17 +102,18 @@ export class Outside {
     return danger(out);
   }
 
-  /** Reads the weather of areas that are new or due. */
+  private rest = { until: 0, times: 0 };
+  /** Reads the weather of areas that are new or due. After a failure it waits a minute, then two, up to a quarter of an hour: asking a busy service every 30 seconds keeps it busy. */
   async readWeather() {
-    const now = this.now(); for (const [k, a] of this.areas) if (now - a.asked > FORGET) this.areas.delete(k);
+    const now = this.now(); if (now < this.rest.until) return; for (const [k, a] of this.areas) if (now - a.asked > FORGET) this.areas.delete(k);
     const due = [...this.areas].filter(([, a]) => now - a.at >= FRESH).slice(0, 40); if (!due.length) return;
     try {
       const q = new URLSearchParams({ latitude: due.map(([k]) => k.split(',')[0]).join(','), longitude: due.map(([k]) => k.split(',')[1]).join(','), hourly: 'precipitation,weather_code,wind_gusts_10m,temperature_2m,visibility', timezone: 'Asia/Kolkata', forecast_days: '5' });
       const answer = JSON.parse(await body(await this.get(`${WEATHER}?${q}`), 5_000_000)) as unknown, list = Array.isArray(answer) ? answer : [answer];
       if (list.length !== due.length) throw new Error('unexpected answer');
       const read = list.map(readWeather); due.forEach(([, a], i) => { a.hours = read[i]; a.at = now; });
-      this.weather.at = new Date(now).toISOString(); this.weather.error = null; this.onNews();
-    } catch (e) { this.weather.error = (e as Error).message; throw e; }
+      this.weather.at = new Date(now).toISOString(); this.weather.error = null; this.rest = { until: 0, times: 0 }; this.onNews();
+    } catch (e) { this.rest = { until: now + Math.min(15, 2 ** this.rest.times) * MINUTE, times: this.rest.times + 1 }; this.weather.error = (e as Error).message; throw e; }
   }
   /** Reads the official alerts and keeps those that name one of these cities and are still in force. */
   async readAlerts(cities: string[]) {

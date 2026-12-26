@@ -92,4 +92,6 @@ export const pinLink = (p: Pin) => `https://www.google.com/maps/search/?api=1&qu
 /** What the courier reads, in English, for the TMS note and the desk. */
 export const courierNotes = (c: Conversation) => (c.notes ?? []).map((id) => NOTES.find((n) => n.id === id)?.courier).filter(Boolean) as string[];
 /** The same wishes as lines of the read-back, in the customer's language. */
+/** What people need most, shown before the full lists. */
+export const TOP_NOTES = ['call_no_answer', 'gate_main', 'ask_guard', 'no_bell', 'baby', 'elderly', 'cash_family', 'owner_name'], TOP_QUESTIONS = ['booked', 'why_failed', 'change_later', 'someone_else', 'upi_door', 'redelivery_fee', 'door_word_what', 'otp_rule'];
 export const noteLines = (c: Conversation) => [...(c.pin ? [say('pin_line', c.lang, { code: c.pin.code })] : []), ...(c.notes ?? []).map((id) => `📝 ${NOTES.find((n) => n.id === id)?.label[c.lang] ?? id}`)].join('\n');
