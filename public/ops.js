@@ -63,7 +63,7 @@ function overview() {
 }
 
 const LIVE = el('section', 'live'), DANGER = { storm: '⛈️ Thunderstorm', rain: '🌧️ Heavy rain', fog: '🌫️ Thick fog', wind: '💨 Strong wind', heat: '🌡️ Extreme heat' }, WHO = { tms: 'TMS', agent: 'Agent', customer: 'Customer', ops: 'Desk', system: 'System' };
-const EVENT = { READ_BACK: 'Asked for a yes', REATTEMPT_SCHEDULED: 'New delivery booked', CONVERSATION_STARTED: 'First message sent', HANDED_TO_OPS: 'Passed to the desk', RTO_CONFIRMED: 'Return confirmed', CUSTOMER_REPLIED: 'Wrote' };
+const EVENT = { READ_BACK: 'Asked for a yes', REATTEMPT_SCHEDULED: 'New delivery booked', CONVERSATION_STARTED: 'First message sent', HANDED_TO_OPS: 'Passed to the desk', RTO_CONFIRMED: 'Return confirmed', VISIT_CHECK_SENT: 'Asked if ready for the visit', VISIT_CHECK_ANSWERED: 'Answered the check before the visit', CUSTOMER_REPLIED: 'Wrote' };
 let liveKey = '';
 /** What is happening this minute, and what outside may get in the way. Drawn apart from the rest, so that news does not move the page under somebody's finger. */
 function drawLive(v) {
@@ -138,7 +138,7 @@ async function list() {
   const on = FILTERS.filter((k) => !$(k).hidden && $(k).value && $(k).value !== 'pilot').length; $('more').textContent = on ? `Filters (${on})` : 'Filters';
   const top = $('rows').scrollTop; rowsNow = hooks.order ? hooks.order(d.rows) : d.rows;
   $('rows').replaceChildren(...rowsNow.map((r) => {
-    const tags = tab === 'chats' ? [view === 'urgent' ? el('span', 'tag ' + (r.status === 'human' ? 'info' : 'warn'), r.status === 'human' ? 'With desk' : r.handoffReason ?? 'Needs a person') : el('span', 'tag ' + (TONE[r.status] ?? ''), NAMES.status[r.status]), r.wrote ? el('span', 'tag warn', 'New message') : null, r.complaint ? el('span', 'tag bad', 'Complaint') : null, r.outcome ? el('span', 'tag ' + (RESCUED.includes(r.outcome) ? 'good' : ''), NAMES.outcome[r.outcome]) : null, r.disputed ? el('span', 'tag warn', 'Disputes the courier') : null, r.practice ? practiceTag() : r.source !== 'live' ? el('span', 'tag', NAMES.source[r.source]) : null] : [el('span', 'tag', NAMES.reason[r.reason])];
+    const tags = tab === 'chats' ? [view === 'urgent' ? el('span', 'tag ' + (r.status === 'human' ? 'info' : 'warn'), r.status === 'human' ? 'With desk' : r.handoffReason ?? 'Needs a person') : el('span', 'tag ' + (TONE[r.status] ?? ''), NAMES.status[r.status]), r.wrote ? el('span', 'tag warn', 'New message') : null, r.complaint ? el('span', 'tag bad', 'Complaint') : null, r.outcome ? el('span', 'tag ' + (RESCUED.includes(r.outcome) ? 'good' : ''), NAMES.outcome[r.outcome]) : null, r.disputed ? el('span', 'tag warn', 'Disputes the courier') : null, checkTag(r.check), r.practice ? practiceTag() : r.source !== 'live' ? el('span', 'tag', NAMES.source[r.source]) : null] : [el('span', 'tag', NAMES.reason[r.reason])];
     const b = el('button', 'row', el('div', 'top', el('b', '', r.name), el('time', '', ago(r.at ?? r.attemptedAt))), el('small', '', `${r.awb} · ${r.brand}${r.lang ? ' · ' + NAMES.lang[r.lang] : ''}`), el('small', 'last', view === 'urgent' && r.last ? '“' + r.last + '”' : r.last ?? r.remark), ...tags);
     b.type = 'button'; if (r.id && r.id === current) b.setAttribute('aria-current', 'true');
     b.onclick = () => openRow(r); hooks.row?.(b, r);
@@ -148,6 +148,8 @@ async function list() {
   $('rows').scrollTop = top; hooks.listed?.(d);
 }
 /** A made-up delivery in our own practice system, because the client's was not saving anything. It is left out of the results above. */
+/** What they said when asked before the booked visit. No answer is worth a call, so it is shown too. */
+const checkTag = (k) => k && el('span', 'tag ' + (k.answer === 'ready' ? 'good' : 'warn'), { ready: 'Ready for the visit', change: 'Visit time no longer works', no_cash: 'Cash not ready' }[k.answer] ?? 'Asked if ready, no answer yet');
 const practiceTag = () => { const t = el('span', 'tag warn', 'Practice'); t.title = 'A made-up delivery in the built-in practice system. It is not in the client’s TMS and does not count in the results.'; return t; };
 /** Opens a row. One that nobody has contacted yet is started first. */
 async function openRow(r) { try { fail(); if (r.key) { r.id = (await api('ops/queue/start', { key: r.key })).id; setTab('chats'); } current = r.id; report = false; detailKey = ''; document.body.classList.add('reading'); await Promise.all([detail(), list()]); } catch (e) { fail(e); } }
@@ -163,7 +165,7 @@ async function detail() {
     c.status === 'human' ? btn('Close chat', async () => { if (confirm('Close this chat? Nothing changes in the TMS. It opens again if the customer writes.')) await act('close')(); }) : null,
     c.status === 'human' ? btn('Return to agent', act('release')) : c.status !== 'opted_out' ? btn('Take over', act('take'), 'primary') : null);
   const back = btn('Back', home, 'back');
-  const head = el('div', 'head', back, el('h2', '', s.name), el('span', 'tag ' + (TONE[c.status] ?? ''), NAMES.status[c.status]), c.outcome ? el('span', 'tag ' + (RESCUED.includes(c.outcome) ? 'good' : ''), NAMES.outcome[c.outcome]) : null, c.practice ? practiceTag() : null, acts);
+  const head = el('div', 'head', back, el('h2', '', s.name), el('span', 'tag ' + (TONE[c.status] ?? ''), NAMES.status[c.status]), c.outcome ? el('span', 'tag ' + (RESCUED.includes(c.outcome) ? 'good' : ''), NAMES.outcome[c.outcome]) : null, checkTag(c.check), c.practice ? practiceTag() : null, acts);
   const why = ((c.atDoor || ['needs_human', 'human'].includes(c.status)) && c.handoffReason) || c.hub ? el('div', 'why-now', el('b', '', [c.handoffReason, c.hub].filter(Boolean).join('. ')), [c.wanted && `Asked for ${new Date(c.wanted).toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' })}.`, c.noCalls && 'Does not want phone calls.', c.request && `Request: ${REQUESTS[c.request]}.`].filter(Boolean).join(' ')) : null;
   const thread = el('div', 'thread', ...c.messages.map((m) => el('div', 'msg ' + m.from, m.text, el('small', '', `${{ customer: s.name, agent: 'Agent', human: 'Desk' }[m.from]}${m.via ? ' (voice)' : ''} · ${clock(m.at)}`))));
   const dl = el('dl'); const row = (k, v) => { if (!v) return; const d = el('dd', '', v instanceof Node ? '' : v); if (v instanceof Node) d.append(v); dl.append(el('dt', '', k), d); };

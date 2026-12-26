@@ -52,7 +52,7 @@ The console's **rescued %** is an early signal: the customer confirmed and the T
 
 ## Scope
 
-**In:** all five failure reasons; English, Hindi, Hinglish and Tamil; new slot, corrected address, online payment, return and opt-out; one reminder; one question about the visit after the rescue; desk takeover; timeline; metrics; settings per brand.
+**In:** all five failure reasons; English, Hindi, Hinglish and Tamil; new slot, corrected address, online payment, return and opt-out; one reminder; one question about the visit after the rescue; one check before the new visit; desk takeover; timeline; metrics; settings per brand.
 
 **Out, and why:**
 

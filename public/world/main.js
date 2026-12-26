@@ -13,8 +13,8 @@ const { hub, desk, home } = PLACES, HOURS = { morning: 9, afternoon: 14, evening
 
 // Every stop: where the camera stands, what it looks at, the hour, and what is happening there.
 const STOPS = {
-  area: { cam: [265, 205, 285], look: [25, 0, -40], phone: { cam: [330, 330, 400], look: [40, 0, -60] }, hour: 15.6, act: 'round', reach: 230, haze: [700, 2100], free: true, title: 'Failed deliveries, saved in one chat', text: 'When a cash-on-delivery parcel fails, this agent messages the customer in their language, fixes the problem and books the next visit. The street is Sector 17C Road, Gurugram, from OpenStreetMap; floors are estimated and the delivery is staged.' },
-  town: { cam: [84, 21, 9.5], look: [6, 1, -3.5], hour: 16.2, act: 'round', reach: 70, free: true, title: 'One street, one failed delivery', text: 'Every parcel here is cash on delivery. When nobody answers the door, it usually goes back to the seller. Follow one that doesn’t.' },
+  area: { cam: [265, 205, 285], look: [25, 0, -40], phone: { cam: [330, 330, 400], look: [40, 0, -60] }, hour: 15.6, act: 'round', reach: 230, haze: [700, 2100], free: true, title: 'Failed deliveries, saved in one chat', text: 'About 18% of cash-on-delivery parcels fail on the first try. We message the customer, agree a new time, and check again before the courier comes.' },
+  town: { cam: [84, 21, 9.5], look: [6, 1, -3.5], hour: 16.2, act: 'round', reach: 70, free: true, title: 'One street, one failed delivery', text: 'Every parcel here is cash on delivery. When nobody answers the door, it may go back to the seller. Follow one that doesn’t.' },
   hub: { cam: [hub + 11.5, 3.2, -9.1], look: [hub - 3.5, 1.2, -13.6], hour: 10, act: 'round', reach: 34, title: 'The hub', text: 'Parcels are sorted and loaded here. A failed one comes back to these racks and waits, and each extra day makes a return more likely.' },
   ride: { ride: true, cam: [0, 0, 0], look: [0, 0, 0], hour: 15.5, act: 'round', reach: 34, title: 'Ride along', text: 'The van heads for the customer’s door. The courier has a few minutes at each door before the next drop.' },
   // Not on the route bar: the second attempt, once it is booked.

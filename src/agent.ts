@@ -3,6 +3,7 @@ import { choices } from './choices.ts';
 import { arrival, newNumber, type Arrival } from './arrival.ts';
 import { courierNote } from './couriernote.ts';
 import { cash, changeFor, mayNeedChange, tender, withoutMoney } from './change.ts';
+import { canCheck, checkDue, checked, noCashYet, nobodyHome } from './check.ts';
 import { brandConfig } from './config.ts';
 import { bookableSlots, checkDate, earliest, istDate, offsetOf, showBooking, weekday } from './dates.ts';
 import { answerTo, courierNotes, MAX_NOTES, noteLines, pinFits, pinLink, takeNotes, takePin, whichQuestion } from './doorstep.ts';
@@ -54,7 +55,10 @@ export class Agent {
   }
 
   shipmentOf(c: Conversation): Shipment { return this.d.store.get('shipment', c.shipmentKey)!; }
-  private save(c: Conversation) { this.d.store.save('conversation', c.id, c); }
+  private save(c: Conversation) {
+    if (c.status === 'resolved' && c.check?.answer && c.check.answer !== 'ready') delete c.check; // "cash not ready" is old news once they pay online or the visit stands again
+    this.d.store.save('conversation', c.id, c);
+  }
 
   start(s: Shipment, source: Conversation['source']): Conversation {
     const brand = brandConfig(s.brand);
@@ -176,6 +180,7 @@ export class Agent {
     if (newNumber(text) && !c.pending && !r.date) return this.handoff(c, s, 'Gave another phone number. The TMS cannot take it, so tell the hub');
     const seen = s.applied.booking && !c.pending && !r.date ? arrival(text) : null, atGate = seen && this.arrived(c, s, seen, now);
     if (atGate) return atGate;
+    const ready = this.readiness(c, s, text, r, now); if (ready) return ready;
     if (c.visit?.asked && c.visit.answer === null && !c.pending && ['resolved', 'closed'].includes(c.status)) {
       const answer = visitAnswer(text, c.messages.at(-2)?.from === 'agent' && (['en', 'hinglish', 'hi', 'ta'] as Lang[]).some((x) => c.messages.at(-2)!.text.includes(say('ask_visit', x))));
       if (answer) {
@@ -414,7 +419,7 @@ export class Agent {
     else if ((d.date || d.slot) && !hasAddress && !d.prepaid) return [askWhen(now, l, d.date, d.slot)];
     if (!pending.address && !pending.prepaid && !pending.booking) return null;
     if (pending.booking && !pending.address && !pending.prepaid && s.applied.booking) {
-      if (pending.booking.date === s.applied.booking.date && pending.booking.slot === s.applied.booking.slot) { c.draft = {}; return [say('already_done', l, { what: this.summary(s, l) })]; }
+      if (pending.booking.date === s.applied.booking.date && pending.booking.slot === s.applied.booking.slot) { c.draft = {}; if (c.status === 'active') c.status = 'resolved'; return [say('already_done', l, { what: this.summary(s, l) })]; }
       if (c.reschedules >= MAX_RESCHEDULES) return this.handoff(c, s, 'Rescheduled too often; the desk decides');
     }
     return this.propose(c, s, pending, []);
@@ -569,6 +574,24 @@ export class Agent {
 
   // ------------------------------------------------------------ silence, voice and the desk
   /** One reminder per conversation, ever. */
+  /** Asks once before a booked visit whether it will work. `due` is false only when the demo skips ahead to it. */
+  checkVisit(c: Conversation, due = true): Promise<boolean> {
+    return this.exclusive(c.id, async () => {
+      const s = this.shipmentOf(c), now = this.now(); if (due ? !checkDue(c, s, now) : !canCheck(c, s)) return false;
+      const b = s.applied.booking!, l = c.lang; c.check = { ...b, at: now.toISOString(), answer: null };
+      this.post(c, 'agent', [say('visit_check', l, { ...vars(s), when: showBooking(b, l) }), cash(s, c) ? say('visit_cash', l, { amount: String(s.codAmount) }) : '', say('visit_home', l)].filter(Boolean).join('\n'));
+      addEvent(this.d.store, s, 'VISIT_CHECK_SENT', `${b.date} ${b.slot}`, 'agent'); this.save(c); await this.d.store.flush(); return true;
+    });
+  }
+  /** Their answer to that question. A new day, or anything else they say, is handled like at any other time. */
+  private readiness(c: Conversation, s: Shipment, text: string, r: Reading, now: Date): string[] | null {
+    const k = checked(c, s), l = c.lang, before = c.messages.at(-2)?.text ?? '', asked = before.includes(say('visit_home', l)) || (['en', 'hinglish', 'hi', 'ta'] as Lang[]).some((x) => before.includes(say('visit_home', x)));
+    if (!k || k.answer || !asked || c.status !== 'resolved' || c.pending || r.date || r.slot || r.address || r.cancel || r.notOrdered || r.human || r.prepaid || r.question) return null;
+    const answer = (r.noCash || noCashYet(text)) && cash(s, c) ? 'no_cash' : r.negate || nobodyHome(text) ? 'change' : r.agrees ? 'ready' : null; if (!answer) return null;
+    k.answer = answer; addEvent(this.d.store, s, 'VISIT_CHECK_ANSWERED', { ready: 'Someone is home and ready', change: 'The time no longer works', no_cash: 'The cash is not ready' }[answer], 'customer');
+    if (answer === 'ready') return [say('visit_ready', l, { when: showBooking(s.applied.booking!, l) }), this.doorLine(c, s)].filter(Boolean);
+    c.status = 'active'; return [answer === 'no_cash' ? say('ask_pay_or_when', l) : askWhen(now, l)];
+  }
   remind(c: Conversation) {
     return this.exclusive(c.id, async () => {
       if (c.reminderSent || !['waiting', 'active', 'confirming', 'awaiting_slot'].includes(c.status)) return;

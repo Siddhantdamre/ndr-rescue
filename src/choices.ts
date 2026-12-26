@@ -1,4 +1,4 @@
-import { mayNeedChange } from './change.ts';
+import { cash, mayNeedChange } from './change.ts';
 import { bookableDates, bookableSlots, SLOT_NAMES } from './dates.ts';
 import { NOTES } from './doorstep.ts';
 import { dayName, say } from './replies.ts';
@@ -34,6 +34,8 @@ function open(c: Conversation, s: Shipment, now: Date, needsAddress: boolean): C
   if (['opted_out', 'human', 'needs_human', 'syncing'].includes(c.status) || c.messages.at(-1)?.from === 'customer') return [];
   if (c.pending) return c.pending.rto ? [w('yes'), w('keep')] : [w('yes'), ...(c.pending.booking && mayNeedChange(s, c) ? [w('note')] : []), w('change')];
   if (c.visit?.asked && c.visit.answer === null && ['resolved', 'closed'].includes(c.status) && c.messages.at(-1)?.text.includes(say('ask_visit', l))) return [w('came', '1'), w('none', '2'), w('unsure', '3')];
+  if (c.check?.answer === null && c.status === 'resolved' && c.messages.at(-1)?.text.includes(say('visit_home', l))) return [w('yes'), w('change'), ...(cash(s, c) ? [w('online')] : [])];
+  if (c.check?.answer === 'no_cash' && c.status === 'active' && !c.draft.date && cash(s, c)) return [w('online'), ...bookableDates(now).map((x) => ({ label: dayName(x, now, l), text: dayName(x, now, l) }))];
   if (['resolved', 'closed'].includes(c.status)) return [];
   const d = c.draft;
   if (needsAddress) {

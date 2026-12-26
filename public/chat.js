@@ -45,11 +45,11 @@ function settle() {
   if (['resolved', 'closed'].includes(state.status)) return; // the ticket shows the booking; the open question is at the end
   if (last?.matches('.m:not(.me):not(.typing)') && last.offsetHeight > log.clientHeight) log.scrollTop = last.offsetTop - log.offsetTop - 8;
 }
-/** What this chat is for, in three steps, and how far it has come. */
-const STEPS = { en: ['Delivery missed', 'Fix it here', 'New visit booked'], hinglish: ['Delivery chhooti', 'Yahan theek karein', 'Nayi visit tay'], hi: ['डिलीवरी छूटी', 'यहाँ ठीक कीजिए', 'नई विज़िट तय'], ta: ['டெலிவரி தவறியது', 'இங்கே சரிசெய்க', 'புதிய வருகை உறுதி'] };
+/** What this chat is for, in four steps, and how far it has come. */
+const STEPS = { en: ['Missed', 'Fix it here', 'Booked', 'Ready'], hinglish: ['Chhooti', 'Theek karein', 'Booked', 'Taiyaar'], hi: ['छूटी', 'ठीक कीजिए', 'तय हुई', 'तैयार'], ta: ['தவறியது', 'சரிசெய்க', 'உறுதி', 'தயார்'] };
 const PRACTICE = { en: 'Practice delivery. Try anything: no real parcel, no real money.', hinglish: 'Practice delivery. Kuch bhi try kijiye: na asli parcel, na asli paise.', hi: 'अभ्यास डिलीवरी। कुछ भी आज़माइए: न असली पार्सल, न असली पैसे।', ta: 'பயிற்சி டெலிவரி. எதையும் முயற்சிக்கலாம்: உண்மையான பார்சலும் பணமும் இல்லை.' };
 function drawSteps() {
-  const box = $('steps'), at = state.booking ? 2 : 1, off = state.optedOut || (state.status === 'closed' && !state.booking), key = [state.lang, at, off].join(); if (box.dataset.key !== key) { box.dataset.key = key; box.hidden = off; box.replaceChildren(...STEPS[state.lang].map((x, i) => { const s = el('li', i < at || at === 2 ? 'done' : 'now', x); if (i === at) s.setAttribute('aria-current', 'step'); return s; })); }
+  const box = $('steps'), at = !state.booking ? 1 : state.check?.answer === 'ready' ? 4 : 3, off = state.optedOut || (state.status === 'closed' && !state.booking), key = [state.lang, at, off].join(); if (box.dataset.key !== key) { box.dataset.key = key; box.hidden = off; box.replaceChildren(...STEPS[state.lang].map((x, i) => { const s = el('li', i < at ? 'done' : i === at ? 'now' : '', x); if (i === at) s.setAttribute('aria-current', 'step'); return s; })); }
   $('practice').hidden = !state.practice; $('practice').textContent = PRACTICE[state.lang];
 }
 /** One-tap replies for the open question. The server decides which ones make sense and reads a tap like typed text. */
@@ -59,7 +59,7 @@ function drawQuick() {
   settle();
 }
 function drawOrder() {
-  const o = state.order, box = $('order'), key = JSON.stringify([o, state.booking, state.doorWord, state.change, state.notes, state.lang, state.weather]); if (box.dataset.key === key) return; box.dataset.key = key; box.hidden = false;
+  const o = state.order, box = $('order'), key = JSON.stringify([o, state.booking, state.skip, state.checkAt, state.doorWord, state.change, state.notes, state.lang, state.weather]); if (box.dataset.key === key) return; box.dataset.key = key; box.hidden = false;
   const w = CARD[state.lang], what = el('div', 'what'), left = el('div'), sum = el('div', 'sum'), line = (cls, k, v) => { const d = el('div', cls); d.append(el('small', '', k), el('b', '', v)); return d; };
   left.append(el('b', '', o.item), el('small', '', o.awb)); sum.append(el('b', '', '₹' + o.amount), el('small', '', w[o.cod ? 'cod' : 'paid'])); what.append(left, sum); box.replaceChildren(what);
   const sky = state.weather ? el('div', 'sky', state.weather) : null; if (sky) sky.setAttribute('role', 'status'); // also before they confirm, while choosing again is still easy
@@ -69,7 +69,10 @@ function drawOrder() {
   cal.append(el('small', '', part({ weekday: 'short' })), el('b', '', String(d.getUTCDate())), el('small', '', part({ month: 'short' }))); lines.append(line('', w.coming, w[state.booking.slot] ?? state.booking.slot));
   if (state.doorWord) lines.append(line('word', w.door, state.doorWord));
   if (state.change) lines.append(line('', w.pay, `₹${state.change.pay} → ₹${state.change.back}`));
-  t.append(cal, lines); box.append(t); const card = el('button', 'athome', HOME_CARD[state.lang]); card.type = 'button'; card.onclick = () => extras?.go('home_card'); box.append(card); if (sky) box.append(sky); if (state.notes) box.append(el('div', 'wishes', state.notes.split('\n').map((x) => x.replace('📝 ', '')).join(' · ')));
+  t.append(cal, lines); box.append(t); const card = el('button', 'athome', HOME_CARD[state.lang]); card.type = 'button'; card.onclick = () => extras?.go('home_card'); const next = el('div', 'next'); next.append(card); box.append(next);
+  // The question before the visit comes by the clock. In a demo nobody can wait for it, so there it can be asked now.
+  if (state.checkAt) next.append(el('small', '', CHECK[state.lang][0].replace('{when}', new Date(state.checkAt).toLocaleString(LOCALE[state.lang], { weekday: 'long', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' }))));
+  if (state.skip) { const skip = el('button', 'skip', CHECK[state.lang][1]); skip.type = 'button'; skip.onclick = async () => { skip.disabled = true; try { await req('/check', {}); } catch (e) { $('err').textContent = e instanceof TypeError ? 'No connection. Please try again.' : e.message; } skip.disabled = false; await refresh(); }; next.append(skip); } if (sky) box.append(sky); if (state.notes) box.append(el('div', 'wishes', state.notes.split('\n').map((x) => x.replace('📝 ', '')).join(' · ')));
 }
 const CARD = {
   en: { cod: 'cash on delivery', paid: 'online', pay: 'You give, you get back', door: 'The courier says first', coming: 'Coming', morning: 'morning', afternoon: 'afternoon', evening: 'evening' },
@@ -77,6 +80,7 @@ const CARD = {
   hi: { cod: 'कैश ऑन डिलीवरी', paid: 'ऑनलाइन', pay: 'आप देंगे, वापस मिलेगा', door: 'कूरियर पहले बोलेगा', coming: 'डिलीवरी', morning: 'सुबह', afternoon: 'दोपहर', evening: 'शाम' },
   ta: { cod: 'கேஷ் ஆன் டெலிவரி', paid: 'ஆன்லைன்', pay: 'நீங்கள் தருவது, மீதி', door: 'கூரியர் முதலில் சொல்வார்', coming: 'டெலிவரி', morning: 'காலை', afternoon: 'மதியம்', evening: 'மாலை' },
 };
+const CHECK = { en: ['🔔 We will ask if you are ready: {when}', '⏩ Demo: ask me now'], hinglish: ['🔔 Hum poochhenge ki aap ready hain ya nahi: {when}', '⏩ Demo: abhi poochhiye'], hi: ['🔔 हम पूछेंगे कि आप तैयार हैं या नहीं: {when}', '⏩ डेमो: अभी पूछिए'], ta: ['🔔 நீங்கள் தயாரா என்று கேட்போம்: {when}', '⏩ டெமோ: இப்போதே கேளுங்கள்'] };
 const HOME_CARD = { en: '🏠 Someone else at home? Send them a card', hinglish: '🏠 Ghar par koi aur hoga? Unhe card bhejiye', hi: '🏠 घर पर कोई और होगा? उन्हें कार्ड भेजिए', ta: '🏠 வீட்டில் வேறு யாராவது இருப்பார்களா? அட்டை அனுப்புங்கள்' };
 const OUT = { en: 'You opted out. No more messages will be sent.', hinglish: 'Aapne messages band kar diye hain. Ab koi message nahi aayega.', hi: 'आपने मैसेज बंद कर दिए हैं। अब कोई मैसेज नहीं आएगा।', ta: 'நீங்கள் செய்திகளை நிறுத்திவிட்டீர்கள். இனி செய்திகள் வராது.' };
 const ROLE = { en: ['Delivery assistant', 'Support team member', 'Voice call'], hinglish: ['Delivery assistant', 'Support team', 'Voice call'], hi: ['डिलीवरी सहायक', 'सपोर्ट टीम', 'वॉइस कॉल'], ta: ['டெலிவரி உதவியாளர்', 'உதவிக் குழு', 'குரல் அழைப்பு'] };

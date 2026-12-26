@@ -50,6 +50,8 @@ export interface Shipment {
 }
 
 export interface Conversation {
+  /** The question before a booked visit (check.ts): for which slot, when it was asked, and what they said. */
+  check?: { date: string; slot: Slot; at: string; answer: 'ready' | 'change' | 'no_cash' | null };
   id: string; token: string; source: 'live' | 'demo' | 'simulated' | 'eval'; shipmentKey: string;
   brand: string; reason: Reason; lang: Lang; status: Status; outcome: Outcome | null;
   draft: Draft; pending: Pending | null; confused: number; reschedules: number; pinRejects: number;

@@ -6,6 +6,7 @@ import { locate } from './geo.ts';
 import { anthropicClient, type LlmClient } from './llm.ts';
 import { Hub } from './live.ts';
 import { addEvent, Outbox, type WriteResult } from './outbox.ts';
+import { checkDue } from './check.ts';
 import { Outside } from './outside.ts';
 import { log, open, phoneHash, seal, sha } from './privacy.ts';
 import { PRACTICE, PracticeTms } from './practice.ts';
@@ -196,6 +197,7 @@ export class Service {
     every('poll', config.pollSeconds, async () => { try { await this.poll(false); } catch (e) { if (!(await this.renewSandbox(e))) throw e; } });
     every('outreach', 20, async () => this.outreach());
     every('silence', 10, () => this.silence());
+    every('checks', 60, () => this.checkVisits());
     every('outbox', 15, () => this.drainOutbox(true));
     every('readback', 15, () => this.readBack());
     if (config.outside) {
@@ -262,6 +264,12 @@ export class Service {
     return this.agent.start(s, source);
   }
 
+  /** Before each booked visit: is somebody at home, and is the cash ready? */
+  async checkVisits(now = this.agent.now()) {
+    if (inHours(config.quietHours, now)) return;
+    for (const c of this.store.all('conversation')) try { if (c.status === 'resolved' && checkDue(c, this.agent.shipmentOf(c), now)) await this.agent.checkVisit(c); }
+    catch (e) { if (e instanceof StoreError) throw e; log('check.skipped', { conversation: c.id, message: (e as Error).message }); }
+  }
   /** Reminder, then a voice call on the customer page, then the desk. */
   async silence(now = Date.now()) {
     if (inHours(config.quietHours, new Date(now))) return;

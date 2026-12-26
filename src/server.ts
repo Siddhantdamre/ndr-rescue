@@ -15,6 +15,7 @@ import { doorWord, showWord } from './doorword.ts';
 import { locate } from './geo.ts';
 import { inr, metrics, practised, RESCUED, viewOf } from './metrics.ts';
 import { cityFor } from './nlu.ts';
+import { canCheck, checked, checkPlanned } from './check.ts';
 import { warn } from './outside.ts';
 import { hmac, log } from './privacy.ts';
 import { keepAwake, Service } from './service.ts';
@@ -122,7 +123,8 @@ export function createApp(svc: Service, holdMs = 25_000) {
   app.get('/api/chat/:token/stream', throttle(60, 60, (req) => byToken(req).id), (req, res) => listen('chat:' + byToken(req).id, req, res));
   app.get('/api/chat/:token', (req, res) => {
     const c = byToken(req);
-    res.json({ practice: practised(c), weather: outside(c, svc.agent.shipmentOf(c)), brand: c.brand, lang: c.lang, voice: c.voice, optedOut: c.status === 'opted_out', withDesk: c.status === 'human', status: c.status, outcome: c.outcome, booking: svc.agent.shipmentOf(c).applied.booking ?? null, doorWord: wordFor(c, c.lang), change: changeFor(svc.agent.shipmentOf(c), c), notes: noteLines(c), near: near(svc.agent.shipmentOf(c)), disputed: c.account?.verdict === 'disputes' || c.visit?.answer === 'no', choices: svc.agent.choices(c), order: (({ awb, item, codAmount, paymentMode }) => ({ awb, item, amount: codAmount, cod: paymentMode === 'COD' }))(svc.agent.shipmentOf(c)), messages: c.messages });
+    const s = svc.agent.shipmentOf(c), k = checked(c, s);
+    res.json({ check: k && { at: k.at, answer: k.answer }, checkAt: checkPlanned(c, s, new Date()), skip: c.source === 'demo' && canCheck(c, s), practice: practised(c), weather: outside(c, svc.agent.shipmentOf(c)), brand: c.brand, lang: c.lang, voice: c.voice, optedOut: c.status === 'opted_out', withDesk: c.status === 'human', status: c.status, outcome: c.outcome, booking: svc.agent.shipmentOf(c).applied.booking ?? null, doorWord: wordFor(c, c.lang), change: changeFor(svc.agent.shipmentOf(c), c), notes: noteLines(c), near: near(svc.agent.shipmentOf(c)), disputed: c.account?.verdict === 'disputes' || c.visit?.answer === 'no', choices: svc.agent.choices(c), order: (({ awb, item, codAmount, paymentMode }) => ({ awb, item, amount: codAmount, cod: paymentMode === 'COD' }))(svc.agent.shipmentOf(c)), messages: c.messages });
   });
   // Counted per chat, because thousands of customers on one mobile network can share an address.
   const perChat = (req: Request) => byToken(req).id;
@@ -134,6 +136,11 @@ export function createApp(svc: Service, holdMs = 25_000) {
   app.post('/api/chat/:token/voice', throttle(40, 60, perChat), async (req, res) => {
     await svc.agent.voiceStatus(byToken(req), req.body?.status === 'answered' ? 'answered' : 'missed');
     res.json({ ok: true });
+  });
+
+  /** The demo cannot wait for the day of the visit, so it may ask that question now. Real deliveries are asked by the clock. */
+  app.post('/api/chat/:token/check', throttle(10, 60, perChat), async (req, res) => {
+    const c = byToken(req); if (c.source !== 'demo') throw new HttpError(404, 'Not found'); if (!(await svc.agent.checkVisit(c, false))) throw new HttpError(409, 'There is no booked visit to check'); res.json({ ok: true });
   });
 
   // ---- the card for whoever is at home: a mother, a neighbour, the guard. It shows the visit and nothing else: no chat, no address, no name.
@@ -192,13 +199,13 @@ export function createApp(svc: Service, holdMs = 25_000) {
     const words = (c: Conversation) => (q.view === 'urgent' ? c.messages.findLast((m) => m.from === 'customer') : c.messages.at(-1))?.text.replace(/\s+/g, ' ').slice(0, 110) ?? '';
     res.json({
       total: shown.length, views, brands: [...new Set(svc.store.all('conversation').map((c) => c.brand))].sort(),
-      rows: shown.slice(0, 200).map(({ c, s }) => ({ id: c.id, awb: s.awb, name: s.customer.name, brand: c.brand, reason: c.reason, lang: c.lang, status: c.status, outcome: c.outcome, disputed: c.account?.verdict === 'disputes', source: c.source, practice: practised(c), handoffReason: c.handoffReason ?? c.hub, complaint: !!c.complaint, atDoor: !!c.atDoor, wrote: c.status === 'human' && c.messages.at(-1)?.from === 'customer', ...place(s), at: q.view === 'urgent' ? c.lastCustomerAt ?? last(c) : last(c), last: words(c) })),
+      rows: shown.slice(0, 200).map(({ c, s }) => ({ id: c.id, awb: s.awb, name: s.customer.name, brand: c.brand, reason: c.reason, lang: c.lang, status: c.status, outcome: c.outcome, disputed: c.account?.verdict === 'disputes', source: c.source, practice: practised(c), check: checked(c, s), handoffReason: c.handoffReason ?? c.hub, complaint: !!c.complaint, atDoor: !!c.atDoor, wrote: c.status === 'human' && c.messages.at(-1)?.from === 'customer', ...place(s), at: q.view === 'urgent' ? c.lastCustomerAt ?? last(c) : last(c), last: words(c) })),
     });
   });
   ops.get('/conversations/:id', (req, res) => {
     const c = conv(req), s = svc.agent.shipmentOf(c);
     const { token, home: _home, ...rest } = c;
-    res.json({ ...rest, practice: practised(c), chatUrl: `/c/${token}`, costInr: inr(c), doorWord: wordFor(c, 'en'), sentNote: s.applied.booking ? svc.agent.sentNote(s) : '', change: changeFor(s, c), courierNotes: courierNotes(c), pinLink: c.pin ? pinLink(c.pin) : null, near: near(s), slots: bookableSlots(new Date()), pendingWrites: svc.store.all('outbox').filter((o) => o.shipmentKey === s.key && o.state === 'pending').length,
+    res.json({ ...rest, check: checked(c, s), practice: practised(c), chatUrl: `/c/${token}`, costInr: inr(c), doorWord: wordFor(c, 'en'), sentNote: s.applied.booking ? svc.agent.sentNote(s) : '', change: changeFor(s, c), courierNotes: courierNotes(c), pinLink: c.pin ? pinLink(c.pin) : null, near: near(s), slots: bookableSlots(new Date()), pendingWrites: svc.store.all('outbox').filter((o) => o.shipmentKey === s.key && o.state === 'pending').length,
       shipment: { awb: s.awb, name: s.customer.name, phone: '••••••' + s.customer.phoneLast4, item: s.item, amount: s.codAmount, paymentMode: s.paymentMode, address: s.address, remark: s.remark, attemptNo: s.attemptNo, attemptedAt: s.attemptedAt, applied: s.applied, timeline: s.timeline } });
   });
   /** What the TMS says right now, next to what we believe. The first thing to open when a reschedule is disputed. */

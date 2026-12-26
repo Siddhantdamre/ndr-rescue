@@ -84,6 +84,10 @@ export const TEXT = {
   reason_noted: { en: 'Thank you for telling me why.', hinglish: 'Wajah batane ke liye dhanyavaad.', hi: 'वजह बताने के लिए धन्यवाद।', ta: 'காரணம் சொன்னதற்கு நன்றி.' },
   not_understood: { en: 'Sorry, I did not understand that.', hinglish: 'Sorry, main samajh nahi paya.', hi: 'माफ़ कीजिए, मैं समझ नहीं पाया।', ta: 'மன்னிக்கவும், எனக்குப் புரியவில்லை.' },
   handoff: { en: 'I am passing this to our support team. A person will reply to you here.', hinglish: 'Main ye hamari support team ko de raha hoon. Hamare team member yahin reply karenge.', hi: 'मैं इसे हमारी सपोर्ट टीम को दे रहा हूँ। हमारी टीम का सदस्य यहीं जवाब देगा।', ta: 'இதை எங்கள் ஆதரவு குழுவிடம் ஒப்படைக்கிறேன். எங்கள் குழுவில் ஒருவர் இங்கே பதிலளிப்பார்.' },
+  visit_check: { en: '🚚 Your {item} comes on {when}.', hinglish: '🚚 Aapka {item} {when} ko aa raha hai.', hi: '🚚 आपका {item} {when} को आ रहा है।', ta: '🚚 உங்கள் {item} {when} அன்று வருகிறது.' },
+  visit_cash: { en: '💵 Please keep ₹{amount} ready.', hinglish: '💵 ₹{amount} cash ready rakhiye.', hi: '💵 ₹{amount} नकद तैयार रखिए।', ta: '💵 ₹{amount} பணத்தைத் தயாராக வைத்திருங்கள்.' },
+  visit_home: { en: 'Will someone be at home to take it?', hinglish: 'Kya lene ke liye ghar par koi hoga?', hi: 'क्या लेने के लिए घर पर कोई होगा?', ta: 'அதை வாங்க வீட்டில் யாராவது இருப்பார்களா?' },
+  visit_ready: { en: '👍 All set. See you on {when}.', hinglish: '👍 Sab ready. {when} ko milte hain.', hi: '👍 सब तैयार है। {when} को मिलते हैं।', ta: '👍 எல்லாம் தயார். {when} அன்று சந்திப்போம்.' },
   reminder: { en: 'A quick reminder about your {item} (order {awb}).', hinglish: 'Aapke {item} (order {awb}) ke baare mein ek reminder.', hi: 'आपके {item} (ऑर्डर {awb}) के बारे में एक रिमाइंडर।', ta: 'உங்கள் {item} (ஆர்டர் {awb}) பற்றிய ஒரு நினைவூட்டல்.' },
   welcome: { en: 'You are welcome!', hinglish: 'Dhanyavaad!', hi: 'धन्यवाद!', ta: 'நன்றி!' },
 

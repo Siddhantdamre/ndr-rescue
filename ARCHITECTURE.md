@@ -10,7 +10,7 @@ flowchart LR
     LLM[Model reader<br/>optional, masked input]
     Outbox[Outbox<br/>the only write path]
     Client[TMS client<br/>limit, retry, backoff]
-    Worker[Silence worker<br/>reminder → voice → desk]
+    Worker[Clock workers<br/>reminder → voice → desk;<br/>ready for the visit?]
     Store[(SQLite or Postgres)]
     Hub[Live line<br/>something changed]
     Outside[Weather and alerts<br/>inform only]
@@ -69,6 +69,15 @@ At the door, the stranger usually asks the customer for a code, and cash-on-deli
 - **The note itself:** `couriernote.ts` puts the word first, then change, wishes and the map pin, so a cut-off note loses the least. It never says that the customer disputed the last visit, because the same courier may read it. The desk sees that instead, next to the exact note that was sent.
 - **After the booking:** the note cannot be edited without booking twice, so a later change (paid online, new address) puts a "call the hub" line on the desk's list. `arrival.ts` reads what customers write while the courier is there: lost, asks for a personal UPI, marked delivered but not received. A delivery that fails again, with a higher attempt number in the feed, starts a new conversation.
 - **Limits:** it shows that the visitor can read the booking, not that they are honest. It depends on couriers reading the TMS note, so it needs a line in their training. A brand can turn it off with `doorWord` in `config/brands.json`.
+
+## Ready on the day
+
+A booked slot is not a delivered parcel: the second visit can fail for the same reasons as the first. So `check.ts` asks once per booked slot whether someone is at home and the cash is ready.
+
+- **When:** 6 pm the evening before a morning visit, three hours before the others. Never once the visit has begun, in quiet hours, after STOP or a return, while the desk has the chat, or if the customer has written since it was due. The test hooks never send it.
+- **What an answer does:** "yes" is only noted. "Change" and "no cash" open the usual conversation, so a new time or online payment still needs the read-back and a clear yes. The old visit stands until then.
+- **Cost:** one more outbound message per booked delivery.
+- **Not known yet:** whether it raises delivery on the second visit. That needs the pilot, against a control group that is not asked.
 
 ## What customers can tell and ask
 

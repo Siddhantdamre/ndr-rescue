@@ -34,6 +34,7 @@ Beyond the brief, live on the same link:
 | | Where to see it | Code |
 |---|---|---|
 | Pages update the moment something changes | Open a customer chat next to the desk, and write in either | `src/live.ts`, `public/live.js`; `tests/live.test.ts` |
+| **Ready on the day.** Before each booked visit the agent asks once: is someone at home, is the cash ready? One tap says yes, changes the time or pays online, while there is still time to act. The desk sees the answer | Book a slot in the chat, then **Demo: ask me now**. Real deliveries are asked by the clock: 6 pm the evening before a morning visit, three hours before the others | `src/check.ts`; `tests/check.test.ts` |
 | A card for whoever is at home: time, cash and door word in their own language, with "Did they say it?". It follows every change of plan and shows no chat, name or address | Book a slot in the chat, then **Someone else at home?** | `public/home.js`, `/api/home` in `src/server.ts` |
 | Is this delivery message a trick? Paste it and see the warning signs. The text never leaves the phone | [`/check`](https://ndr-rescue-oapc.onrender.com/check), or **+** in the chat | `public/suspect.js`; `tests/suspect.test.ts` |
 | Live weather for each booked slot, and official disaster alerts | Desk, start page: **Live sources**. A warning appears on the chat's booking card when bad weather is likely | `src/outside.ts` |

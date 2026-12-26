@@ -51,7 +51,7 @@ async function day(seed: number, steps: number) {
       else if (x < 0.68) { tms.chaos = of([{}, {}, { error500: 0.4 }, { loseResponse: 0.5 }, { down: true }, { noWrites: true }, { limit: 3 }]); if (tms.chaos.limit) tms.chaos = { error500: 0.2 }; trail.push('network ' + JSON.stringify(tms.chaos)); }
       else if (x < 0.73) { trail.push('restart'); await svc.store.flush(); svc = await boot(); }
       else if (x < 0.8) { for (const o of open()) o.createdAt = new Date(Date.now() - 60_000).toISOString(); await svc.drainOutbox(r() < 0.5); for (const o of svc.store.all('outbox')) if (o.recheck) o.recheck.at = new Date(0).toISOString(); await svc.readBack(); trail.push('retries'); }
-      else if (x < 0.86) { trail.push('silence'); await svc.silence(now.getTime()); }
+      else if (x < 0.86) { trail.push('silence'); await svc.silence(now.getTime()); await svc.checkVisits(); }
       else if (x < 0.88) await start();
       else { // the desk
         const act = of(['take', 'take', 'say', 'book', 'release', 'close', 'remind', 'call', 'rto', 'address', 'missed'] as const), slot = of(bookableSlots(now)); trail.push(`desk ${act} [${c.status}]`);
