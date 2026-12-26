@@ -261,6 +261,7 @@ export class Agent {
     if (c.pending) {
       const p = c.pending;
       const changes = !!(r.address || (r.date && r.date !== p.booking?.date) || (r.slot && r.slot !== p.booking?.slot) || (r.prepaid && !p.prepaid) || r.noOnline || (asks && p.booking && (x.request || !r.agrees || r.negate)) || (x.moved && !p.address));
+      if (p.address?.landmark && r.noLandmark && !changes) { p.address.landmark = undefined; return [...notes, readBack(p, s, l, c.request, this.money(c, s), noteLines(c))]; }
       if (p.rto) {
         if (r.date || r.slot || r.prepaid || r.keep) { c.pending = null; }
         else if (x.why && !r.agrees) { notes.push(say('reason_noted', l)); addEvent(this.d.store, s, 'RETURN_REASON', x.why === 'mistake' ? 'Ordered by mistake' : 'Bought elsewhere, too late or too costly', 'customer'); return [...notes, readBack(p, s, l)]; }
@@ -565,7 +566,7 @@ export class Agent {
     if ((d.date || d.slot) && !lacks) return askWhen(now, l, d.date, d.slot);
     if (this.wantsAddress(c, s)) {
       if (!d.line1) { d.houseAsked = true; return say('ask_line1', l) + ' ' + say('ask_pincode', l); }
-      return say(!d.pincode ? 'ask_pincode' : 'ask_landmark', l);
+      return say(!d.pincode ? 'ask_pincode' : d.landmark || d.landmarkAsked ? 'what_change' : 'ask_landmark', l);
     }
     if (r && (r.negate || r.discount || (r.affirm && s.reason === 'CUSTOMER_REFUSED')) && !r.wants && !r.noCash) return say('ask_redeliver_or_return', l);
     if (s.reason === 'COD_NOT_READY' && !s.applied.prepaid && d.prepaid !== false) return say('ask_pay_or_when', l);

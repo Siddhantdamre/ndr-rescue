@@ -39,3 +39,12 @@ test('while nothing can be saved: the desk is told, gets deliveries it can finis
 test('new deliveries work but bookings do not: that is an outage too', async () => {
   const w = await world(); w.tms.chaos.noWrites = true; await w.svc.probe(); assert.ok((await w.call('/api/ops/metrics')).body.outage); const n = w.tms.ships.size; await w.svc.probe(); await w.svc.probe(); assert.equal(w.tms.ships.size, n, 'one test delivery is enough'); await w.close();
 });
+test('"no landmark" while confirming an address removes the landmark; it does not reject the plan', async () => {
+  const w = await world();
+  for (const [lang, none, yes] of [['en', 'no landmark', 'yes'], ['hinglish', 'koi landmark nahi', 'haan'], ['hi', 'कोई लैंडमार्क नहीं', 'हाँ']] as const) {
+    const c = await w.svc.startDemo('ADDRESS_ISSUE', lang, 'A'), say = async (x: string) => { await w.svc.agent.receive(c.id, x); return c.messages.at(-1)!.text; };
+    await say('Flat 12, Hill Road, near City Mall, 400050'); if (c.status !== 'confirming') { c.draft.date = bookableSlots(new Date()).at(-1)!.date; c.draft.slot = bookableSlots(new Date()).at(-1)!.slot; await say('Flat 12, Hill Road, near City Mall, 400050'); }
+    assert.equal(c.status, 'confirming', c.messages.at(-1)!.text); const had = c.pending!.booking; const again = await say(none); assert.equal(c.status, 'confirming', `${lang}: ${again}`); assert.equal(c.pending!.address!.landmark, undefined); assert.deepEqual(c.pending!.booking, had); assert.doesNotMatch(again, /City Mall/); assert.match(await say(yes), /✅/, lang);
+  }
+  await w.close();
+});
