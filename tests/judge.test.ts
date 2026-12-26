@@ -13,6 +13,14 @@ test('the words around an address do not end up in it', () => {
     assert.equal(parseAddress(`${p} ${HOME}`).line1, 'Flat 501, Shanti Heights, Baner Road, Pune', p);
   assert.equal(parseAddress('नया पता है मकान नंबर 12, गांधी नगर, जयपुर 302015').line1, 'मकान नंबर 12, गांधी नगर, जयपुर');
 });
+test('what was wrong with the old address is not part of the new one', () => {
+  const HI = 'मकान 12, गांधी रोड', TA = '12, காந்தி சாலை';
+  for (const p of ['flat number galat likha tha, sahi hai', 'the flat number was wrong, it is', 'my address is wrong, please use', 'address galat hai bhai, sahi address:', 'ghar badal liya hai, naya address', 'We moved. New address:', 'Sorry, wrong address. Correct one is', 'house number is incorrect - it should be'])
+    assert.deepEqual(parseAddress(`${p} B-204 Sunrise Apartments, Andheri West, near DN Nagar metro, 400053`), { pincode: '400053', landmark: 'DN Nagar metro', line1: 'B-204 Sunrise Apartments, Andheri West' }, p);
+  for (const p of ['पता गलत है, सही पता है', 'मकान नंबर गलत था, सही है', 'घर बदल लिया है, नया पता है']) assert.equal(parseAddress(`${p} ${HI}, शिव मंदिर के पास, 400050`).line1, HI, p);
+  for (const p of ['முகவரி தவறு, சரியான முகவரி', 'வீட்டு எண் தவறு, சரியானது']) assert.equal(parseAddress(`${p} ${TA}, சிவன் கோவில் அருகில், 600001`).line1, TA, p);
+  for (const a of ['House 3, Wrongway Lane', 'Rose Villa, Correct Street 4', '12, Sahi Bagh, Shahibaug', 'Shop 4, New Address Building', 'Moved Heights, Flat 3, Hill Road']) assert.equal(parseAddress(a + ', near Shiv Mandir, 400050').line1, a);
+});
 test('places that start with "New" keep their name', () => {
   for (const a of ['New Friends Colony, Block C 12, Delhi', 'New Town, Action Area 1, Kolkata', 'New Market Road 14, Mumbai']) assert.equal(parseAddress(a + ' 400013').line1, a);
   assert.match(parseAddress('नया बाजार, मकान 4, अजमेर 305001').line1!, /^नया बाजार/);
