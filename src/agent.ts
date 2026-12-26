@@ -10,6 +10,7 @@ import { answerTo, courierNotes, MAX_NOTES, noteLines, pinFits, pinLink, takeNot
 import { aboutWord, doorWord, showWord, spokenWord } from './doorword.ts';
 import { assist, type LlmClient } from './llm.ts';
 import { cityFor, read, type Reading, mergeLine } from './nlu.ts';
+import { needsPerson } from './phone.ts';
 import { addEvent, type Outbox, type WriteResult } from './outbox.ts';
 import { askWhen, dateProblem, opening, readBack, say, showAddress, vars, type Key } from './replies.ts';
 import { HOURS, slotStart } from '../public/handy.js';
@@ -18,7 +19,7 @@ import type { Store } from './store.ts';
 import type { TmsClient } from './tms.ts';
 import { Learner } from './learn.ts';
 import { recordAccount, saysNobodyCame, statement, visitAnswer } from './witness.ts';
-import type { Address, Booking, Conversation, Lang, Message, Outcome, Pending, Shipment } from './types.ts';
+import type { Address, Booking, Conversation, Lang, Message, Outcome, Pending, Shipment, Via } from './types.ts';
 
 const id = (n = 9) => randomBytes(n).toString('base64url');
 /** A question the rules cannot place deserves "I cannot answer that", not "I did not understand". */
@@ -82,21 +83,23 @@ export class Agent {
     return c;
   }
 
-  private post(c: Conversation, from: Message['from'], text: string, via?: 'voice'): Message {
+  private post(c: Conversation, from: Message['from'], text: string, via?: Via): Message {
     const m: Message = { id: 'm_' + id(6), at: this.now().toISOString(), from, text, ...(via ? { via } : {}) };
     c.messages.push(m);
     if (from === 'customer') c.lastCustomerAt = m.at;
-    else { c.lastAgentAt = m.at; if (via !== 'voice') c.cost.outbound++; }
+    else { c.lastAgentAt = m.at; if (via !== 'voice' && via !== 'call') c.cost.outbound++; }
     return m;
   }
 
-  receive(conversationId: string, text: string, via?: 'voice'): Promise<Message[]> {
+  receive(conversationId: string, text: string, via?: Via): Promise<Message[]> {
     return this.exclusive(conversationId, async () => {
       const c = this.d.store.get('conversation', conversationId)!;
       const s = this.shipmentOf(c);
       this.post(c, 'customer', text.slice(0, 2000), via);
-      addEvent(this.d.store, s, 'CUSTOMER_REPLIED', via === 'voice' ? 'By voice' : 'By chat', 'customer');
-      const before = c.confused, told = () => JSON.stringify([c.draft, c.notes, c.pin, c.tender]), was = told(); let replies = c.status === 'opted_out' ? [] : await this.decide(c, s, text);
+      addEvent(this.d.store, s, 'CUSTOMER_REPLIED', via ? { voice: 'By voice', sms: 'By SMS', call: 'By phone keys' }[via] : 'By chat', 'customer');
+      const before = c.confused, told = () => JSON.stringify([c.draft, c.notes, c.pin, c.tender]), was = told(); const byPhone = via === 'sms' || via === 'call', narrow = () => byPhone && needsPerson(c.pending) && c.status !== 'human';
+      const doubt = () => { c.pending = null; return this.handoff(c, s, 'Asked by phone for a return or a new address. Call back to be sure it is the customer'); };
+      let replies = c.status === 'opted_out' ? [] : narrow() && !read(text, { now: this.now(), lang: c.lang, addressMode: false }).optOut ? doubt() : await this.decide(c, s, text); if (narrow()) replies = doubt();
       // An old visit that is over does not settle a chat in which something new is being arranged.
       if (c.status === 'resolved' && Object.keys(c.draft).length && s.applied.booking && checkDate(s.applied.booking.date, s.applied.booking.slot, this.now())) c.status = 'active';
       // The same question a third time in a row, with nothing new said, helps nobody. A person takes over instead.

@@ -217,3 +217,12 @@ These run against a mock TMS on one machine. They do not cover a real WhatsApp n
 | Voice call inside the web page | Works live with no telephony account | Needs Chrome and a microphone; a phone call needs a telephony provider |
 
 STOP applies per phone number for live conversations, and per shipment for test and demo ones, because the sandbox gives every created NDR the same phone number.
+
+## SMS, phone calls and sign-in safety
+
+- `src/phone.ts` turns an SMS or a pressed key into text for `Agent.receive`. The keys are the chat page's buttons, so a call can do nothing the chat could not.
+- Requests carry the provider's signature. A phone number alone is weak proof, because a caller can fake it. So a return or a new address goes to the desk, and a call never reads out a name, an address or the door word.
+- Each key press carries the length of the chat when the list was read out. If the chat has moved on, the key is ignored and the new list is read.
+- A desk session ends at sign-out on the server, not only in the browser, and all sessions end when the password changes.
+- The link of a settled chat stops opening after 60 days (`LINK_DAYS`).
+- Known limits: no real phone number has been connected, and only replies go out by SMS, not reminders or desk messages.

@@ -8,7 +8,7 @@ import { cash, changeFor } from './change.ts';
 import { findPlaces } from './places.ts';
 import { findRoute, readPoint } from './routes.ts';
 import { metresApart } from '../public/pluscode.js';
-import { config, TEST_PASSWORD } from './config.ts';
+import { config, DEV_SECRET, TEST_PASSWORD } from './config.ts';
 import { bookableSlots, istDate } from './dates.ts';
 import { courierNotes, LANGS, NOTE_GROUPS, NOTES, noteLines, pinLink, QUESTION_GROUPS, QUESTIONS, TOP_NOTES, TOP_QUESTIONS } from './doorstep.ts';
 import { doorWord, showWord } from './doorword.ts';
@@ -17,6 +17,7 @@ import { fromSource, inr, metrics, practised, RESCUED, viewOf } from './metrics.
 import { cityFor } from './nlu.ts';
 import { canCheck, checked, checkPlanned } from './check.ts';
 import { warn } from './outside.ts';
+import { type Form, Phone, signed } from './phone.ts';
 import { hmac, log } from './privacy.ts';
 import { keepAwake, Service } from './service.ts';
 import { StoreError } from './store.ts';
@@ -53,7 +54,7 @@ export function createApp(svc: Service, holdMs = 25_000) {
   const hosts = (path: string) => (path === '/earth-tiles.js' ? `${HOMES} ${TILES}` : /^\/(earth(?:\.html)?|vendor\/maplibre-gl-worker\.mjs)$/.test(path) ? WORLD : /^\/ops\/?$/.test(path) ? TILES : null);
   // Any shop may show the chat, and the map it opens, inside its own page. Whoever can show a chat already holds its secret link. The desk is never framed by others.
   const framed = (path: string) => (/^\/(c\/[^/]+|earth(\.html)?)$/.test(path) ? `'self' ${config.embedSites}` : "'self'");
-  const csp = (maps: string | null, path: string) => `default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:${maps ? ` blob: ${maps}; connect-src 'self' ${maps}; worker-src 'self' blob:` : ''}; frame-ancestors ${framed(path)}; base-uri 'none'`;
+  const csp = (maps: string | null, path: string) => `default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:${maps ? ` blob: ${maps}; connect-src 'self' ${maps}; worker-src 'self' blob:` : ''}; frame-ancestors ${framed(path)}; base-uri 'none'; object-src 'none'; form-action 'self'`;
   app.use((_req, res, next) => {
     res.set({ 'content-security-policy': csp(hosts(_req.path), _req.path), 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'permissions-policy': 'camera=(), geolocation=(self), microphone=(self)' });
     if (_req.secure) res.set('strict-transport-security', 'max-age=15552000');
@@ -96,11 +97,23 @@ export function createApp(svc: Service, holdMs = 25_000) {
     if (typeof awb === 'string' && /^[A-Z0-9]{6,40}$/.test(awb)) svc.nudge(awb).catch((e: Error) => log('webhook.failed', { message: e.message }));
   });
 
+  // ---- customers without WhatsApp or internet: SMS, and phone calls with keys (phone.ts). Every request must carry the provider's signature.
+  if (config.phoneAuthToken) {
+    const phone = new Phone(svc.agent, () => svc.store.all('conversation')), from = (req: Request) => String(req.body?.From ?? '');
+    const door = [express.urlencoded({ extended: false, limit: '16kb', parameterLimit: 100 }), (req: Request, _res: Response, next: NextFunction) => {
+      const form = req.body as Form | undefined; if (!form || Object.values(form).some((v) => typeof v !== 'string') || !signed(config.phoneAuthToken, config.publicUrl + req.originalUrl, form, req.get('x-twilio-signature') ?? '')) throw new HttpError(403, 'Not signed by the phone provider'); next();
+    }, throttle(30, 60, from)];
+    app.post('/api/phone/sms', ...door, async (req, res) => { res.type('text/xml').send(await phone.sms(req.body as Form)); });
+    app.post('/api/phone/call', ...door, async (req, res) => { res.type('text/xml').send(await phone.call(req.body as Form, typeof req.query.at === 'string' ? req.query.at : undefined)); });
+  }
+
   /** Keeps a line open to a page. When all lines are taken the page simply keeps asking. */
   const listen = (room: string, req: Request, res: Response) => { if (!svc.hub.join(room, req, res)) res.set('retry-after', '60').status(503).json({ error: 'Too many open pages' }); };
 
   // ---- customer: the unguessable token in the link is the credential
-  const byToken = (req: Request): Conversation => { const c = svc.store.all('conversation').find((x) => x.token === req.params.token); if (!c) throw new HttpError(404, 'This chat link is not valid'); return c; };
+  // Links stay behind in old messages, browsers and shared phones. Once a parcel is long settled, its link opens nothing.
+  const fresh = (c: Conversation) => { const last = Date.parse([c.createdAt, c.lastAgentAt, c.lastCustomerAt ?? ''].sort().at(-1)!); if (config.linkDays && ['resolved', 'closed', 'opted_out'].includes(c.status) && Date.now() - last > config.linkDays * 86_400_000) throw new HttpError(410, 'This chat has ended and its link no longer opens'); return c; };
+  const byToken = (req: Request): Conversation => { const c = svc.store.all('conversation').find((x) => x.token === req.params.token); if (!c) throw new HttpError(404, 'This chat link is not valid'); return fresh(c); };
   app.post('/api/demo', throttle(8, 60), async (req, res) => {
     const reason = str(req.body?.reason, 'reason', 40), language = str(req.body?.language, 'language', 12);
     if (!['CUSTOMER_NOT_REACHABLE', 'ADDRESS_ISSUE', 'FUTURE_DELIVERY_REQUESTED', 'CUSTOMER_REFUSED', 'COD_NOT_READY'].includes(reason) || !['en', 'hi', 'hinglish', 'ta'].includes(language)) throw new HttpError(400, 'Unknown reason or language');
@@ -148,7 +161,7 @@ export function createApp(svc: Service, holdMs = 25_000) {
     const c = byToken(req); if (!svc.agent.shipmentOf(c).applied.booking) throw new HttpError(409, 'No delivery time is booked yet');
     if (!c.home) { c.home = randomBytes(12).toString('base64url'); svc.store.save('conversation', c.id, c); await svc.store.flush(); } res.json({ url: `/h/${c.home}` });
   });
-  const byCard = (req: Request): Conversation => { const c = svc.store.all('conversation').find((x) => x.home && x.home === req.params.card); if (!c) throw new HttpError(404, 'This card is not valid'); return c; };
+  const byCard = (req: Request): Conversation => { const c = svc.store.all('conversation').find((x) => x.home && x.home === req.params.card); if (!c) throw new HttpError(404, 'This card is not valid'); return fresh(c); };
   app.get('/api/home/:card/stream', throttle(60, 60, (req) => byCard(req).id), (req, res) => listen('chat:' + byCard(req).id, req, res));
   app.get('/api/home/:card', (req, res) => {
     const c = byCard(req), s = svc.agent.shipmentOf(c), lang = LANGS.find((l) => l === req.query.lang) ?? c.lang, as = { ...c, lang, pin: undefined }, b = s.applied.booking, planned = !!b && b.date >= istDate(new Date()) && !s.applied.rto && c.status !== 'opted_out';
@@ -156,13 +169,15 @@ export function createApp(svc: Service, holdMs = 25_000) {
   });
 
   // ---- ops console
-  const session = (user: string, expires: number) => `${Buffer.from(user).toString('base64url')}.${expires}.${hmac(`session:${user}:${expires}`)}`;
+  const session = (user: string, expires: number) => `${Buffer.from(user).toString('base64url')}.${expires}.${hmac(`session:${user}:${expires}:${config.opsPassword}`)}`;
+  /** Sessions ended by signing out, until they would have ended by themselves. Kept in the database, so a restart does not revive them. */
+  const ended = (): Record<string, number> => { const all = JSON.parse(svc.store.get('meta', 'signed_out')?.value ?? '{}') as Record<string, number>; return Object.fromEntries(Object.entries(all).filter(([, until]) => until > Date.now())); };
   const userOf = (req: Request): string | null => {
     const raw = /(?:^|;\s*)ops=([^;]+)/.exec(req.headers.cookie ?? '')?.[1];
     const [u, exp, sig] = (raw ?? '').split('.');
     if (!u || !exp || !sig || Number(exp) < Date.now()) return null;
     const user = Buffer.from(u, 'base64url').toString();
-    return same(sig, hmac(`session:${user}:${exp}`)) ? user : null;
+    return same(sig, hmac(`session:${user}:${exp}:${config.opsPassword}`)) && !ended()[sig.slice(0, 32)] ? user : null;
   };
   app.get('/api/login', (req, res) => { res.json({ signedIn: !!userOf(req), ...(config.opsPassword.trim() === TEST_PASSWORD ? { user: config.opsUser, password: TEST_PASSWORD } : {}) }); });
   app.post('/api/login', throttle(10, 60), (req, res) => {
@@ -175,7 +190,10 @@ export function createApp(svc: Service, holdMs = 25_000) {
     res.cookie('ops', session(user, Date.now() + SESSION_HOURS * 3_600_000), { httpOnly: true, sameSite: 'strict', secure: req.secure, maxAge: SESSION_HOURS * 3_600_000 });
     res.json({ user });
   });
-  app.post('/api/logout', (_req, res) => { res.clearCookie('ops'); res.json({ ok: true }); });
+  app.post('/api/logout', async (req, res) => {
+    if (userOf(req)) { const [, exp, sig] = /(?:^|;\s*)ops=([^;]+)/.exec(req.headers.cookie!)![1].split('.'); svc.store.save('meta', 'signed_out', { id: 'signed_out', value: JSON.stringify({ ...ended(), [sig.slice(0, 32)]: Number(exp) }) }); await svc.store.flush(); }
+    res.clearCookie('ops'); res.json({ ok: true });
+  });
 
   const ops = express.Router();
   ops.use((req, res, next) => { const u = userOf(req); if (!u) throw new HttpError(401, 'Please sign in'); res.locals.user = u; next(); });
@@ -329,7 +347,7 @@ export function createApp(svc: Service, holdMs = 25_000) {
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-  if (process.env.NODE_ENV === 'production' && !process.env.APP_SECRET) { console.error('APP_SECRET must be set in production'); process.exit(1); }
+  if (process.env.NODE_ENV === 'production' && (config.appSecret === DEV_SECRET || config.appSecret.length < 16)) { console.error('APP_SECRET must be set in production: at least 16 characters, and not the one from the source code'); process.exit(1); }
   const svc = new Service();
   void svc.init();
   keepAwake(config.publicUrl, config.keepAwakeMinutes);

@@ -17,10 +17,12 @@ export function databaseUrl(raw = ''): string {
 
 /** Published in the README so that judges can sign in. Set OPS_PASSWORD to anything else and the sign-in page stops offering it. */
 export const TEST_PASSWORD = 'rescue-demo-2026';
+/** Published here, so it protects nothing. Production refuses to start with it. */
+export const DEV_SECRET = 'dev-only-secret-change-me';
 export const config = {
   port: num('PORT', 8080),
   publicUrl: (env.PUBLIC_URL || env.RENDER_EXTERNAL_URL || '').replace(/\/$/, ''),
-  appSecret: env.APP_SECRET || 'dev-only-secret-change-me',
+  appSecret: env.APP_SECRET || DEV_SECRET,
   opsUser: env.OPS_USER || 'ops@dellivery.test',
   opsPassword: env.OPS_PASSWORD || TEST_PASSWORD,
   tmsBase: (env.TMS_BASE_URL || 'https://d2fx6o52qv8n2b.cloudfront.net').replace(/\/$/, ''),
@@ -33,6 +35,10 @@ export const config = {
   outside: flag('OUTSIDE_FEEDS', true),
   // Sites that may show the customer chat inside their own pages, separated by spaces. The chat link is secret, so any site may by default.
   embedSites: env.EMBED_SITES?.trim() || '*',
+  // Days after which the link of a finished chat stops opening. 0 keeps links forever.
+  linkDays: num('LINK_DAYS', 60),
+  // SMS and phone calls. Empty means both are off and answer 404. Twilio calls this value the auth token.
+  phoneAuthToken: env.PHONE_AUTH_TOKEN?.trim() || '',
   pollSeconds: num('POLL_SECONDS', 60),
   // Free hosting stops a server nobody has visited for 15 minutes, and does not always start it again. One visit to ourselves every few minutes prevents that. 0 turns it off.
   keepAwakeMinutes: num('KEEP_AWAKE_MINUTES', env.RENDER_EXTERNAL_URL ? 5 : 0),

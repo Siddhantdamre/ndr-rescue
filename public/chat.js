@@ -32,7 +32,7 @@ function draw(extra) {
     const on = new Date(m.at).toDateString(); if (on !== day) { day = on; log.append(el('div', 'day', new Date(m.at).toLocaleDateString(LOCALE[state.lang], { weekday: 'long', day: 'numeric', month: 'long' }))); }
     const b = el('div', 'm' + (m.from === 'customer' ? ' me' : ''));
     if (m.from === 'human') b.append(el('div', 'who', 'Support team'));
-    b.append(...body(m), el('time', '', (m.via === 'voice' ? 'voice · ' : '') + new Date(m.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))); log.append(b);
+    b.append(...body(m), el('time', '', ({ voice: 'voice · ', sms: 'SMS · ', call: 'phone · ' }[m.via] ?? '') + new Date(m.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))); log.append(b);
   }
   if (log.lastElementChild && state.messages.length > seen && seen) log.lastElementChild.classList.add('new'); seen = state.messages.length;
   if (extra) { const t = el('div', 'm typing'); t.setAttribute('aria-label', 'typing'); t.append(el('i'), el('i'), el('i')); log.append(el('div', 'm me new', extra), t); }
@@ -59,17 +59,18 @@ function drawQuick() {
   settle();
 }
 function drawOrder() {
-  const o = state.order, box = $('order'), key = JSON.stringify([o, state.booking, state.skip, state.checkAt, state.doorWord, state.change, state.notes, state.lang, state.weather]); if (box.dataset.key === key) return; box.dataset.key = key; box.hidden = false;
+  const o = state.order, box = $('order'), key = JSON.stringify([o, state.booking, state.skip, state.checkAt, state.doorWord, state.change, state.notes, state.lang, state.weather, winKind()]); if (box.dataset.key === key) return; box.dataset.key = key; box.hidden = false;
   const w = CARD[state.lang], what = el('div', 'what'), left = el('div'), sum = el('div', 'sum'), line = (cls, k, v) => { const d = el('div', cls); d.append(el('small', '', k), el('b', '', v)); return d; };
   left.append(el('b', '', o.item), el('small', '', o.awb)); sum.append(el('b', '', '₹' + o.amount), el('small', '', w[o.cod ? 'cod' : 'paid'])); what.append(left, sum); box.replaceChildren(what);
   const sky = state.weather ? el('div', 'sky', state.weather) : null; if (sky) sky.setAttribute('role', 'status'); // also before they confirm, while choosing again is still easy
-  if (!state.booking) { if (sky) box.append(sky); return; }
+  const kind = winKind(), win = kind && el('p', 'win ' + kind, WIN[state.lang][kind]);
+  if (!state.booking) { if (win) box.append(win); if (sky) box.append(sky); return; }
   // The ticket: everything somebody needs at the door, kept in view while the chat scrolls.
   const d = new Date(state.booking.date), part = (x) => d.toLocaleDateString(LOCALE[state.lang], { ...x, timeZone: 'UTC' }), t = el('div', 'ticket'), cal = el('div', 'cal'), lines = el('div', 'lines');
   cal.append(el('small', '', part({ weekday: 'short' })), el('b', '', String(d.getUTCDate())), el('small', '', part({ month: 'short' }))); lines.append(line('', w.coming, w[state.booking.slot] ?? state.booking.slot));
   if (state.doorWord) lines.append(line('word', w.door, state.doorWord));
   if (state.change) lines.append(line('', w.pay, `₹${state.change.pay} → ₹${state.change.back}`));
-  t.append(cal, lines); box.append(t); const card = el('button', 'athome', HOME_CARD[state.lang]); card.type = 'button'; card.onclick = () => extras?.go('home_card'); const next = el('div', 'next'); next.append(card); box.append(next);
+  t.append(cal, lines); box.append(t); if (win) box.append(win); const card = el('button', 'athome', HOME_CARD[state.lang]); card.type = 'button'; card.onclick = () => extras?.go('home_card'); const next = el('div', 'next'); next.append(card); box.append(next);
   // The question before the visit comes by the clock. In a demo nobody can wait for it, so there it can be asked now.
   if (state.checkAt) next.append(el('small', '', CHECK[state.lang][0].replace('{when}', new Date(state.checkAt).toLocaleString(LOCALE[state.lang], { weekday: 'long', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' }))));
   if (state.skip) { const skip = el('button', 'skip', CHECK[state.lang][1]); skip.type = 'button'; skip.onclick = async () => { skip.disabled = true; try { await req('/check', {}); } catch (e) { $('err').textContent = e instanceof TypeError ? 'No connection. Please try again.' : e.message; } skip.disabled = false; await refresh(); }; next.append(skip); } if (sky) box.append(sky); if (state.notes) box.append(el('div', 'wishes', state.notes.split('\n').map((x) => x.replace('📝 ', '')).join(' · ')));
@@ -81,6 +82,18 @@ const CARD = {
   ta: { cod: 'கேஷ் ஆன் டெலிவரி', paid: 'ஆன்லைன்', pay: 'நீங்கள் தருவது, மீதி', door: 'கூரியர் முதலில் சொல்வார்', coming: 'டெலிவரி', morning: 'காலை', afternoon: 'மதியம்', evening: 'மாலை' },
 };
 const CHECK = { en: ['🔔 We will ask if you are ready: {when}', '⏩ Demo: ask me now'], hinglish: ['🔔 Hum poochhenge ki aap ready hain ya nahi: {when}', '⏩ Demo: abhi poochhiye'], hi: ['🔔 हम पूछेंगे कि आप तैयार हैं या नहीं: {when}', '⏩ डेमो: अभी पूछिए'], ta: ['🔔 நீங்கள் தயாரா என்று கேட்போம்: {when}', '⏩ டெமோ: இப்போதே கேளுங்கள்'] };
+/** What an answer wins and what silence may cost, said once and only when true. Never money, never a countdown, and no joke for somebody with a complaint. */
+function winKind() {
+  if (state.optedOut || state.withDesk || ['needs_human', 'syncing', 'closed'].includes(state.status)) return '';
+  if (!state.booking) return state.messages.some((m) => m.from === 'customer') ? '' : 'ask';
+  return state.status !== 'resolved' || state.disputed ? '' : state.check?.answer === 'ready' ? 'ready' : 'saved';
+}
+const WIN = {
+  en: { ask: 'One reply keeps your parcel. With no reply, it may go back to the shop.', saved: '🎉 Parcel saved! It can unpack its bags: it is not going back.', ready: '🌟 Booked, checked, ready. The courier will love you.' },
+  hinglish: { ask: 'Ek reply se parcel aapka rahega. Reply na mile to woh shop ko wapas ja sakta hai.', saved: '🎉 Parcel bach gaya! Ab woh wapas nahi ja raha.', ready: '🌟 Booked, checked, ready. Courier khush ho jayega!' },
+  hi: { ask: 'एक जवाब से पार्सल आपका रहेगा। जवाब न मिलने पर वह दुकान को वापस जा सकता है।', saved: '🎉 पार्सल बच गया! अब वह वापस नहीं जा रहा।', ready: '🌟 समय तय, सब तैयार। कूरियर खुश हो जाएगा!' },
+  ta: { ask: 'ஒரு பதில் போதும், பார்சல் உங்களுக்கே. பதில் இல்லையென்றால் அது கடைக்குத் திரும்பலாம்.', saved: '🎉 பார்சல் காப்பாற்றப்பட்டது! அது திரும்பிப் போகாது.', ready: '🌟 நேரம் உறுதி, எல்லாம் தயார். கூரியர் மகிழ்வார்!' },
+};
 const HOME_CARD = { en: '🏠 Someone else at home? Send them a card', hinglish: '🏠 Ghar par koi aur hoga? Unhe card bhejiye', hi: '🏠 घर पर कोई और होगा? उन्हें कार्ड भेजिए', ta: '🏠 வீட்டில் வேறு யாராவது இருப்பார்களா? அட்டை அனுப்புங்கள்' };
 const OUT = { en: 'You opted out. No more messages will be sent.', hinglish: 'Aapne messages band kar diye hain. Ab koi message nahi aayega.', hi: 'आपने मैसेज बंद कर दिए हैं। अब कोई मैसेज नहीं आएगा।', ta: 'நீங்கள் செய்திகளை நிறுத்திவிட்டீர்கள். இனி செய்திகள் வராது.' };
 const ROLE = { en: ['Delivery assistant', 'Support team member', 'Voice call'], hinglish: ['Delivery assistant', 'Support team', 'Voice call'], hi: ['डिलीवरी सहायक', 'सपोर्ट टीम', 'वॉइस कॉल'], ta: ['டெலிவரி உதவியாளர்', 'உதவிக் குழு', 'குரல் அழைப்பு'] };

@@ -33,7 +33,9 @@ export interface Pending { rto?: { reason: string }; address?: Address; prepaid?
 export type Claim = 'no_visit' | 'no_call' | 'was_home' | 'not_refused' | 'had_cash' | 'not_rescheduled' | 'not_what_happened';
 export interface Account { verdict: 'disputes' | 'agrees' | 'unclear'; claims: Claim[]; admits: boolean }
 
-export interface Message { id: string; at: string; from: 'agent' | 'customer' | 'human'; text: string; via?: 'voice' }
+export interface Message { id: string; at: string; from: 'agent' | 'customer' | 'human'; text: string; via?: Via }
+/** How it reached us, when not on the chat page: spoken there, by SMS, or by keys pressed in a phone call. */
+export type Via = 'voice' | 'sms' | 'call';
 
 export interface TimelineEvent { at: string; type: string; detail: string; actor: 'tms' | 'agent' | 'customer' | 'ops' | 'system' }
 
@@ -69,6 +71,8 @@ export interface Conversation {
   /** They were told how to ask for a day beyond the booking window; `wanted` is the day they named. */
   laterOffered?: boolean; wanted?: string;
   noCalls?: boolean; complaint?: boolean;
+  /** Ids of the last SMS messages, because a provider may deliver one twice. */
+  heard?: string[];
   /** Someone is at the door and could not say the door word. */
   atDoor?: boolean;
   /** Something the hub must hear by phone, because the courier's note no longer fits. */

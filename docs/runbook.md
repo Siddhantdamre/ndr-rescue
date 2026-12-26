@@ -55,6 +55,8 @@ The public deployment is a demonstration on sandbox data. These are not done, an
 - [ ] Set `EVAL_HOOKS=0`.
 - [ ] Set `QUIET_HOURS` (for example `21-9`) once Operations and Legal agree on the hours.
 - [ ] Connect a WhatsApp Business number with approved templates.
+- [ ] For SMS and keypad calls: buy an Indian number, set `PHONE_AUTH_TOKEN` and `PUBLIC_URL`, point it at `/api/phone/sms` and `/api/phone/call`, then try all four voices on a real phone. Messages the desk or the agent starts are not sent by SMS yet: the desk phones instead.
+- [ ] Change `OPS_PASSWORD` from the published one and turn `EVAL_HOOKS` off. Changing the password signs everybody out.
 - [ ] Agree how long to keep names, addresses and messages. Nothing is deleted automatically today.
 - [ ] Turn on database backups and practise a restore.
 - [ ] Have native speakers review the Hindi and Tamil replies.
