@@ -92,7 +92,7 @@ Two tables hold 130 wishes for the courier (`src/words/courier.ts`) and 51 quest
 
 `/earth` shows any place on Earth and finds the way to a door. `earth-tiles.js` is a worker that reads building, house number and place name tiles from Overture's newest monthly file, straight from its public store, and cuts them down to what the map draws. If that fails, the plainer buildings of OpenFreeMap stay. `routes.ts` asks the shared OSRM server for a route, one request a second at most, and remembers the answer. Only the page `/earth` and its workers may reach the outside map hosts; the content policy blocks them everywhere else.
 
-The map shows what somebody has mapped. Most heights in India are estimates, and the page says so.
+The map shows what somebody has mapped. Most heights in India are estimates, and the page says so. Where a city has measured at least 2% of its buildings, an unmeasured home takes the middle height of its nearest measured neighbours of similar size. Tried on buildings with a known height, the average miss fell from 22.7 to 11.5 m in New York and from 15.9 to 9.1 m in Tokyo. The number of buildings around a door comes from every tile the 500 m circle touches, each building once.
 
 ## Tools on each page
 
@@ -116,7 +116,7 @@ Each page has a list of tools and one function for each id: `desk-tools.js`, `ch
 - `street.js` is the road itself, `actors.js` the vehicles and people, `daylight.js` the sun and sky for any hour, `story.js` what the van, courier and customer do, `witness.js` the example answers over the rooftops.
 - `main.js` moves the camera and listens to the chat. The chat is the same `/c/{token}` page in a frame. It reports the status, outcome, booking and whether the customer disputed the visit, as the server returned them, and the street plays a delivery only when the TMS holds that booking.
 
-The street is an illustration of the next visit, not tracking. The courier's version of a disputed visit is drawn as a see-through figure because it is a claim, and so is the customer's: neither is shown as proven. Trade-off: it costs about 360 KB of script and 3.1 MB of pictures and models on first load. On an ordinary laptop (Intel Iris Xe) every stop ran at 60 frames a second. It lowers its own resolution on slow machines, stops when the tab is hidden, and stays still for people who ask for reduced motion.
+The street is an illustration of the next visit, not tracking. The courier's version of a disputed visit is drawn as a see-through figure because it is a claim, and so is the customer's: neither is shown as proven. Trade-off: it costs about 360 KB of script and 3.1 MB of pictures and models on first load. On an ordinary laptop (Intel Iris Xe) every stop ran at 60 frames a second. It draws finer than the screen while every frame is on time, lowers its own resolution on slow machines, stops when the tab is hidden, and stays still for people who ask for reduced motion.
 
 ## Why a double booking cannot happen
 
@@ -202,7 +202,7 @@ These run against a mock TMS on one machine. They do not cover a real WhatsApp n
 | One process with in-memory state | Simple, easy to reason about, no lock service | One instance only. Scaling out needs row locks and a shared rate limiter |
 | Always read back before writing | Wrong reschedules become rare and explainable | One extra message per rescue |
 | Address saved before a slot is chosen | The fix is never lost if the customer goes quiet | The parcel stays an open NDR until someone picks a slot |
-| Polling pages instead of websockets | Works behind any proxy | Up to 3 seconds of delay in the console |
+| A signal with no data (Server-Sent Events) instead of websockets | Instant, private, and works through ordinary proxies | One extra request per change; pages fall back to asking on a clock |
 | Voice call inside the web page | Works live with no telephony account | Needs Chrome and a microphone; a phone call needs a telephony provider |
 
 STOP applies per phone number for live conversations, and per shipment for test and demo ones, because the sandbox gives every created NDR the same phone number.
