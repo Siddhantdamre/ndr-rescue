@@ -70,7 +70,7 @@ export function createApp(svc: Service, holdMs = 25_000) {
     if (svc.loaded) return next(); res.set('retry-after', '5').status(503).json({ ok: false, error: 'We are starting up. Please try again in a few seconds.' });
   });
   // A database outage keeps this green: a restart would lose the changes still waiting in memory. `unsaved` shows it instead.
-  app.get('/healthz', (_req, res) => { const ok = !svc.store.superseded; res.status(ok ? 200 : 503).json({ ok, store: svc.store.durable, unsaved: svc.store.unsaved, databaseFailingSince: svc.store.failingSince, evalHooks: config.evalHooks, model: config.anthropicKey ? config.llmModel : null, lastPollAt: svc.sync.lastPollAt, lastError: svc.sync.lastError }); });
+  app.get('/healthz', (_req, res) => { const ok = !svc.store.superseded; res.status(ok ? 200 : 503).json({ ok, store: svc.store.durable, unsaved: svc.store.unsaved, databaseFailingSince: svc.store.failingSince, evalHooks: config.evalHooks, model: config.anthropicKey ? config.llmModel : null, lastPollAt: svc.sync.lastPollAt, lastError: svc.sync.lastError, weather: svc.outside.weather, alerts: svc.outside.official, openPages: svc.hub.listeners }); });
 
   // During a deploy the old server hands over to the new one and must not answer from old data.
   app.use('/api', (_req, res, next) => { if (!svc.store.superseded) return next(); res.set('retry-after', '5').status(503).json({ error: 'We are updating. Please try again in a few seconds.' }); });

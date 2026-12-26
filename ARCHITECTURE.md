@@ -181,6 +181,7 @@ Sandbox behaviour found by testing, not in its docs: page size is capped at 50; 
 | The same start arrives several times at once | One conversation |
 | A flood of fake webhooks | They use the background share of the TMS limit, never the part kept for customers |
 | The optional model fails, hangs or returns rubbish | After 8 seconds the rules' answer is used. The model cannot turn a written doubt into a yes |
+| The sandbox cannot create new deliveries (happened on 26 Dec 2026) | The public demo uses one of its waiting deliveries with the same reason |
 | The weather or alert service is down, slow or returns rubbish | The last reading is used while fresh, then no warning is shown. Nothing else changes |
 | A messaging service sends one message twice, or misses our answer | The same answer again, one booking |
 | Hostile or malformed requests | A 4xx answer, never a crash |

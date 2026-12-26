@@ -3,7 +3,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { istDate, weekday } from '../src/dates.ts';
 
-export interface Chaos { error500?: number; loseResponse?: number; hang?: number; limit?: number; down?: boolean; loseNext?: number }
+export interface Chaos { error500?: number; loseResponse?: number; hang?: number; noNew?: boolean; limit?: number; down?: boolean; loseNext?: number }
 interface Ship { awb: string; ndr: Record<string, unknown>; status: string; open: boolean; next: { date: string; slot: string } | null; pay: string; optedOut: boolean; address: Record<string, unknown>; timeline: string[] }
 
 /** Behaves like the sandbox as probed on 23 Dec 2026, plus the failures the brief warns about: errors, 429s and lost responses to writes that succeeded. */
@@ -24,7 +24,7 @@ export class MockTms {
       const url = new URL(req.url!, 'http://x'), parts = url.pathname.split('/').filter(Boolean);
       const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : {};
       if (parts[1] === 'pincodes') return send(200, { pincode: parts[2], valid: /^\d{6}$/.test(parts[2]), serviceable: /^\d{6}$/.test(parts[2]) && !['999999', '560001', '799001'].includes(parts[2]) });
-      if (parts[1] === 'sandbox' && parts[2] === 'ndr') { const awb = this.add(body.reason_code, body.language); return send(201, { ...this.ships.get(awb)!.ndr, status: 'open' }); }
+      if (parts[1] === 'sandbox' && parts[2] === 'ndr') { if (this.chaos.noNew) return fail(500, 'INTERNAL'); const awb = this.add(body.reason_code, body.language); return send(201, { ...this.ships.get(awb)!.ndr, status: 'open' }); }
       if (parts[1] === 'ndr') {
         const awb = url.searchParams.get('awb'), page = Number(url.searchParams.get('page') ?? 1);
         const all = [...this.ships.values()].filter((s) => (awb ? s.awb === awb : s.open)).map((s) => ({ ...s.ndr, status: s.open ? 'open' : 'closed' }));

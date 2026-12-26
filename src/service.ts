@@ -136,8 +136,15 @@ export class Service {
   }
 
   async startDemo(reason: string, language: string, name: string): Promise<Conversation> {
-    const raw = await this.client(this.liveTenant)!.sandboxNdr({ reason_code: reason, language, customer_name: name });
-    const c = this.agent.start(this.upsert(this.liveTenant, raw), 'demo');
+    let s: Shipment;
+    try { s = this.upsert(this.liveTenant, await this.client(this.liveTenant)!.sandboxNdr({ reason_code: reason, language, customer_name: name })); }
+    catch (e) {
+      // Seen on 26 Dec 2026: the sandbox could not create deliveries while the rest of it worked. One of its own waiting deliveries serves as well.
+      if (!(e instanceof TmsError) || !e.transient) throw e;
+      const spare = this.store.all('shipment').find((x) => x.tenant === this.liveTenant && x.open && !x.conversationId && x.reason === reason && !x.applied.optOut && !this.store.get('optout', x.customer.phoneHash)); if (!spare) throw e;
+      log('demo.spare_used', { message: e.message }); s = spare; s.customer.lang = LANGS[language] ?? null;
+    }
+    const c = this.agent.start(s, 'demo');
     await this.store.flush();
     return c;
   }

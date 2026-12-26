@@ -105,3 +105,9 @@ test('another messaging service carries the same chat: signed, once each, and ne
   await w.svc.channels.deliver(url, 'channel-test-secret'); up = true; await w.svc.channels.deliver(url, 'channel-test-secret'); await w.svc.channels.deliver(url, 'channel-test-secret');
   assert.equal(got.length, 1); assert.ok(got[0].sig); assert.equal(got[0].body.awb, awb); assert.equal(got[0].body.messages.at(-1)!.text, 'This is the desk.'); theirs.closeAllConnections(); theirs.close(); await w.close();
 });
+test('the demo still opens while the sandbox cannot create deliveries, each time with another waiting one', async () => {
+  const w = await world(); for (let i = 0; i < 2; i++) w.tms.add('ADDRESS_ISSUE', 'en'); w.tms.add('COD_NOT_READY', 'en'); await w.svc.poll(true); w.tms.chaos.noNew = true;
+  const demo = async () => { const r = await fetch(w.base + '/api/demo', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ reason: 'ADDRESS_ISSUE', language: 'ta' }) }); return { status: r.status, body: await r.json() }; };
+  const [a, b] = await Promise.all([demo(), demo()]); assert.equal(a.status, 200); assert.equal(b.status, 200); assert.notEqual(a.body.url, b.body.url); assert.equal((await demo()).status, 503, 'none left with this reason');
+  const c = w.svc.store.all('conversation'); assert.equal(c.length, 2); assert.equal(new Set(c.map((x) => x.shipmentKey)).size, 2); assert.ok(c.every((x) => x.reason === 'ADDRESS_ISSUE' && x.lang === 'ta' && x.source === 'demo')); await w.close();
+});
