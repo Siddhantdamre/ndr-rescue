@@ -169,6 +169,8 @@ Sandbox behaviour found by testing, not in its docs: page size is capped at 50; 
 
 ## Worst cases
 
+Nobody waits for a broken TMS: a customer or the desk gets an answer within about five seconds, and at once when the outage is already known (`hurry` in `src/tms.ts`). The save goes on in the background under its first key. The test hooks keep the longer patience, because they promise an answer after the write.
+
 `tests/anything.test.ts` mixes everything at random and checks the rules after every step. A failure prints its seed, and `SEED=… DAYS=1` plays that day again. What it found is kept as plain cases in `tests/lessons.test.ts`.
 
 `tests/worstcase.test.ts` breaks things on purpose. Each row is a test that must end with nothing booked twice and nothing booked unasked.

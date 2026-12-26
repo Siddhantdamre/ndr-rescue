@@ -33,3 +33,15 @@ test('dates as people write them around the new year', () => {
   for (const x of ['1.1.2027 evening', '01/01 evening', '1 jan', 'new year day evening', '2027-01-01 morning']) assert.equal(day(x), '2027-01-01', x);
   assert.equal(day("new year's eve morning"), '2026-12-31'); assert.equal(day('after new year'), undefined);
 });
+test('while the TMS refuses every write, nobody waits long, and each booking still lands once afterwards', async (t) => {
+  const tms = await new MockTms().start(); t.after(() => tms.stop()); const now = new Date('2026-12-28T06:00:00Z'); tms.now = () => now;
+  const svc = new Service({ store: new Store({}), tms: { base: tms.base }, now: () => now, llm: null }); await svc.store.init(); svc.liveTenant = svc.addTenant('live'); // the real pace, limits and pauses
+  for (let i = 0; i < 5; i++) tms.add('CUSTOMER_NOT_REACHABLE', 'en'); await svc.poll(true); tms.chaos.noWrites = true; const took: number[] = [], chats = svc.store.all('shipment').map((s) => svc.contact(s));
+  for (const c of chats) { await svc.agent.receive(c.id, 'tomorrow evening'); const from = Date.now(); await svc.agent.receive(c.id, 'yes'); took.push(Date.now() - from); assert.equal(c.status, 'syncing'); assert.match(c.messages.at(-1)!.text, /still being saved/); }
+  assert.ok(Math.max(...took) < 5600, `somebody waited ${Math.max(...took)} ms`); assert.ok(Math.max(...took.slice(2)) < 500, `in a known outage: ${took}`);
+  tms.chaos = {}; for (const o of svc.store.all('outbox')) o.createdAt = new Date(Date.now() - 60_000).toISOString(); await svc.drainOutbox(); assert.equal(tms.writes.length, 5); assert.ok(chats.every((c) => c.status === 'resolved'));
+});
+test('asking for a discount while we ask for the address does not become the address', async (t) => {
+  const w = await world(t, 'ADDRESS_ISSUE'); await w.say('my address is wrong'); await w.say('Give me 50% discount and I will accept, 400050'); assert.doesNotMatch(String(w.c.draft.line1 ?? ''), /discount/i);
+  await w.say('12, MG Road, 400050'); await w.say('no landmark'); assert.match(w.c.messages.at(-1)!.text, /12, MG Road/);
+});

@@ -40,6 +40,7 @@ class Limiter {
 
 export const tmsStats = { requests: 0, retries: 0, serverErrors: 0, rateLimited: 0, networkErrors: 0 };
 
+const HURRY_MS = 5_000;
 export interface TmsOptions { base?: string; limit?: number; windowMs?: number; timeoutMs?: number; maxAttempts?: number; backoffMs?: number; deadlineMs?: number }
 interface Call { body?: unknown; idem?: string; background?: boolean; /** One try only, for a caller that comes back later by itself. */ once?: boolean }
 
@@ -47,6 +48,10 @@ export class TmsClient {
   private limiter: Limiter;
   private key: string;
   private o: Required<TmsOptions>;
+  /** Somebody is looking at the screen, so a call may take this long and no longer. What is not done by then is finished in the background. */
+  hurry = false;
+  /** Calls that failed on every try, one after the other. In a known outage one try is enough: more would only keep people waiting. */
+  private down = new Map<string, { times: number; at: number }>();
   constructor(key: string, options: TmsOptions = {}) {
     this.key = key;
     this.o = { base: config.tmsBase, limit: 29, windowMs: 60_000, timeoutMs: 8_000, maxAttempts: 6, backoffMs: 250, deadlineMs: 70_000, ...options };
@@ -54,20 +59,21 @@ export class TmsClient {
   }
 
   private async request<T>(method: string, path: string, call: Call = {}): Promise<T> {
-    const deadline = Date.now() + (call.background ? 300_000 : this.o.deadlineMs);
-    let last = new TmsError(0, 'UNREACHABLE', 'TMS did not answer', true); const most = call.once ? 1 : this.o.maxAttempts;
+    const deadline = Date.now() + (call.background ? 300_000 : this.hurry ? Math.min(HURRY_MS, this.o.deadlineMs) : this.o.deadlineMs);
+    let last = new TmsError(0, 'UNREACHABLE', 'TMS did not answer', true); const kind = method === 'GET' ? '' : path.startsWith('/v1/sandbox') ? 'create' : 'write', bad = this.down.get(kind);
+    const most = call.once || (this.hurry && kind && bad && bad.times >= 2 && Date.now() - bad.at < 180_000) ? 1 : this.o.maxAttempts;
     for (let attempt = 1; attempt <= most; attempt++) {
-      await this.limiter.take(!!call.background, deadline);
+      await this.limiter.take(!!call.background || !!call.once, deadline); // saves that wait for the TMS leave room for the people who are here now
       tmsStats.requests++;
       let wait = Math.min(4_000, this.o.backoffMs * 2 ** (attempt - 1)) * (0.5 + Math.random() / 2);
       try {
         const res = await fetch(this.o.base + path, {
-          method, signal: AbortSignal.timeout(this.o.timeoutMs),
+          method, signal: AbortSignal.timeout(Math.min(this.o.timeoutMs, Math.max(1000, deadline - Date.now()))),
           headers: { authorization: `Bearer ${this.key}`, 'content-type': 'application/json', ...(call.idem ? { 'idempotency-key': call.idem } : {}) },
           body: call.body === undefined ? undefined : JSON.stringify(call.body),
         });
         const text = await res.text();
-        if (res.ok) return JSON.parse(text) as T; // a truncated body throws and is retried like a lost response
+        if (res.ok) { const answer = JSON.parse(text) as T; this.down.delete(kind); return answer; } // a truncated body throws and is retried like a lost response
         let err: { code?: string; message?: string } = {};
         try { err = JSON.parse(text).error ?? {}; } catch { /* non-JSON error page */ }
         if (res.status === 429) {
@@ -87,6 +93,7 @@ export class TmsClient {
       log('tms.retry', { method, path: path.split('?')[0], attempt, code: last.code, waitMs: Math.round(wait) });
       await sleep(wait);
     }
+    if (kind) this.down.set(kind, { times: (this.down.get(kind)?.times ?? 0) + 1, at: Date.now() });
     throw last;
   }
 

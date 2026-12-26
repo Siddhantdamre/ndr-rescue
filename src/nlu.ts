@@ -348,6 +348,7 @@ export function read(text: string, ctx: ReadContext): Reading {
       const w = parseWhen(place, ctx.now), days = w.date ? offsetOf(w.date, ctx.now) : -1;
       if (days >= 0 && days <= 14 && (w.slot || ctx.expecting !== 'line1') && onlyTime(place.replace(/\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?/, 'tomorrow'), ctx.now)) delete p.line1;
     }
+    if (p.line1 && DISCOUNT.test(norm(p.line1))) delete p.line1; // "give me 50% off" is a request, not a street
     if (p.line1 || p.landmark || p.pincode || p.badPin) address = p;
   }
   // House numbers, "2nd Cross" and "Sector 21" must not be read as dates, so dates are looked for outside the address.
