@@ -11,6 +11,10 @@ export function addEvent(store: Store, s: Shipment, type: string, detail: string
   store.save('shipment', s.key, s);
 }
 
+/** Seconds between read-backs after a replaced write: a request that timed out here can still be on its way. */
+const RECHECK_AFTER = [30, 120, 600];
+const later = (seconds: number) => new Date(Date.now() + seconds * 1000).toISOString();
+
 /**
  * The only path to a TMS write. Three layers stop a double booking:
  *  1. `applied` on the shipment: an outcome the TMS already holds is never sent again.
@@ -39,7 +43,7 @@ export class Outbox {
     let item = this.store.all('outbox').find((o) => o.shipmentKey === s.key && o.action === action && o.state === 'pending' && sha(JSON.stringify(o.payload)).slice(0, 12) === hash);
     if (!item) {
       // A newer decision replaces an older one of the same kind that never got through.
-      for (const o of this.store.all('outbox')) if (o.shipmentKey === s.key && o.state === 'pending' && (o.action === action || (action === 'rto' && o.action === 'reattempt') || (action === 'reattempt' && o.action === 'rto'))) { o.state = 'rejected'; o.error = 'SUPERSEDED'; this.store.save('outbox', o.id, o); }
+      for (const o of this.store.all('outbox')) if (o.shipmentKey === s.key && o.state === 'pending' && (o.action === action || (action === 'rto' && o.action === 'reattempt') || (action === 'reattempt' && o.action === 'rto'))) { o.state = 'rejected'; o.error = 'SUPERSEDED'; if (o.attempts) o.recheck = { left: RECHECK_AFTER.length, at: later(RECHECK_AFTER[0]) }; this.store.save('outbox', o.id, o); }
       item = { id: `${s.awb}:${action}:${s.seq++}:${hash}`, shipmentKey: s.key, conversationId, action, payload, state: 'pending', attempts: 0, createdAt: new Date().toISOString(), actor };
       this.store.save('outbox', item.id, item);
       this.store.save('shipment', s.key, s);
@@ -62,6 +66,26 @@ export class Outbox {
     this.store.save('outbox', item.id, item);
     addEvent(this.store, s, 'WRITE_REJECTED', 'reattempt: the slot passed while the TMS was down', 'system');
     return { state: 'rejected', code: 'SLOT_PASSED' };
+  }
+  /** Does the TMS hold the replaced choice instead of the newer one? Anything else it holds was put there by somebody else, and is left alone. */
+  private landedLast(old: OutboxItem, s: Shipment, tms: TmsState): Action | null {
+    const p = old.payload as Record<string, string>, b = tms.next_attempt, returned = tms.status === 'RTO_CONFIRMED';
+    if (old.action === 'reattempt' && b?.date === p.date && b.slot === p.slot && !returned) return s.applied.rto ? 'rto' : s.applied.booking && (s.applied.booking.date !== p.date || s.applied.booking.slot !== p.slot) ? 'reattempt' : null;
+    if (old.action === 'rto' && returned && s.applied.booking && !s.applied.rto) return 'reattempt';
+    const a = tms.address, now = s.applied.address, same = (x: Partial<Address>) => x.line1 === p.line1 && (x.landmark ?? '') === (p.landmark ?? '') && x.pincode === p.pincode;
+    return old.action === 'address' && a && now && same(a) && !same(now) ? 'address' : null;
+  }
+  /** Reads the TMS after a write was replaced. If the old one landed last, the customer's latest choice is sent again under a new key. Throws when the TMS does not answer. */
+  async readBack(old: OutboxItem, s: Shipment, now: Date): Promise<void> {
+    const client = this.client(s.tenant), mine = this.store.all('outbox').filter((o) => o.shipmentKey === s.key); if (!old.recheck || !client) return;
+    if (mine.some((o) => o.state === 'pending')) { old.recheck.at = later(RECHECK_AFTER[0]); return this.store.save('outbox', old.id, old); } // the newer one comes first
+    const action = this.landedLast(old, s, await client.shipment(s.awb, true)), left = old.recheck.left - 1;
+    old.recheck = left > 0 ? { left, at: later(RECHECK_AFTER[RECHECK_AFTER.length - left]) } : undefined; this.store.save('outbox', old.id, old);
+    const right = action && mine.filter((o) => o.action === action && o.state === 'done').sort((a, b) => a.createdAt.localeCompare(b.createdAt)).at(-1); if (!right) return;
+    addEvent(this.store, s, 'LATE_WRITE_CORRECTED', `${old.action}: an older choice reached the TMS last, so the latest one is sent again`, 'system');
+    const item: OutboxItem = { id: `${s.awb}:${right.action}:${s.seq++}:${sha(JSON.stringify(right.payload)).slice(0, 12)}`, shipmentKey: s.key, conversationId: old.conversationId, action: right.action, payload: right.payload, state: 'pending', attempts: 0, createdAt: new Date().toISOString(), actor: right.actor, repair: true };
+    this.store.save('outbox', item.id, item); this.store.save('shipment', s.key, s);
+    await this.resume(item, s, now, true);
   }
   private finish(item: OutboxItem, s: Shipment, tms: TmsState) {
     this.apply(s, item, tms); // together with the next line in one save: a crash between them would book again

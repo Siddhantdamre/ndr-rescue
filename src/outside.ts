@@ -5,16 +5,17 @@ import { log } from './privacy.ts';
 import type { Address, Booking, Lang } from './types.ts';
 
 /**
- * What is going on outside: the weather for each delivery slot (Open-Meteo, CC BY 4.0) and official disaster alerts (NDMA Sachet).
+ * What is going on outside: the weather for each delivery slot (Open-Meteo, or MET Norway while that one refuses us; both CC BY 4.0) and official disaster alerts (NDMA Sachet).
  * It is read all the time in the background and only ever informs: no booking is changed, and with both services down everything else works the same.
- * Open-Meteo gets the corner of an 11 km square, never an address, a pincode or a person. NDMA gets nothing at all.
+ * The weather services get the corner of an 11 km square, never an address, a pincode or a person. NDMA gets nothing at all.
  */
 export type Danger = 'storm' | 'rain' | 'fog' | 'wind' | 'heat';
 export interface Hour { rain: number; code: number; gust: number; temp: number; sight: number }
 export interface Alert { id: string; city: string; event: string; severity: string; text: string; by: string; until: string; url: string }
 
-const WEATHER = 'https://api.open-meteo.com/v1/forecast', ALERTS = 'https://sachet.ndma.gov.in/cap_public_website/';
+const WEATHER = 'https://api.open-meteo.com/v1/forecast', SECOND = 'https://api.met.no/weatherapi/locationforecast/2.0/compact', ALERTS = 'https://sachet.ndma.gov.in/cap_public_website/';
 const MINUTE = 60_000, FRESH = 20 * MINUTE, USABLE = 6 * 60 * MINUTE, FORGET = 2 * 60 * MINUTE;
+const HOURLY = 60 * MINUTE, AT_ONCE = 10; // the second service answers one area at a time
 const MOST_AREAS = 80, WAIT_MS = 12_000; // 80 areas every 20 minutes stay under the 10,000 free readings a day
 const LOCAL: Record<string, string[]> = { Delhi: ['दिल्ली'], Gurugram: ['Gurgaon', 'गुरुग्राम'], Mumbai: ['मुंबई'], Bengaluru: ['Bangalore', 'ಬೆಂಗಳೂರು'], Hyderabad: ['హైదరాబాద్'], Chennai: ['சென்னை'], Pune: ['पुणे'], Jaipur: ['जयपुर'], Lucknow: ['लखनऊ'], Patna: ['पटना'], Coimbatore: ['கோயம்புத்தூர்', 'கோவை'], Kolkata: ['কলকাতা'], Ahmedabad: ['Ahmadabad', 'અમદાવાદ'] };
 const letters = '\\p{L}\\p{M}', escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -42,6 +43,22 @@ export function readWeather(one: unknown): Map<string, Hour> {
     if (typeof t === 'string' && !Object.values(x).some(Number.isNaN)) out.set(t.slice(0, 13), x);
   });
   return out;
+}
+/**
+ * One answer of MET Norway, in the same hours. It is hourly for about two days, then by six hours, whose rain is spread evenly.
+ * For India it gives no gusts and no visibility: steady wind stands in for gusts, and it never warns of fog.
+ */
+export function readSecond(one: unknown): Map<string, Hour> {
+  const series = (one as { properties?: { timeseries?: unknown[] } })?.properties?.timeseries, out = new Map<string, Hour>();
+  if (!Array.isArray(series)) throw new Error('unexpected answer');
+  type Block = { summary?: { symbol_code?: string }; details?: { precipitation_amount?: number } };
+  for (const x of series as { time?: string; data?: { instant?: { details?: { air_temperature?: number; wind_speed?: number } }; next_1_hours?: Block; next_6_hours?: Block } }[]) {
+    const start = Date.parse(x?.time ?? ''), at = x?.data?.instant?.details, n = x?.data?.next_1_hours ? 1 : 6, block = x?.data?.next_1_hours ?? x?.data?.next_6_hours, mm = block?.details?.precipitation_amount;
+    if (Number.isNaN(start) || !Number.isFinite(mm) || !Number.isFinite(at?.air_temperature) || !Number.isFinite(at?.wind_speed)) continue;
+    const hour: Hour = { rain: mm! / n, code: block!.summary?.symbol_code?.includes('thunder') ? 95 : 0, gust: at!.wind_speed! * 3.6, temp: at!.air_temperature!, sight: Infinity };
+    for (let i = 0; i < n; i++) { const k = new Date(start + (i * 60 + 330) * MINUTE).toISOString().slice(0, 13); if (n === 1 || !out.has(k)) out.set(k, hour); }
+  }
+  if (!out.size) throw new Error('unexpected answer'); return out;
 }
 const plain = (s: string) => s.replace(/<!\[CDATA\[|\]\]>/g, '').replace(/<[^>]*>/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
 const between = (s: string, from: string, to: string) => { const a = s.indexOf(from), b = a < 0 ? -1 : s.indexOf(to, a); return b < 0 ? null : s.slice(a + from.length, b); };
@@ -78,9 +95,9 @@ export const warn = (d: Danger, lang: Lang) => `${SAY[d][lang]} ${THEN[lang]}`;
 
 interface Source { at: string | null; error: string | null }
 export class Outside {
-  private areas = new Map<string, { asked: number; at: number; hours: Map<string, Hour> }>();
+  private areas = new Map<string, { asked: number; at: number; next: number; hours: Map<string, Hour> }>();
   private seen = new Map<string, Alert | null>();
-  alerts: Alert[] = []; readonly weather: Source = { at: null, error: null }; readonly official: Source & { read: number } = { at: null, error: null, read: 0 };
+  alerts: Alert[] = []; readonly weather: Source & { by: string | null } = { at: null, error: null, by: null }; readonly official: Source & { read: number } = { at: null, error: null, read: 0 };
   onNews: () => void = () => {};
   private readonly ask: typeof fetch; private readonly now: () => number;
   constructor(ask: typeof fetch = fetch, now = () => Date.now()) { this.ask = ask; this.now = now; }
@@ -91,7 +108,7 @@ export class Outside {
     const k = corner(a); if (!k) return null;
     const area = this.areas.get(k); if (area) { area.asked = this.now(); return area; }
     if (this.areas.size >= MOST_AREAS) return null;
-    const fresh = { asked: this.now(), at: 0, hours: new Map<string, Hour>() }; this.areas.set(k, fresh); return fresh;
+    const fresh = { asked: this.now(), at: 0, next: 0, hours: new Map<string, Hour>() }; this.areas.set(k, fresh); return fresh;
   }
   /** What to expect outside during a slot. Null means nothing special, or not known: an old forecast is not used. */
   danger(a: Pick<Address, 'city' | 'pincode'>, b: Booking): Danger | null {
@@ -102,18 +119,26 @@ export class Outside {
     return danger(out);
   }
 
-  private rest = { until: 0, times: 0 };
-  /** Reads the weather of areas that are new or due. After a failure it waits a minute, then two, up to a quarter of an hour: asking a busy service every 30 seconds keeps it busy. */
+  private rest = { first: { until: 0, times: 0 }, second: { until: 0, times: 0 } };
+  /** One try, unless this service is resting. After a failure it rests a minute, then two, up to a quarter of an hour: asking a busy service every 30 seconds keeps it busy. */
+  private async attempt(which: 'first' | 'second', by: string, read: () => Promise<void>): Promise<boolean> {
+    const now = this.now(), rest = this.rest[which]; if (now < rest.until) return false;
+    try { await read(); this.rest[which] = { until: 0, times: 0 }; Object.assign(this.weather, { at: new Date(now).toISOString(), error: null, by }); this.onNews(); return true; }
+    catch (e) { this.rest[which] = { until: now + Math.min(15, 2 ** rest.times) * MINUTE, times: rest.times + 1 }; this.weather.error = `${by}: ${(e as Error).message}`; log('outside.failed', { what: by, message: (e as Error).message }); return false; }
+  }
+  /** Reads the weather of areas that are new or due: from the first service, and from the second while the first refuses. */
   async readWeather() {
-    const now = this.now(); if (now < this.rest.until) return; for (const [k, a] of this.areas) if (now - a.asked > FORGET) this.areas.delete(k);
-    const due = [...this.areas].filter(([, a]) => now - a.at >= FRESH).slice(0, 40); if (!due.length) return;
-    try {
+    const now = this.now(); for (const [k, a] of this.areas) if (now - a.asked > FORGET) this.areas.delete(k);
+    const due = [...this.areas].filter(([, a]) => now >= a.next).slice(0, 40); if (!due.length) return;
+    if (await this.attempt('first', 'Open-Meteo', async () => {
       const q = new URLSearchParams({ latitude: due.map(([k]) => k.split(',')[0]).join(','), longitude: due.map(([k]) => k.split(',')[1]).join(','), hourly: 'precipitation,weather_code,wind_gusts_10m,temperature_2m,visibility', timezone: 'Asia/Kolkata', forecast_days: '5' });
       const answer = JSON.parse(await body(await this.get(`${WEATHER}?${q}`), 5_000_000)) as unknown, list = Array.isArray(answer) ? answer : [answer];
       if (list.length !== due.length) throw new Error('unexpected answer');
-      const read = list.map(readWeather); due.forEach(([, a], i) => { a.hours = read[i]; a.at = now; });
-      this.weather.at = new Date(now).toISOString(); this.weather.error = null; this.rest = { until: 0, times: 0 }; this.onNews();
-    } catch (e) { this.rest = { until: now + Math.min(15, 2 ** this.rest.times) * MINUTE, times: this.rest.times + 1 }; this.weather.error = (e as Error).message; throw e; }
+      const read = list.map(readWeather); due.forEach(([, a], i) => { a.hours = read[i]; a.at = now; a.next = now + FRESH; });
+    })) return;
+    await this.attempt('second', 'MET Norway', async () => {
+      for (const [k, a] of due.slice(0, AT_ONCE)) { const [lat, lon] = k.split(','); a.hours = readSecond(JSON.parse(await body(await this.get(`${SECOND}?lat=${lat}&lon=${lon}`), 1_000_000))); a.at = now; a.next = now + HOURLY; }
+    });
   }
   /** Reads the official alerts and keeps those that name one of these cities and are still in force. */
   async readAlerts(cities: string[]) {

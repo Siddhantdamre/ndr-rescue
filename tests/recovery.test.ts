@@ -84,3 +84,31 @@ for (const late of ['request', 'answer'] as const) test(`a retry of an old slot 
   assert.deepEqual(tms.ships.get(awb)!.next, wanted, 'the TMS holds the newer choice'); assert.deepEqual(svc.agent.shipmentOf(c).applied.booking, wanted, 'and so do we');
   assert.match(c.messages.at(-1)!.text, /Wednesday, 23 December, morning/); assert.equal(c.status, 'resolved');
 });
+
+for (const by of ['nobody', 'the hub'] as const) test(`a timed-out old booking that lands after the new one is put right${by === 'nobody' ? '' : ', but a change made by the hub is left alone'}`, async (t) => {
+  const now = new Date('2026-12-21T05:00:00Z'), tms = await new MockTms().start(); tms.now = () => now; t.after(() => tms.stop());
+  const svc = new Service({ store: new Store({}), tms: { base: tms.base, limit: 1e9, backoffMs: 5 }, now: () => now, llm: null }); await svc.store.init();
+  const awb = tms.add('CUSTOMER_NOT_REACHABLE'), c = (await svc.startEval(awb, 'k'))!, due = () => { for (const o of svc.store.all('outbox')) if (o.recheck) o.recheck.at = new Date(0).toISOString(); };
+  tms.chaos = { noWrites: true }; await svc.agent.receive(c.id, 'tomorrow evening'); await svc.agent.receive(c.id, 'yes'); assert.equal(c.status, 'syncing'); tms.chaos = {};
+  const old = svc.store.all('outbox').find((o) => o.state === 'pending')!;
+  await svc.agent.receive(c.id, 'actually wednesday morning instead'); await svc.agent.receive(c.id, 'yes'); assert.equal(old.error, 'SUPERSEDED');
+  await svc.readBack(); assert.equal(old.recheck!.left, 3, 'not before it is due');
+  // The old request was only slow. It arrives now, under its own key, straight at the TMS.
+  await svc.client(svc.agent.shipmentOf(c).tenant)!.write(awb, 'reattempt', old.payload, old.id); assert.equal(tms.ships.get(awb)!.next!.date, '2026-12-22');
+  if (by === 'the hub') tms.ships.get(awb)!.next = { date: '2026-12-24', slot: 'afternoon' };
+  const said = c.messages.length, writes = tms.writes.length; due(); await svc.readBack();
+  assert.deepEqual(tms.ships.get(awb)!.next, by === 'the hub' ? { date: '2026-12-24', slot: 'afternoon' } : { date: '2026-12-23', slot: 'morning' });
+  assert.equal(tms.writes.length - writes, by === 'the hub' ? 0 : 1); assert.equal(c.messages.length, said, 'the customer already heard the right thing');
+  for (let i = 0; i < 4; i++) { due(); await svc.readBack(); } assert.equal(old.recheck, undefined, 'it stops looking'); assert.equal(tms.writes.length - writes, by === 'the hub' ? 0 : 1);
+});
+test('an old return that lands after a new booking is put right, also when the TMS is down at first', async (t) => {
+  const now = new Date('2026-12-21T05:00:00Z'), tms = await new MockTms().start(); tms.now = () => now; t.after(() => tms.stop());
+  const svc = new Service({ store: new Store({}), tms: { base: tms.base, limit: 1e9, backoffMs: 5, maxAttempts: 1 }, now: () => now, llm: null }); await svc.store.init();
+  const awb = tms.add('CUSTOMER_REFUSED'), c = (await svc.startEval(awb, 'k'))!, s = svc.agent.shipmentOf(c), due = () => { for (const o of svc.store.all('outbox')) if (o.recheck) o.recheck.at = new Date(0).toISOString(); };
+  tms.chaos = { noWrites: true }; await svc.outbox.write(s, c.id, 'rto', { reason: 'x' }, 'agent'); tms.chaos = {}; await svc.outbox.write(s, c.id, 'reattempt', { date: '2026-12-23', slot: 'morning' }, 'agent');
+  const old = svc.store.all('outbox').find((o) => o.action === 'rto')!; await svc.client(s.tenant)!.write(awb, 'rto', old.payload, old.id); assert.equal(tms.ships.get(awb)!.status, 'RTO_CONFIRMED');
+  tms.chaos = { down: true }; due(); await svc.readBack(); assert.equal(old.recheck!.left, 3, 'a check that failed is not counted');
+  tms.chaos = { noWrites: true }; due(); await svc.readBack(); const said = c.messages.length; assert.equal(svc.store.all('outbox').filter((o) => o.repair && o.state === 'pending').length, 1);
+  tms.chaos = {}; for (const o of svc.store.all('outbox')) o.createdAt = new Date(Date.now() - 60_000).toISOString(); await svc.drainOutbox();
+  assert.deepEqual(tms.ships.get(awb)!.next, { date: '2026-12-23', slot: 'morning' }); assert.equal(c.messages.length, said); assert.equal(s.applied.booking!.date, '2026-12-23');
+});

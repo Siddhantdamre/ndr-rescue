@@ -75,8 +75,6 @@ export interface Conversation {
   hint?: Booking & { notes: string[]; habit: boolean };
   /** Words we did not know, and what the customer turned out to mean. */
   puzzle?: { phrase: string; means?: Meaning; used?: boolean };
-  /** Where else this chat runs (channels.ts): how many of its messages went out there, and which incoming ones were read. */
-  channel?: { name: string; sent: number; seen: string[] };
   /** The secret part of the link for whoever is at home. Made when somebody asks for it. */
   home?: string;
   handoffReason: string | null; takenBy: string | null;
@@ -86,4 +84,8 @@ export interface Conversation {
 export interface OutboxItem {
   id: string; shipmentKey: string; conversationId: string | null; action: Action; payload: Record<string, unknown>;
   state: 'pending' | 'done' | 'rejected'; attempts: number; createdAt: string; actor: 'agent' | 'ops'; error?: string;
+  /** Replaced by a newer choice after it had been sent at least once, so it may still land. The TMS is read back this many more times, next at `at`. */
+  recheck?: { left: number; at: string };
+  /** Sent again because an older write landed last. The customer already heard the right thing. */
+  repair?: boolean;
 }

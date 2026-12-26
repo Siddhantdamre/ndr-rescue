@@ -33,9 +33,6 @@ export const config = {
   outside: flag('OUTSIDE_FEEDS', true),
   // Sites that may show the customer chat inside their own pages, separated by spaces. The chat link is secret, so any site may by default.
   embedSites: env.EMBED_SITES?.trim() || '*',
-  // Any other messaging service (WhatsApp, Telegram, SMS, an app) can carry the chat. Without a secret this door does not exist.
-  channelSecret: env.CHANNEL_SECRET || '',
-  channelWebhook: env.CHANNEL_WEBHOOK_URL || '',
   pollSeconds: num('POLL_SECONDS', 60),
   // Free hosting stops a server nobody has visited for 15 minutes, and does not always start it again. One visit to ourselves every few minutes prevents that. 0 turns it off.
   keepAwakeMinutes: num('KEEP_AWAKE_MINUTES', env.RENDER_EXTERNAL_URL ? 5 : 0),

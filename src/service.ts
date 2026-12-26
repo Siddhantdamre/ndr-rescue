@@ -1,6 +1,5 @@
 import { readFileSync } from 'node:fs';
 import { Agent } from './agent.ts';
-import { Channels } from './channels.ts';
 import { brandConfig, config } from './config.ts';
 import { inHours, istDate, weekday } from './dates.ts';
 import { locate } from './geo.ts';
@@ -34,7 +33,7 @@ export function keepAwake(url: string, minutes: number, visit: typeof fetch = fe
 /** Owns the moving parts: tenants, NDR intake, outreach, reminders and the outbox worker. */
 export class Service {
   readonly store: Store; readonly agent: Agent; readonly outbox: Outbox;
-  readonly hub = new Hub(); readonly outside: Outside; readonly channels: Channels;
+  readonly hub = new Hub(); readonly outside: Outside;
   liveTenant = ''; readonly practice: PracticeTms;
   sync = { lastPollAt: null as string | null, lastError: null as string | null, total: 0, lastWebhookAt: null as string | null };
   private clients = new Map<string, TmsClient>();
@@ -53,7 +52,7 @@ export class Service {
     const client = (tenant: string) => this.client(tenant);
     this.outbox = new Outbox(this.store, client);
     this.agent = new Agent({ store: this.store, outbox: this.outbox, client, llm: o.llm === undefined ? anthropicClient() : o.llm, now: o.now });
-    this.outside = new Outside(o.ask); this.channels = new Channels(this, o.ask);
+    this.outside = new Outside(o.ask);
     this.store.onChange = (kind, id) => {
       const chat = kind === 'conversation' ? id : kind === 'shipment' ? this.store.get('shipment', id)?.conversationId : undefined;
       if (chat) this.hub.changed('chat:' + chat);
@@ -198,7 +197,7 @@ export class Service {
     every('outreach', 20, async () => this.outreach());
     every('silence', 10, () => this.silence());
     every('outbox', 15, () => this.drainOutbox(true));
-    if (config.channelWebhook) every('channels', 5, () => this.channels.deliver());
+    every('readback', 15, () => this.readBack());
     if (config.outside) {
       every('weather', 30, async () => { this.watchAreas(); await this.outside.readWeather(); });
       every('alerts', 300, () => this.outside.readAlerts([...new Set(this.expected().map((s) => locate(s.address)?.city).filter((c) => c !== undefined))]));
@@ -291,11 +290,20 @@ export class Service {
       if (!s || Date.now() - Date.parse(item.createdAt) < 10_000) continue; // the request that created it may still be trying
       const c = item.conversationId ? this.store.get('conversation', item.conversationId) : undefined;
       // In the conversation's own queue: a late retry of an old choice must never land after, or be written over, a newer one.
-      const retry = async (): Promise<WriteResult | null> => { if (item.state !== 'pending') return null; const r = await this.outbox.resume(item, s, this.agent.now(), patient); if (c) await this.agent.settle(c, item.action, r); return r; };
+      const retry = async (): Promise<WriteResult | null> => { if (item.state !== 'pending') return null; const r = await this.outbox.resume(item, s, this.agent.now(), patient); if (c && !(item.repair && r.state === 'done')) await this.agent.settle(c, item.action, r); return r; };
       const result = await (c ? this.agent.exclusive(c.id, retry) : retry()); if (!result) continue; // replaced or finished while it waited its turn
       if (result.state !== 'pending') { failed = 0; this.outboxRest = { until: 0, rounds: 0 }; }
       else if (patient && ++failed >= 3) { const rounds = this.outboxRest.rounds + 1; this.outboxRest = { until: Date.now() + Math.min(120_000, 15_000 * 2 ** rounds), rounds }; log('outbox.resting', { waiting: pending.length, rounds }); break; }
     } catch (e) { if (e instanceof StoreError) throw e; log('outbox.skipped', { action: item.action, message: (e as Error).message }); } // one bad item must not hold up the bookings behind it
+  }
+
+  /** Closes the last gap a queue cannot: a request that timed out here, but reaches the TMS after the choice that replaced it. */
+  async readBack() {
+    for (const old of this.store.all('outbox')) if (old.recheck && Date.parse(old.recheck.at) <= Date.now()) try {
+      const s = this.store.get('shipment', old.shipmentKey); if (!s) continue;
+      const check = () => this.outbox.readBack(old, s, this.agent.now());
+      await (old.conversationId ? this.agent.exclusive(old.conversationId, check) : check());
+    } catch (e) { if (e instanceof StoreError) throw e; log('readback.later', { awb: this.store.get('shipment', old.shipmentKey)?.awb, message: (e as Error).message }); return; } // the TMS is not answering: the rest can wait too
   }
 
   // ---------------------------------------------------------------- demo traffic

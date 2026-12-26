@@ -5,7 +5,6 @@ import { promisify } from 'node:util';
 import { brotliCompress, constants as zlib } from 'node:zlib';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { cash, changeFor } from './change.ts';
-import { signed } from './channels.ts';
 import { findPlaces } from './places.ts';
 import { findRoute, readPoint } from './routes.ts';
 import { metresApart } from '../public/pluscode.js';
@@ -46,8 +45,7 @@ export function createApp(svc: Service, holdMs = 25_000) {
   const app = express();
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
-  // A channel signs the exact bytes it sent, so those are kept for that one route.
-  app.use(express.json({ limit: '32kb', verify: (req, _res, bytes) => { if (req.url?.startsWith('/api/channel/')) (req as Request & { raw?: string }).raw = bytes.toString('utf8'); } }));
+  app.use(express.json({ limit: '32kb' }));
   // Only the desk, the world map and their map worker (which follows its own policy, not the page's) may load map tiles, and only from the tile hosts.
   const TILES = 'https://tiles.openfreemap.org', WORLD = `${TILES} https://s3.amazonaws.com/elevation-tiles-prod/ https://tiles.maps.eox.at`, HOMES = 'https://overturemaps-extras-us-west-2.s3.us-west-2.amazonaws.com';
   // The desk may reach the street tiles only. Hills and satellite pictures are for the world map and the worker both maps share.
@@ -97,17 +95,10 @@ export function createApp(svc: Service, holdMs = 25_000) {
     if (typeof awb === 'string' && /^[A-Z0-9]{6,40}$/.test(awb)) svc.nudge(awb).catch((e: Error) => log('webhook.failed', { message: e.message }));
   });
 
-  // ---- any other messaging service or app. Without CHANNEL_SECRET this door does not exist.
-  if (config.channelSecret) app.post('/api/channel/:name', throttle(600, 60), async (req, res) => {
-    if (!signed(config.channelSecret, req.get('x-timestamp') ?? '', (req as Request & { raw?: string }).raw ?? '', req.get('x-signature') ?? '')) throw new HttpError(401, 'The signature is wrong or older than five minutes');
-    const name = String(req.params.name), b = req.body ?? {}; if (!/^[a-z0-9-]{2,20}$/.test(name)) throw new HttpError(400, 'A channel name has 2 to 20 small letters, digits or hyphens');
-    const out = await svc.channels.take(name, str(b.awb, 'awb', 64), b.text === undefined ? undefined : str(b.text, 'text', 1000), b.message_id === undefined ? undefined : str(b.message_id, 'message_id', 200));
-    if (!out) throw new HttpError(404, 'No failed delivery for this awb'); res.json(out);
-  });
   /** Keeps a line open to a page. When all lines are taken the page simply keeps asking. */
   const listen = (room: string, req: Request, res: Response) => { if (!svc.hub.join(room, req, res)) res.set('retry-after', '60').status(503).json({ error: 'Too many open pages' }); };
 
-  // ---- customer channel: the unguessable token in the link is the credential
+  // ---- customer: the unguessable token in the link is the credential
   const byToken = (req: Request): Conversation => { const c = svc.store.all('conversation').find((x) => x.token === req.params.token); if (!c) throw new HttpError(404, 'This chat link is not valid'); return c; };
   app.post('/api/demo', throttle(8, 60), async (req, res) => {
     const reason = str(req.body?.reason, 'reason', 40), language = str(req.body?.language, 'language', 12);

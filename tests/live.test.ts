@@ -1,11 +1,11 @@
-// Instant updates, live weather and alerts, the chat on other sites, and the door for other messaging services.
+// Instant updates, live weather and alerts, and the chat on other sites.
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { test } from 'node:test';
-process.env.CHANNEL_SECRET = 'channel-test-secret'; process.env.PUBLIC_URL = '';
+process.env.PUBLIC_URL = '';
 const { config } = await import('../src/config.ts'), { createApp } = await import('../src/server.ts'), { Service } = await import('../src/service.ts'), { Store } = await import('../src/store.ts');
-const { sign, signed } = await import('../src/channels.ts'), { danger, names, Outside, readAlert, readAlertList, readWeather, warn } = await import('../src/outside.ts'), { Hub } = await import('../src/live.ts');
+const { danger, names, Outside, readAlert, readAlertList, readSecond, readWeather, warn } = await import('../src/outside.ts'), { Hub } = await import('../src/live.ts');
 const { evening, MockTms } = await import('./mock-tms.ts'), { istDate } = await import('../src/dates.ts');
 console.log = () => {};
 
@@ -66,14 +66,23 @@ test('an alert is matched to a city by whole words, in both scripts, and only wh
   for (const bad of [xml({ status: 'Exercise' }), xml({ msgType: 'Cancel' }), xml({ expires: 'soon' }), '']) assert.equal(readAlert('1', 'Delhi', bad), null);
 });
 test('the weather service gets an area only, is asked rarely, and an old forecast is not used', async () => {
-  let now = NOW, down = false; const asked: string[] = [], ask = (async (u: string) => { asked.push(u); if (down) throw new Error('down'); return Response.json(hourly({ '2026-12-28T17': { code: 95 }, '2026-12-28T09': { rain: 30 } })); }) as unknown as typeof fetch;
+  let now = NOW, down = false; const asked: string[] = [], ask = (async (u: string) => { if (u.includes('met.no')) throw new Error('down'); asked.push(u); if (down) throw new Error('down'); return Response.json(hourly({ '2026-12-28T17': { code: 95 }, '2026-12-28T09': { rain: 30 } })); }) as unknown as typeof fetch;
   const o = new Outside(ask, () => now), storm = { date: '2026-12-28', slot: 'evening' as const };
   assert.equal(o.danger(delhi, storm), null, 'not known yet'); await o.readWeather(); assert.equal(o.danger(delhi, storm), 'storm'); assert.equal(o.danger(delhi, { date: '2026-12-29', slot: 'evening' }), null); assert.equal(o.danger(delhi, { date: '2026-12-27', slot: 'evening' }), null);
   assert.equal(o.danger(delhi, { date: '2026-12-28', slot: 'morning' }), 'rain'); now += 60 * 60_000; assert.equal(o.danger(delhi, { date: '2026-12-28', slot: 'morning' }), null, 'the rain at nine is over');
   const url = new URL(asked[0]); assert.match(url.searchParams.get('latitude')!, /^\d+\.\d$/); assert.doesNotMatch(asked[0], /110001|Delhi/); assert.equal(o.danger({ city: 'Nowhere', pincode: '1' }, storm), null);
-  await o.readWeather(); await o.readWeather(); assert.equal(asked.length, 2); down = true; now += 21 * 60_000; await assert.rejects(o.readWeather()); assert.equal(o.weather.error, 'down'); assert.equal(o.danger(delhi, storm), 'storm', 'the last forecast still counts');
-  await o.readWeather(); assert.equal(asked.length, 3, 'a busy service gets a rest'); now += 61_000; await assert.rejects(o.readWeather()); assert.equal(asked.length, 4);
+  await o.readWeather(); await o.readWeather(); assert.equal(asked.length, 2); down = true; now += 21 * 60_000; await o.readWeather(); assert.match(o.weather.error!, /down/); assert.equal(o.danger(delhi, storm), 'storm', 'the last forecast still counts');
+  await o.readWeather(); assert.equal(asked.length, 3, 'a busy service gets a rest'); now += 61_000; await o.readWeather(); assert.equal(asked.length, 4);
   now += 6.1 * 3600_000; assert.equal(o.danger(delhi, { date: '2026-12-28', slot: 'evening' }), null, 'but not for ever');
+});
+test('while the first weather service refuses us, a second one takes over, and the first is used again when it is back', async () => {
+  let now = NOW, refuse = true; const asked: string[] = [], start = Date.parse('2026-12-26T06:00:00Z');
+  const timeseries = Array.from({ length: 90 }, (_, i) => { const n = i < 60 ? i : 60 + (i - 60) * 6, at = new Date(start + n * 3_600_000).toISOString().replace('.000', ''), storm = at === '2026-12-28T12:00:00Z', block = (mm: number) => ({ summary: { symbol_code: storm ? 'heavyrainandthunder' : 'cloudy' }, details: { precipitation_amount: mm } }); return { time: at, data: { instant: { details: { air_temperature: 20, wind_speed: 3 } }, ...(i < 60 ? { next_1_hours: block(0) } : {}), next_6_hours: block(i < 60 ? 0 : 60) } }; });
+  const ask = (async (u: string) => { asked.push(u); if (u.includes('open-meteo')) return refuse ? new Response('', { status: 429 }) : Response.json(hourly({})); return Response.json({ properties: { timeseries } }); }) as unknown as typeof fetch;
+  const o = new Outside(ask, () => now); o.watch(delhi); await o.readWeather(); assert.equal(o.weather.by, 'MET Norway'); assert.equal(o.weather.error, null); assert.ok(o.weather.at);
+  assert.match(asked[1], /lat=\d+\.\d&lon=\d+\.\d$/, 'an area, never an address'); assert.equal(o.danger(delhi, { date: '2026-12-28', slot: 'evening' }), 'storm', 'noon in London is evening here'); assert.equal(o.danger(delhi, { date: '2026-12-28', slot: 'morning' }), null);
+  assert.equal(readSecond({ properties: { timeseries } }).get('2026-12-29T06')!.rain, 10, 'six hours of rain are spread'); for (const bad of [null, {}, { properties: { timeseries: [] } }, { properties: { timeseries: [{}, null] } }]) assert.throws(() => readSecond(bad));
+  await o.readWeather(); assert.equal(asked.length, 2, 'asked once an hour'); refuse = false; now += 61 * 60_000; await o.readWeather(); assert.equal(o.weather.by, 'Open-Meteo'); assert.equal(asked.length, 3);
 });
 test('alerts are read once each, and end by the clock', async () => {
   let now = NOW, files = 0; const ask = (async (u: string) => { if (u.includes('rss')) return new Response('<a href="?identifier=1798242256851036">Fog over Delhi</a><a href="?identifier=1798242256851037">Fog over Amritsar</a>'); files++; return new Response(xml()); }) as unknown as typeof fetch;
@@ -92,19 +101,6 @@ test('bad weather shows beside the booking, before the yes and after it, and cha
 test('other sites may frame the chat and its map, and never the desk', async () => {
   const w = await world(), policy = async (p: string) => /frame-ancestors ([^;]+)/.exec((await fetch(w.base + p)).headers.get('content-security-policy')!)![1];
   assert.equal(await policy('/c/abcdefghijkl'), "'self' *"); assert.equal(await policy('/earth'), "'self' *"); for (const p of ['/ops', '/ops.html', '/', '/shop', '/c/a/b', '/api/login', '/chat.html']) assert.equal(await policy(p), "'self'", p); await w.close();
-});
-test('another messaging service carries the same chat: signed, once each, and never twice', async () => {
-  const w = await world(), awb = w.tms.add('CUSTOMER_NOT_REACHABLE', 'en'); await w.svc.poll(true);
-  const post = async (b: unknown, o: { at?: string; sig?: string } = {}) => { const body = JSON.stringify(b), at = o.at ?? String(Math.floor(Date.now() / 1000)); const r = await fetch(w.base + '/api/channel/telegram', { method: 'POST', headers: { 'content-type': 'application/json', 'x-timestamp': at, 'x-signature': o.sig ?? sign('channel-test-secret', at, body) }, body }); return { status: r.status, body: await r.json() }; };
-  assert.equal((await post({ awb }, { sig: 'sha256=00' })).status, 401); assert.equal((await post({ awb }, { at: String(Math.floor(Date.now() / 1000) - 400) })).status, 401); assert.equal((await post({ awb: 'DLVNOPE00' })).status, 404); assert.equal((await post({ awb, text: '' })).status, 400);
-  assert.ok(!signed('', '1', '', '')); const first = (await post({ awb })).body; assert.equal(first.messages.length, 1); assert.ok(first.choices.length); assert.match(first.chat_url, /\/c\//); assert.equal((await post({ awb })).body.messages.length, 0, 'given once');
-  const ask = (await post({ awb, text: evening.en, message_id: 'm1' })).body; assert.equal(ask.status, 'confirming');
-  const yes = (await post({ awb, text: 'yes', message_id: 'm2' })).body, twice = (await post({ awb, text: 'yes', message_id: 'm2' })).body; assert.equal(yes.status, 'resolved'); assert.deepEqual(twice.messages, yes.messages, 'a lost answer is given again'); assert.equal(w.tms.writes.length, 1);
-  // What the desk writes goes out by itself, and is tried again when the other side is down.
-  const got: { sig: boolean; body: { messages: { text: string }[]; awb: string } }[] = []; let up = false; const theirs = createServer(async (req, res) => { let b = ''; for await (const x of req) b += x; if (!up) { res.statusCode = 500; return void res.end(); } got.push({ sig: signed('channel-test-secret', String(req.headers['x-timestamp']), b, String(req.headers['x-signature'])), body: JSON.parse(b) }); res.end(); }).listen(0, '127.0.0.1'); await new Promise((r) => theirs.once('listening', r));
-  const url = `http://127.0.0.1:${(theirs.address() as AddressInfo).port}/`, c = w.svc.store.get('conversation', first.conversation_id)!; await w.svc.agent.take(c, 'ops'); await w.svc.agent.humanSay(c, 'This is the desk.');
-  await w.svc.channels.deliver(url, 'channel-test-secret'); up = true; await w.svc.channels.deliver(url, 'channel-test-secret'); await w.svc.channels.deliver(url, 'channel-test-secret');
-  assert.equal(got.length, 1); assert.ok(got[0].sig); assert.equal(got[0].body.awb, awb); assert.equal(got[0].body.messages.at(-1)!.text, 'This is the desk.'); theirs.closeAllConnections(); theirs.close(); await w.close();
 });
 test('while the client’s system saves nothing, a demo runs to the end on a practice delivery that is labelled and never sent to them', async () => {
   const w = await world(); w.tms.add('ADDRESS_ISSUE', 'en'); await w.svc.poll(true); w.tms.chaos.noNew = w.tms.chaos.noWrites = true;
@@ -138,13 +134,12 @@ test('the card for whoever is at home shows the visit in their language, follows
 test('a broken or endless alert page is dropped quickly, and everybody else is still answered', async () => {
   for (const x of ['<a ', '<item>', '<a identifier=1', '<item><title>', '<a identifier=123456>', '<![CDATA[']) { const t = performance.now(); readAlertList(x.repeat(3_000_000 / x.length)); readAlert('1', 'Pune', x.repeat(500_000 / x.length)); readAlert('1', 'Pune', '<expires>'.repeat(50_000)); assert.ok(performance.now() - t < 1500, `${x} took ${Math.round(performance.now() - t)} ms`); }
   let sent = 0; const endless = (async () => new Response(new ReadableStream({ pull(c) { sent += 65_536; c.enqueue(new Uint8Array(65_536).fill(97)); } }))) as unknown as typeof fetch, o = new Outside(endless);
-  await o.readAlerts(['Pune']); assert.ok(sent < 4_000_000, 'the download was ended'); o.watch({ city: 'Pune', pincode: '411001' }); await assert.rejects(o.readWeather()); assert.ok(o.weather.error);
+  await o.readAlerts(['Pune']); assert.ok(sent < 4_000_000, 'the download was ended'); o.watch({ city: 'Pune', pincode: '411001' }); await o.readWeather(); assert.ok(o.weather.error);
 });
-test('one chat from every side at once: two tabs, the desk and a messaging service together book once', async () => {
-  const w = await world(), awb = w.tms.add('CUSTOMER_NOT_REACHABLE', 'en'); await w.svc.poll(true); w.tms.chaos.loseResponse = 0.5; const { conversation_id: id, chat_url } = (await w.svc.channels.take('app', awb))!, token = chat_url.split('/c/')[1];
+test('one chat from every side at once: two tabs, a shop page and a reminder together book once', async () => {
+  const w = await world(), awb = w.tms.add('CUSTOMER_NOT_REACHABLE', 'en'); await w.svc.poll(true); w.tms.chaos.loseResponse = 0.5; const c = w.svc.contact(w.svc.store.get('shipment', `${w.svc.liveTenant}:${awb}`)!), token = c.token;
   const tab = (text: string) => fetch(`${w.base}/api/chat/${token}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }) }).then((r) => r.status);
-  await tab(evening.en); const c = w.svc.store.get('conversation', id)!; assert.equal(c.status, 'confirming');
-  const all = await Promise.all([tab('yes'), tab('yes'), w.svc.channels.take('app', awb, 'yes', 'm1'), w.svc.channels.take('app', awb, 'yes', 'm1'), tab('yes'), w.svc.agent.remind(c), tab('yes')]); assert.ok(all.filter((x) => typeof x === 'number').every((x) => x === 200));
-  const [, , one, two] = all as { messages: unknown[] }[]; assert.ok(one.messages.length); assert.ok(two.messages.length, 'the repeat carries the answer too');
+  await tab(evening.en); assert.equal(c.status, 'confirming');
+  const all = await Promise.all([tab('yes'), tab('yes'), tab('yes'), tab('yes'), w.svc.agent.remind(c), tab('yes')]); assert.ok(all.filter((x) => typeof x === 'number').every((x) => x === 200));
   w.tms.chaos = {}; for (const o of w.svc.store.all('outbox')) o.createdAt = new Date(Date.now() - 60_000).toISOString(); await w.svc.drainOutbox(); assert.equal(w.tms.writes.length, 1); assert.equal(c.status, 'resolved'); await w.close();
 });

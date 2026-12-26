@@ -35,9 +35,9 @@ async function day(seed: number, steps: number) {
   const asked = (c: Conversation, before: Set<string>, shown: Conversation['pending']) => { for (const o of svc.store.all('outbox') as OutboxItem[]) if (!before.has(o.id) && o.conversationId === c.id && o.actor === 'agent' && o.action !== 'opt-out') {
     rule(shown, `${o.action} without a summary`); if (o.action === 'reattempt') rule(shown!.booking?.date === o.payload.date && shown!.booking?.slot === o.payload.slot, 'another slot than the one shown'); if (o.action === 'rto') rule(shown!.rto, 'a return that was not shown'); if (o.action === 'address') rule(shown!.address?.line1 === o.payload.line1 && shown!.address?.pincode === o.payload.pincode, 'another address than the one shown'); if (o.action === 'payment-mode') rule(shown!.prepaid, 'a payment change that was not shown');
   } };
-  const customer = async (c: Conversation, t: string, by: 'page' | 'channel' = 'page') => {
-    const n = c.messages.length, status = c.status, shown = structuredClone(c.pending), before = new Set(svc.store.all('outbox').map((o) => o.id)); trail.push(`${istDate(now)} ${now.toISOString().slice(11, 16)}Z [${c.lang} ${ship(c).reason} ${status}] ${by}: ${t.slice(0, 90)}`);
-    if (by === 'channel') { const id = 'm' + r(); await svc.channels.take('app', ship(c).awb, t, id); const size = get(c.id).messages.length; if (r() < 0.3) { await svc.channels.take('app', ship(c).awb, t, id); rule(get(c.id).messages.length === size, 'a repeated message was read twice'); } } else await svc.agent.receive(c.id, t);
+  const customer = async (c: Conversation, t: string) => {
+    const n = c.messages.length, status = c.status, shown = structuredClone(c.pending), before = new Set(svc.store.all('outbox').map((o) => o.id)); trail.push(`${istDate(now)} ${now.toISOString().slice(11, 16)}Z [${c.lang} ${ship(c).reason} ${status}]: ${t.slice(0, 90)}`);
+    await svc.agent.receive(c.id, t);
     const d = get(c.id), replies = d.messages.slice(n + 1).filter((m) => m.from === 'agent'); for (const m of replies) text(m.text, d); trail.push(`   → ${d.status}: ${last(d)!.from === 'customer' ? '(silence)' : last(d)!.text.replace(/\n/g, ' ').slice(0, 170)}`);
     if (status === 'opted_out') rule(!replies.length, 'an answer after STOP'); else if (status !== 'human') rule(replies.length === 1, 'no answer'); asked(d, before, shown);
   };
@@ -46,11 +46,11 @@ async function day(seed: number, steps: number) {
   try {
     for (let i = 0; i < steps; i++) {
       const c = get(of(ids)), x = r(); 
-      if (x < 0.5) { const y = r(), taps = svc.agent.choices(c); await customer(c, y < 0.3 && taps.length ? of(taps).text : y < 0.5 ? YES[c.lang] : y < 0.8 ? of(WORDS[c.lang]) : y < 0.86 ? of([...NOTES.map((n) => n.label[c.lang]), ...QUESTIONS.map((q) => q.ask[c.lang])]) : y < 0.89 ? of(WORDS[of(LANGS)]) : y < 0.9 ? of(STOP) : of(ODD), r() < 0.2 ? 'channel' : 'page'); }
+      if (x < 0.5) { const y = r(), taps = svc.agent.choices(c); await customer(c, y < 0.3 && taps.length ? of(taps).text : y < 0.5 ? YES[c.lang] : y < 0.8 ? of(WORDS[c.lang]) : y < 0.86 ? of([...NOTES.map((n) => n.label[c.lang]), ...QUESTIONS.map((q) => q.ask[c.lang])]) : y < 0.89 ? of(WORDS[of(LANGS)]) : y < 0.9 ? of(STOP) : of(ODD)); }
       else if (x < 0.6) { now = new Date(now.getTime() + of([1, 7, 60, 240, 700, 1500]) * 60_000); trail.push('clock ' + now.toISOString()); }
       else if (x < 0.68) { tms.chaos = of([{}, {}, { error500: 0.4 }, { loseResponse: 0.5 }, { down: true }, { noWrites: true }, { limit: 3 }]); if (tms.chaos.limit) tms.chaos = { error500: 0.2 }; trail.push('network ' + JSON.stringify(tms.chaos)); }
       else if (x < 0.73) { trail.push('restart'); await svc.store.flush(); svc = await boot(); }
-      else if (x < 0.8) { for (const o of open()) o.createdAt = new Date(Date.now() - 60_000).toISOString(); await svc.drainOutbox(r() < 0.5); trail.push('retries'); }
+      else if (x < 0.8) { for (const o of open()) o.createdAt = new Date(Date.now() - 60_000).toISOString(); await svc.drainOutbox(r() < 0.5); for (const o of svc.store.all('outbox')) if (o.recheck) o.recheck.at = new Date(0).toISOString(); await svc.readBack(); trail.push('retries'); }
       else if (x < 0.86) { trail.push('silence'); await svc.silence(now.getTime()); }
       else if (x < 0.88) await start();
       else { // the desk

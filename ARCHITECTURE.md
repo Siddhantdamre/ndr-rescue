@@ -29,7 +29,7 @@ flowchart LR
   Agent --> Store
   Outbox --> Store
   Store --> Hub --> Chat & Ops
-  Web[Open-Meteo, NDMA] --> Outside --> Chat & Ops
+  Web[Open-Meteo or MET Norway, NDMA] --> Outside --> Chat & Ops
   Else[Shop websites, other messengers] <--> Agent
 ```
 
@@ -47,9 +47,9 @@ flowchart LR
 ## Live, inside and outside
 
 - **Instant pages:** every save passes `store.ts`, which tells `live.ts`, which signals the pages looking at that chat and the desks. The signal (Server-Sent Events) carries no data. The page then asks the normal, checked route, so a lost signal costs seconds and nothing private is in the stream. If the line drops, or all 400 lines are taken, pages ask on their own clock as before.
-- **Always reading:** the TMS every minute and on each webhook, weather for up to 80 areas every 20 minutes, official alerts every 5 minutes. Each source shows its age on the desk. A forecast older than 6 hours is not used.
+- **Always reading:** the TMS every minute and on each webhook, weather for up to 80 areas every 20 minutes (every hour from MET Norway, which takes over while Open-Meteo refuses us), official alerts every 5 minutes. Each source shows its age on the desk. A forecast older than 6 hours is not used.
 - **Outside only informs:** `outside.ts` puts a warning beside a booking and lists it on the desk. It never writes to the customer or the TMS, so a wrong forecast cannot move a delivery, and the eval hooks answer the same with or without it.
-- **Other places:** `widget.js` frames the chat page in a shop's site. `channels.ts` lets a messaging service carry it, with signed requests. Both reach the same `agent.receive`, so no channel has rules of its own. Only the chat and its map may be framed by others; the desk may not. A site that can frame a chat already holds its secret link.
+- **Other places:** `widget.js` frames the chat page in a shop's site. It reaches the same `agent.receive`, so it has no rules of its own. Only the chat and its map may be framed by others; the desk may not. A site that can frame a chat already holds its secret link.
 
 ## The second witness
 
@@ -181,7 +181,7 @@ Nobody waits for a broken TMS: a customer or the desk gets an answer within abou
 |---|---|
 | The server dies at any save, or is killed again and again under load | The outbox resumes with the same key: one booking each |
 | The TMS stays down | The customer is told it is not booked yet; the write waits. One timeline line, not one per retry |
-| The customer changes the slot while the old one is being retried | Retries wait in the conversation's own queue, so the newer choice is always sent last. If the TMS hangs, the customer may wait up to 8 seconds longer for that. Not covered: a request that timed out here but reaches the TMS after the newer one; closing that needs a version number from the TMS |
+| The customer changes the slot while the old one is being retried | Retries wait in the conversation's own queue, so the newer choice is always sent last. If the TMS hangs, the customer may wait up to 8 seconds longer for that. A request that timed out here can still arrive after the newer one, so the TMS is read back after about 30 seconds, 2 minutes and 10 minutes. If it holds the old choice, the latest one is sent again. A change made by somebody else is left alone |
 | The slot passes while the write waits | The TMS is asked whether the booking had landed. If not, it is dropped and the customer is asked for a new time |
 | The yes arrives after the slot has passed | The rest of the plan is kept and only a new time is asked |
 | A delivery in the feed has missing fields, or one chat is broken | That one is skipped or gets plain defaults; the others carry on |
@@ -191,7 +191,6 @@ Nobody waits for a broken TMS: a customer or the desk gets an answer within abou
 | The sandbox cannot create new deliveries (happened on 26 Dec 2026) | The public demo uses one of its waiting deliveries with the same reason |
 | The TMS reads but refuses every write (happened on 26 Dec 2026) | The customer is told it is being saved. Waiting writes take turns, three tries a round, up to two minutes apart, so reading and other customers keep their share of the limit |
 | The weather or alert service is down, slow or returns rubbish | The last reading is used while fresh, then no warning is shown. Nothing else changes |
-| A messaging service sends one message twice, or misses our answer | The same answer again, one booking |
 | Hostile or malformed requests | A 4xx answer, never a crash |
 
 These run against a mock TMS on one machine. They do not cover a real WhatsApp number, the live model, or a loss of the hosting region.
