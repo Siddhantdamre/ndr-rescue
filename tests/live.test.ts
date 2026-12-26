@@ -143,3 +143,9 @@ test('one chat from every side at once: two tabs, a shop page and a reminder tog
   const all = await Promise.all([tab('yes'), tab('yes'), tab('yes'), tab('yes'), w.svc.agent.remind(c), tab('yes')]); assert.ok(all.filter((x) => typeof x === 'number').every((x) => x === 200));
   w.tms.chaos = {}; for (const o of w.svc.store.all('outbox')) o.createdAt = new Date(Date.now() - 60_000).toISOString(); await w.svc.drainOutbox(); assert.equal(w.tms.writes.length, 1); assert.equal(c.status, 'resolved'); await w.close();
 });
+test('a visitor never waits long to find out that the client’s system is down', async () => {
+  const w = await world(), slow = new Set<NodeJS.Timeout>(), hang = (await import('node:http')).createServer((_q, r) => { slow.add(setTimeout(() => r.writeHead(500).end('{"error":{"code":"INTERNAL"}}'), 1500)); }).listen(0, '127.0.0.1'); await new Promise((r) => hang.once('listening', r));
+  const { TmsClient } = await import('../src/tms.ts'), sick = new TmsClient('k', { base: `http://127.0.0.1:${(hang.address() as { port: number }).port}` });
+  const at = Date.now(); await assert.rejects(sick.sandboxNdr({ reason_code: 'ADDRESS_ISSUE', language: 'en', customer_name: 'x' })); const took = Date.now() - at; assert.ok(took < 5500, `${took} ms`); assert.equal(sick.failing('create'), true);
+  hang.closeAllConnections(); hang.close(); await w.close();
+});

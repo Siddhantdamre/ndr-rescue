@@ -41,8 +41,10 @@ class Limiter {
 export const tmsStats = { requests: 0, retries: 0, serverErrors: 0, rateLimited: 0, networkErrors: 0 };
 
 const HURRY_MS = 5_000;
+/** Somebody pressed the demo button. After this long they get a practice delivery instead. */
+const DEMO_MS = 4_000;
 export interface TmsOptions { base?: string; limit?: number; windowMs?: number; timeoutMs?: number; maxAttempts?: number; backoffMs?: number; deadlineMs?: number }
-interface Call { body?: unknown; idem?: string; background?: boolean; /** One try only, for a caller that comes back later by itself. */ once?: boolean }
+interface Call { /** Give up after this many ms. */ within?: number; body?: unknown; idem?: string; background?: boolean; /** One try only, for a caller that comes back later by itself. */ once?: boolean }
 
 export class TmsClient {
   private limiter: Limiter;
@@ -62,7 +64,7 @@ export class TmsClient {
   failing(kind: 'create' | 'write') { const bad = this.down.get(kind); return !!bad && Date.now() - bad.at < 600_000; }
 
   private async request<T>(method: string, path: string, call: Call = {}): Promise<T> {
-    const deadline = Date.now() + (call.background ? 300_000 : this.hurry ? Math.min(HURRY_MS, this.o.deadlineMs) : this.o.deadlineMs);
+    const deadline = Date.now() + (call.within ?? (call.background ? 300_000 : this.hurry ? Math.min(HURRY_MS, this.o.deadlineMs) : this.o.deadlineMs));
     let last = new TmsError(0, 'UNREACHABLE', 'TMS did not answer', true); const kind = method === 'GET' ? '' : path.startsWith('/v1/sandbox') ? 'create' : 'write', bad = this.down.get(kind);
     const most = call.once || (this.hurry && kind && bad && bad.times >= 2 && Date.now() - bad.at < 180_000) ? 1 : this.o.maxAttempts;
     for (let attempt = 1; attempt <= most; attempt++) {
@@ -116,7 +118,7 @@ export class TmsClient {
   pincode(pin: string) { return this.request<{ valid: boolean; serviceable: boolean }>('GET', `/v1/pincodes/${encodeURIComponent(pin)}`); }
   write(awb: string, action: string, body: unknown, idem: string, once = false) { return this.request<TmsState>('POST', `/v1/shipments/${encodeURIComponent(awb)}/${action}`, { body, idem, once }); }
   registerWebhook(url: string) { return this.request('POST', '/v1/webhooks', { body: { url }, background: true }); }
-  sandboxNdr(body: { reason_code: string; language: string; customer_name: string }) { return this.request<RawNdr>('POST', '/v1/sandbox/ndr', { body }); }
+  sandboxNdr(body: { reason_code: string; language: string; customer_name: string }) { return this.request<RawNdr>('POST', '/v1/sandbox/ndr', { body, within: DEMO_MS }); }
 }
 
 export async function createSandboxTenant(name: string): Promise<string> {
