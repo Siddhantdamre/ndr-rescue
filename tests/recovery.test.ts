@@ -66,3 +66,21 @@ test('the scripted customers never ask for a Sunday, whatever day the desk press
     for (const t of scripts.flatMap((x) => x.customer_turns)) { const { date } = read(workingDay(t, now), { now, lang: 'en', addressMode: false }); if (date) { days++; assert.equal(checkDate(date, undefined, now), null, `${d} December: ${t}`); } } }
   assert.ok(days >= 70, String(days));
 });
+
+for (const late of ['request', 'answer'] as const) test(`a retry of an old slot with a slow ${late} never wins over the customer's newer choice`, async (t) => {
+  const now = new Date('2026-12-21T05:00:00Z'), tms = await new MockTms().start(), real = globalThis.fetch; tms.now = () => now; t.after(() => { globalThis.fetch = real; return tms.stop(); });
+  const svc = new Service({ store: new Store({}), tms: { base: tms.base, limit: 1e9, backoffMs: 5 }, now: () => now, llm: null }); await svc.store.init();
+  const awb = tms.add('CUSTOMER_NOT_REACHABLE'), c = (await svc.startEval(awb, 'k'))!;
+  tms.chaos = { noWrites: true }; await svc.agent.receive(c.id, 'tomorrow evening'); await svc.agent.receive(c.id, 'yes'); assert.equal(c.status, 'syncing'); tms.chaos = {};
+  const old = svc.store.all('outbox').find((o) => o.state === 'pending')!; old.createdAt = new Date(Date.now() - 60_000).toISOString();
+  let reached = () => {}; const started = new Promise<void>((r) => { reached = r; }), slow = () => new Promise((r) => setTimeout(r, 400));
+  globalThis.fetch = async (url, init) => {
+    if ((init?.headers as Record<string, string> | undefined)?.['idempotency-key'] !== old.id) return real(url, init);
+    reached(); if (late === 'request') await slow(); const answer = await real(url, init); if (late === 'answer') await slow(); return answer;
+  };
+  const retry = svc.drainOutbox(true); await started; // the old slot is on its way when the customer changes their mind
+  await svc.agent.receive(c.id, 'actually wednesday morning instead'); await svc.agent.receive(c.id, 'yes'); await retry;
+  const wanted = { date: '2026-12-23', slot: 'morning' };
+  assert.deepEqual(tms.ships.get(awb)!.next, wanted, 'the TMS holds the newer choice'); assert.deepEqual(svc.agent.shipmentOf(c).applied.booking, wanted, 'and so do we');
+  assert.match(c.messages.at(-1)!.text, /Wednesday, 23 December, morning/); assert.equal(c.status, 'resolved');
+});

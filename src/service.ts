@@ -6,7 +6,7 @@ import { inHours, istDate, weekday } from './dates.ts';
 import { locate } from './geo.ts';
 import { anthropicClient, type LlmClient } from './llm.ts';
 import { Hub } from './live.ts';
-import { addEvent, Outbox } from './outbox.ts';
+import { addEvent, Outbox, type WriteResult } from './outbox.ts';
 import { Outside } from './outside.ts';
 import { log, open, phoneHash, seal, sha } from './privacy.ts';
 import { PRACTICE, PracticeTms } from './practice.ts';
@@ -289,11 +289,12 @@ export class Service {
     for (const item of pending) try {
       const s = this.store.get('shipment', item.shipmentKey);
       if (!s || Date.now() - Date.parse(item.createdAt) < 10_000) continue; // the request that created it may still be trying
-      const result = await this.outbox.resume(item, s, this.agent.now(), patient);
+      const c = item.conversationId ? this.store.get('conversation', item.conversationId) : undefined;
+      // In the conversation's own queue: a late retry of an old choice must never land after, or be written over, a newer one.
+      const retry = async (): Promise<WriteResult | null> => { if (item.state !== 'pending') return null; const r = await this.outbox.resume(item, s, this.agent.now(), patient); if (c) await this.agent.settle(c, item.action, r); return r; };
+      const result = await (c ? this.agent.exclusive(c.id, retry) : retry()); if (!result) continue; // replaced or finished while it waited its turn
       if (result.state !== 'pending') { failed = 0; this.outboxRest = { until: 0, rounds: 0 }; }
       else if (patient && ++failed >= 3) { const rounds = this.outboxRest.rounds + 1; this.outboxRest = { until: Date.now() + Math.min(120_000, 15_000 * 2 ** rounds), rounds }; log('outbox.resting', { waiting: pending.length, rounds }); break; }
-      const c = item.conversationId ? this.store.get('conversation', item.conversationId) : undefined;
-      if (c) await this.agent.settle(c, item.action, result);
     } catch (e) { if (e instanceof StoreError) throw e; log('outbox.skipped', { action: item.action, message: (e as Error).message }); } // one bad item must not hold up the bookings behind it
   }
 

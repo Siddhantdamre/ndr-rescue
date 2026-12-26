@@ -181,6 +181,7 @@ Nobody waits for a broken TMS: a customer or the desk gets an answer within abou
 |---|---|
 | The server dies at any save, or is killed again and again under load | The outbox resumes with the same key: one booking each |
 | The TMS stays down | The customer is told it is not booked yet; the write waits. One timeline line, not one per retry |
+| The customer changes the slot while the old one is being retried | Retries wait in the conversation's own queue, so the newer choice is always sent last. If the TMS hangs, the customer may wait up to 8 seconds longer for that. Not covered: a request that timed out here but reaches the TMS after the newer one; closing that needs a version number from the TMS |
 | The slot passes while the write waits | The TMS is asked whether the booking had landed. If not, it is dropped and the customer is asked for a new time |
 | The yes arrives after the slot has passed | The rest of the plan is kept and only a new time is asked |
 | A delivery in the feed has missing fields, or one chat is broken | That one is skipped or gets plain defaults; the others carry on |

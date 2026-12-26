@@ -664,9 +664,8 @@ export class Agent {
       return this.d.store.flush();
     });
   }
-  /** Called when a delayed write finally lands or is refused. */
-  settle(c: Conversation, action: string, result: WriteResult) {
-    return this.exclusive(c.id, async () => {
+  /** Called when a delayed write finally lands or is refused, by a caller that already holds this conversation's queue. */
+  async settle(c: Conversation, action: string, result: WriteResult) {
       if (result.state === 'pending' || c.status === 'opted_out') return;
       const s = this.shipmentOf(c), waiting = c.status === 'syncing';
       if (result.state === 'rejected' && result.code === 'SLOT_PASSED' && waiting) {
@@ -685,7 +684,6 @@ export class Agent {
       const text = s.applied.rto ? say('done_rto', c.lang, vars(s)) : say('already_done', c.lang, { what: this.summary(s, c.lang) }) + (settled === 'awaiting_slot' ? ' ' + askWhen(this.now(), c.lang) : '');
       this.post(c, 'agent', [text, action === 'reattempt' && this.doorLine(c, s)].filter(Boolean).join('\n\n'));
       this.save(c);
-    });
   }
 }
 export type { Booking };
